@@ -1,0 +1,17 @@
+struct Point {
+    x: i32,
+    y: i32
+}
+
+extend Point {
+    fn sum(self) -> i32 {
+        self.x + self.y
+    }
+}
+
+fn main() {
+    let p = Point { x: 10, y: 25 };
+    println(p.x);
+    println(p.y);
+    println(p.sum());
+}

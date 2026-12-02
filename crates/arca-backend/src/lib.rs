@@ -460,11 +460,19 @@ impl CodeGenerator {
                 // Track stores within this block for copy propagation
                 if let AirInstruction::Store { ptr, val } = instr {
                     block_stores.insert(*ptr, val.clone());
+                    if is_string_value(val, &self.var_types) {
+                        self.var_types.insert(*ptr, "const char*".to_string());
+                    }
                 }
                 // Record copy sources (same-block store-then-load) but still declare
                 if let AirInstruction::Load { target, ptr, .. } = instr {
                     if let Some(src) = block_stores.get(ptr) {
+                        if is_string_value(src, &self.var_types) {
+                            self.var_types.insert(*target, "const char*".to_string());
+                        }
                         self.copy_sources.insert(*target, src.clone());
+                    } else if self.var_types.get(ptr).map(|t| t == "const char*").unwrap_or(false) {
+                        self.var_types.insert(*target, "const char*".to_string());
                     }
                 }
                 let reg = match instr {

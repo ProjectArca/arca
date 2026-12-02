@@ -1,0 +1,10 @@
+fn main() {
+    let a = "hello ";
+    let b = "arca";
+    let c = a + b;
+    println(c);
+    println(c == "hello arca");
+    println(c != "world");
+    let n = 123;
+    println(n.to_string());
+}

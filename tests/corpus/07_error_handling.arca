@@ -1,0 +1,8 @@
+fn main() {
+    try {
+        println("trying");
+        throw 42;
+    } catch err {
+        println("caught");
+    }
+}

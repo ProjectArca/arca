@@ -1,0 +1,5 @@
+fn main() {
+    let a = __arca_parse_int("42");
+    let b = __arca_parse_int("58");
+    println(a + b);
+}

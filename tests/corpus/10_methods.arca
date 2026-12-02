@@ -1,0 +1,14 @@
+struct Counter {
+    val: i32
+}
+
+extend Counter {
+    fn inc(self, delta: i32) -> i32 {
+        self.val + delta
+    }
+}
+
+fn main() {
+    let c = Counter { val: 40 };
+    println(c.inc(2));
+}

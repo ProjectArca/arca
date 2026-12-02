@@ -68,11 +68,7 @@ impl LoweringCtx {
     }
 
     fn finish_all(mut self, final_terminator: AirTerminator) -> Vec<BasicBlock> {
-        if !self.current.instrs.is_empty() || self.blocks.is_empty() {
-            self.blocks.push(self.current.finish(final_terminator));
-        } else {
-            self.blocks.last_mut().unwrap().terminator = final_terminator;
-        }
+        self.blocks.push(self.current.finish(final_terminator));
         self.blocks
     }
 }

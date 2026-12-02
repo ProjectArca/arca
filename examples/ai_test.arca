@@ -7,7 +7,7 @@
 //
 // Prerequisites:
 // 1. Start the mock API server:
-//    python3 mock_api.py
+//    python3 tests/mock_api.py
 //
 // 2. Run this example:
 //    arca run examples/ai_test.arca

@@ -1,0 +1,7 @@
+fn main() {
+    let arr = [10, 20, 30, 40];
+    println(arca_vec_len(arr));
+    println(arca_vec_get(arr, 0));
+    println(arca_vec_get(arr, 2));
+    println(arca_vec_get(arr, 0) + arca_vec_get(arr, 3));
+}

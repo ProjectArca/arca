@@ -1,0 +1,16 @@
+struct Vec2 {
+    x: i32,
+    y: i32
+}
+
+fn add_vecs(a: Vec2, b: Vec2) -> i32 {
+    a.x + b.x + a.y + b.y
+}
+
+fn main() {
+    let origin = Vec2 { x: 2, y: 3 };
+    let size = Vec2 { x: 10, y: 5 };
+    println(origin.x + size.x);
+    println(origin.y + size.y);
+    println(add_vecs(origin, size));
+}

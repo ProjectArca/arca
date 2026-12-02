@@ -1,0 +1,23 @@
+enum Color {
+    Red,
+    Green,
+    Blue
+}
+
+fn main() {
+    let c1 = Color.Red;
+    let r1 = match c1 {
+        Color.Red => 1,
+        Color.Green => 2,
+        Color.Blue => 3,
+    };
+    println(r1);
+
+    let c2 = Color.Blue;
+    let r2 = match c2 {
+        Color.Red => 1,
+        Color.Green => 2,
+        Color.Blue => 3,
+    };
+    println(r2);
+}

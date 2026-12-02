@@ -10,6 +10,7 @@ members = [
     "crates/arca-modules",
     "crates/arca-capabilities",
     "crates/arca-air",
+    "crates/arca-air-eval",
     "crates/arca-pkg",
     "crates/arca-borrowck",
     "crates/arca-ffi",

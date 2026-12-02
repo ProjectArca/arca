@@ -1,0 +1,17 @@
+[package]
+name = "arca-air-eval"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+arca-air = { path = "../arca-air" }
+arca-ast = { path = "../arca-ast" }
+arca-typechecker = { path = "../arca-typechecker" }
+
+[dev-dependencies]
+arca-backend = { path = "../arca-backend" }
+arca-hir = { path = "../arca-hir" }
+arca-lexer = { path = "../arca-lexer" }
+arca-parser = { path = "../arca-parser" }
