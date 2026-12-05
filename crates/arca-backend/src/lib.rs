@@ -298,7 +298,8 @@ impl CodeGenerator {
             "main.arca"
         };
         self.emit(&format!("#line 1 \"{}\"\n", line_file.replace('"', "\\\"")));
-        self.emit("typedef struct { bool is_err; int64_t ok; intptr_t err; } ArcaErrorUnion;\n\n");
+        self.emit("typedef struct { bool is_err; int64_t ok; intptr_t err; } ArcaErrorUnion;\n");
+        self.emit("typedef struct { void* data; void* vtable; } ArcaDynFatPtr;\n\n");
 
         // Store module function return types
         self.module_fns.clear();

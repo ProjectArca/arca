@@ -172,6 +172,10 @@ impl TypeChecker {
                 self.resolve_ast_type(ok),
                 self.resolve_ast_type(err),
             ]),
+            TypeAnnotation::Dyn(inner) => Type::Reference {
+                is_mut: false,
+                inner: Box::new(self.resolve_ast_type(inner)),
+            },
         }
     }
 

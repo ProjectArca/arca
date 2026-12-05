@@ -76,7 +76,7 @@ impl<'a> Parser<'a> {
             TokenKind::Impl => self.parse_impl_decl(),
             TokenKind::Extend => self.parse_extend_decl(),
             TokenKind::Enum | TokenKind::ErrorKw => self.parse_enum_decl(),
-            TokenKind::Capability => self.parse_capability_decl(),
+            TokenKind::Capability | TokenKind::Interface => self.parse_capability_decl(),
             TokenKind::Fn => self.parse_fn_decl().map(Decl::Fn),
             TokenKind::Test | TokenKind::Bench => self.parse_test_decl(),
             TokenKind::Extern => self.parse_extern_decl(),
@@ -124,6 +124,18 @@ impl<'a> Parser<'a> {
             }
         };
         self.advance();
+
+        if self.current_token.kind == TokenKind::Implements {
+            self.advance();
+            while matches!(self.current_token.kind, TokenKind::Identifier(_)) {
+                self.advance();
+                if self.current_token.kind == TokenKind::Comma {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
+        }
 
         if !self.expect(TokenKind::OpenBrace) {
             return None;
@@ -213,6 +225,18 @@ impl<'a> Parser<'a> {
             }
         };
         self.advance();
+
+        if self.current_token.kind == TokenKind::Implements {
+            self.advance();
+            while matches!(self.current_token.kind, TokenKind::Identifier(_)) {
+                self.advance();
+                if self.current_token.kind == TokenKind::Comma {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
+        }
 
         if !self.expect(TokenKind::OpenBrace) {
             return None;
@@ -319,6 +343,18 @@ impl<'a> Parser<'a> {
         };
         self.advance();
 
+        if self.current_token.kind == TokenKind::Implements {
+            self.advance();
+            while matches!(self.current_token.kind, TokenKind::Identifier(_)) {
+                self.advance();
+                if self.current_token.kind == TokenKind::Comma {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
+        }
+
         if !self.expect(TokenKind::OpenBrace) {
             return None;
         }
@@ -396,6 +432,18 @@ impl<'a> Parser<'a> {
             _ => return None,
         };
         self.advance();
+
+        if self.current_token.kind == TokenKind::Implements {
+            self.advance();
+            while matches!(self.current_token.kind, TokenKind::Identifier(_)) {
+                self.advance();
+                if self.current_token.kind == TokenKind::Comma {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
+        }
 
         if !self.expect(TokenKind::OpenBrace) {
             return None;
@@ -782,6 +830,11 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_single_type(&mut self) -> Option<TypeAnnotation> {
+        if self.current_token.kind == TokenKind::Dyn {
+            self.advance();
+            let inner = self.parse_single_type()?;
+            return Some(TypeAnnotation::Dyn(Box::new(inner)));
+        }
         match &self.current_token.kind {
             TokenKind::Identifier(name) => {
                 let n = name.clone();

@@ -312,6 +312,8 @@ impl<'a> Lexer<'a> {
             "mut" => TokenKind::Mut,
             "type" => TokenKind::Type,
             "interface" => TokenKind::Interface,
+            "implements" => TokenKind::Implements,
+            "dyn" => TokenKind::Dyn,
             "async" => TokenKind::Async,
             "await" => TokenKind::Await,
             "actor" => TokenKind::Actor,
