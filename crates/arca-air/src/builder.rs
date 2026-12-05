@@ -1125,6 +1125,12 @@ fn hir_type_to_air_type(ann: &arca_ast::TypeAnnotation) -> Type {
         arca_ast::TypeAnnotation::Ref { inner } | arca_ast::TypeAnnotation::Ptr { inner } => {
             Type::Reference { inner: Box::new(hir_type_to_air_type(inner)), is_mut: false }
         }
+        arca_ast::TypeAnnotation::ErrorUnion { ok, err } => {
+            Type::ErrorUnion(vec![hir_type_to_air_type(ok), hir_type_to_air_type(err)])
+        }
+        arca_ast::TypeAnnotation::Dyn(inner) => {
+            Type::Reference { inner: Box::new(hir_type_to_air_type(inner)), is_mut: false }
+        }
         _ => Type::Primitive(PrimitiveType::I64),
     }
 }

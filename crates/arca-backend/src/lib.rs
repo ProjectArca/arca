@@ -179,6 +179,7 @@ impl CodeGenerator {
                             _ => "int64_t".to_string(),
                         },
                         Type::Struct { name, .. } => self.p(name),
+                        Type::ErrorUnion(_) => "ArcaErrorUnion".to_string(),
                         _ => "int64_t".to_string(),
                     }
                 } else if fn_name.starts_with("arca_std_") || fn_name == "arca_time_ns"
@@ -482,6 +483,10 @@ impl CodeGenerator {
                     block_stores.insert(*ptr, val.clone());
                     if is_string_value(val, &self.var_types) {
                         self.var_types.insert(*ptr, "const char*".to_string());
+                    } else if let AirValue::Register(vr) = val {
+                        if self.var_types.get(vr).map(|t| t == "ArcaErrorUnion").unwrap_or(false) {
+                            self.var_types.insert(*ptr, "ArcaErrorUnion".to_string());
+                        }
                     }
                 }
                 // Record copy sources (same-block store-then-load) but still declare
@@ -507,7 +512,8 @@ impl CodeGenerator {
                             || fn_name == "__arca_throw" || fn_name == "__arca_clear_last_error"
                             || fn_name == "arca_future_complete"
                             || fn_name == "info" || fn_name == "warn" || fn_name == "error" || fn_name == "debug"
-                            || fn_name == "__arca_assert_eq" || fn_name == "__arca_assert_throw" || fn_name == "__arca_match_snapshot";
+                            || fn_name == "__arca_assert_eq" || fn_name == "__arca_assert_throw" || fn_name == "__arca_match_snapshot"
+                            || fn_name == "arca_request_arena_reset" || fn_name == "arca_arena_reset" || fn_name == "arca_arena_destroy";
                         if is_void { None } else { *target }
                     }
                     AirInstruction::StructInit { target, struct_name, fields } => {
@@ -522,17 +528,19 @@ impl CodeGenerator {
                 if let Some(r) = reg {
                     if !param_reg_names.contains_key(&r) && !reg_decls.iter().any(|(rr, _)| *rr == r) {
                         let ct = self.type_for_instr(instr).to_string();
+                        self.var_types.insert(r, ct.clone());
                         reg_decls.push((r, ct));
                     }
                 }
             }
         }
 
-        // Emit declarations with proper types
+        // Emit declarations with proper types (prefer propagated var_types)
         for (reg, ctype) in &reg_decls {
+            let final_ct = self.var_types.get(reg).cloned().unwrap_or_else(|| ctype.clone());
             let n = self.reg_name(*reg);
-            self.emit_ln(&format!("{} {};", ctype, n));
-            self.var_types.insert(*reg, ctype.clone());
+            self.emit_ln(&format!("{} {};", final_ct, n));
+            self.var_types.insert(*reg, final_ct);
         }
 
         // Propagate types for copy sources
@@ -586,7 +594,8 @@ impl CodeGenerator {
                     AirValue::Register(r) => self.var_types.get(r).map(|t| t == "void*" || t == "const char*").unwrap_or(false),
                     _ => false,
                 };
-                if is_string_value(&resolved, &self.var_types) || is_ptr {
+                let ptr_is_str_or_ptr = self.var_types.get(ptr).map(|t| t == "const char*" || t == "void*").unwrap_or(false);
+                if !ptr_is_str_or_ptr && (is_string_value(&resolved, &self.var_types) || is_ptr) {
                     self.emit("(int64_t)");
                 }
                 self.emit_air_value(&resolved);
@@ -715,6 +724,27 @@ impl CodeGenerator {
                         } else { false };
                     self.emit_indent(); self.emit(if is_str { "arca_print_string(" } else { "arca_print_int(" });
                     self.emit_air_value(arg); self.emit(");\n");
+                }
+            }
+            "arca_request_arena_reset" | "arca_arena_reset" | "arca_arena_destroy" => {
+                if args.is_empty() {
+                    self.emit_ln(&format!("{}();", fn_name));
+                } else {
+                    self.emit_indent();
+                    self.emit(&format!("{}(", fn_name));
+                    for (i, a) in args.iter().enumerate() {
+                        if i > 0 { self.emit(", "); }
+                        self.emit("(void*)(intptr_t)(");
+                        self.emit_air_value(a);
+                        self.emit(")");
+                    }
+                    self.emit(");\n");
+                }
+            }
+            "arca_request_arena" => {
+                if let Some(t) = target {
+                    let n = self.var_names.get(t).cloned().unwrap_or_default();
+                    self.emit_ln(&format!("{} = (int64_t)(intptr_t)arca_request_arena();", n));
                 }
             }
             "Instant.now" | "Instant_now" | "now" => {
@@ -1366,7 +1396,17 @@ impl CodeGenerator {
                             self.emit_air_value(val); self.emit(";\n");
                         }
                     }
-                    _ => self.emit_ln("return;"),
+                    _ => {
+                        if self.return_type_is_error_union {
+                            self.emit_ln("return (ArcaErrorUnion){ .is_err = false, .ok = 0, .err = 0 };");
+                        } else if self.return_type_is_string {
+                            self.emit_ln("return \"\";");
+                        } else if !self.return_type_is_void {
+                            self.emit_ln("return 0;");
+                        } else {
+                            self.emit_ln("return;");
+                        }
+                    }
                 }
             }
             AirTerminator::Unreachable => self.emit_ln("__builtin_unreachable();"),

@@ -1,7 +1,7 @@
 //! Optimization passes for Arca AIR (Inlining, DCE, Constant Folding, Escape Analysis, Monomorphization, Loop Unrolling).
 
 use crate::nodes::*;
-use arca_typechecker::{PrimitiveType, Type};
+use arca_typechecker::Type;
 use std::collections::HashSet;
 
 pub struct AirOptimizer;
