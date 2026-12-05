@@ -26,6 +26,7 @@ pub struct CodeGenerator {
     indent: usize,
     return_type_is_void: bool,
     return_type_is_string: bool,
+    return_type_is_error_union: bool,
 }
 
 impl CodeGenerator {
@@ -38,7 +39,7 @@ impl CodeGenerator {
             copy_sources: HashMap::new(), struct_inits: HashMap::new(),
             module_fns: HashMap::new(),
             next_v: 0, next_block_label: 0,
-            output: String::new(),             indent: 0, return_type_is_void: false, return_type_is_string: false,
+            output: String::new(), indent: 0, return_type_is_void: false, return_type_is_string: false, return_type_is_error_union: false,
         }
     }
 
@@ -146,6 +147,7 @@ impl CodeGenerator {
             },
             Type::Struct { name, .. } => self.p(name),
             Type::Reference { .. } => "void*".into(),
+            Type::ErrorUnion(_) => "ArcaErrorUnion".into(),
             _ => "int64_t".into(),
         }
     }
@@ -296,6 +298,7 @@ impl CodeGenerator {
             "main.arca"
         };
         self.emit(&format!("#line 1 \"{}\"\n", line_file.replace('"', "\\\"")));
+        self.emit("typedef struct { bool is_err; int64_t ok; intptr_t err; } ArcaErrorUnion;\n\n");
 
         // Store module function return types
         self.module_fns.clear();
@@ -423,6 +426,7 @@ impl CodeGenerator {
         self.copy_sources.clear(); self.struct_inits.clear();
         self.next_v = 0; self.next_block_label = 0;
         self.return_type_is_void = matches!(&func.return_type, Type::Primitive(PrimitiveType::Void));
+        self.return_type_is_error_union = matches!(&func.return_type, Type::ErrorUnion(_));
         self.return_type_is_string = matches!(&func.return_type, Type::Primitive(PrimitiveType::String));
 
         let safe_name = name.replace('.', "_");
@@ -1335,12 +1339,31 @@ impl CodeGenerator {
                 match opt {
                     Some(val) if !self.return_type_is_void => {
                         self.emit_indent();
-                        if self.return_type_is_string {
+                        if self.return_type_is_error_union {
+                            let is_eu = match val {
+                                AirValue::Register(r) => self.var_types.get(r).map(|t| t == "ArcaErrorUnion").unwrap_or(false),
+                                _ => false,
+                            };
+                            if is_eu {
+                                self.emit("return ");
+                                self.emit_air_value(val);
+                                self.emit(";\n");
+                            } else if is_string_value(val, &self.var_types) {
+                                self.emit("return (ArcaErrorUnion){ .is_err = true, .ok = 0, .err = (intptr_t)(");
+                                self.emit_air_value(val);
+                                self.emit(") };\n");
+                            } else {
+                                self.emit("return (ArcaErrorUnion){ .is_err = false, .ok = (int64_t)(");
+                                self.emit_air_value(val);
+                                self.emit("), .err = 0 };\n");
+                            }
+                        } else if self.return_type_is_string {
                             self.emit("return (const char*)");
+                            self.emit_air_value(val); self.emit(";\n");
                         } else {
                             self.emit("return ");
+                            self.emit_air_value(val); self.emit(";\n");
                         }
-                        self.emit_air_value(val); self.emit(";\n");
                     }
                     _ => self.emit_ln("return;"),
                 }

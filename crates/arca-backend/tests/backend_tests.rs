@@ -19,3 +19,57 @@ fn test_c_backend_emits_source_file_line_directive() {
     let c_code = gen.generate_c_from_air(&module);
     assert!(c_code.contains("#line 1 \"examples/fib.arca\""));
 }
+
+#[test]
+fn test_error_union_end_to_end_codegen() {
+    use arca_air::{AirFunction, AirInstruction, AirTerminator, AirValue, BasicBlock, BlockId, RegisterId};
+    use arca_typechecker::{PrimitiveType, Type};
+
+    let mut module = AirModule::new("err_mod".into());
+    let eu_ty = Type::ErrorUnion(vec![
+        Type::Primitive(PrimitiveType::I64),
+        Type::Primitive(PrimitiveType::String),
+    ]);
+    let mut func = AirFunction {
+        name: "divide".into(),
+        params: vec![
+            ("a".into(), Type::Primitive(PrimitiveType::I64)),
+            ("b".into(), Type::Primitive(PrimitiveType::I64)),
+        ],
+        param_registers: vec![RegisterId(0), RegisterId(1)],
+        return_type: eu_ty,
+        blocks: vec![
+            BasicBlock {
+                id: BlockId(0),
+                instructions: vec![],
+                terminator: AirTerminator::CondBr {
+                    cond: AirValue::ConstBool(true),
+                    then_block: BlockId(1),
+                    else_block: BlockId(2),
+                },
+            },
+            BasicBlock {
+                id: BlockId(1),
+                instructions: vec![],
+                terminator: AirTerminator::Ret(Some(AirValue::ConstString("division by zero".into()))),
+            },
+            BasicBlock {
+                id: BlockId(2),
+                instructions: vec![AirInstruction::Alloca {
+                    target: RegisterId(2),
+                    ty: Type::Primitive(PrimitiveType::I64),
+                }],
+                terminator: AirTerminator::Ret(Some(AirValue::ConstInt(42))),
+            },
+        ],
+        entry_block: BlockId(0),
+    };
+    func.blocks[2].instructions.clear();
+    module.functions.insert("divide".into(), func);
+
+    let mut cg = CodeGenerator::new(BackendKind::C, TargetArch::C);
+    let c_code = cg.generate_c_from_air(&module);
+    assert!(c_code.contains("ArcaErrorUnion"));
+    assert!(c_code.contains(".is_err = true"));
+    assert!(c_code.contains(".is_err = false"));
+}

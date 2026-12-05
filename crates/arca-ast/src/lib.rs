@@ -69,6 +69,7 @@ pub enum TypeAnnotation {
     Ptr { inner: Box<TypeAnnotation> },
     Fn { params: Vec<TypeAnnotation>, return_type: Box<TypeAnnotation> },
     Union(Vec<TypeAnnotation>),
+    ErrorUnion { ok: Box<TypeAnnotation>, err: Box<TypeAnnotation> },
 }
 
 impl fmt::Display for TypeAnnotation {
@@ -93,6 +94,7 @@ impl fmt::Display for TypeAnnotation {
                 let strs: Vec<String> = variants.iter().map(|v| format!("{}", v)).collect();
                 write!(f, "{}", strs.join(" | "))
             }
+            TypeAnnotation::ErrorUnion { ok, err } => write!(f, "{} ! {}", ok, err),
         }
     }
 }

@@ -760,7 +760,14 @@ impl<'a> Parser<'a> {
 
     fn parse_type_annotation(&mut self) -> Option<TypeAnnotation> {
         let first = self.parse_single_type()?;
-        if self.current_token.kind == TokenKind::Pipe {
+        if self.current_token.kind == TokenKind::Not {
+            self.advance();
+            let err = self.parse_single_type()?;
+            Some(TypeAnnotation::ErrorUnion {
+                ok: Box::new(first),
+                err: Box::new(err),
+            })
+        } else if self.current_token.kind == TokenKind::Pipe {
             let mut variants = vec![first];
             while self.current_token.kind == TokenKind::Pipe {
                 self.advance();

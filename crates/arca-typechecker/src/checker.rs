@@ -168,6 +168,10 @@ impl TypeChecker {
             TypeAnnotation::Union(variants) => Type::ErrorUnion(
                 variants.iter().map(|v| self.resolve_ast_type(v)).collect(),
             ),
+            TypeAnnotation::ErrorUnion { ok, err } => Type::ErrorUnion(vec![
+                self.resolve_ast_type(ok),
+                self.resolve_ast_type(err),
+            ]),
         }
     }
 
