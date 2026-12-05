@@ -9,14 +9,135 @@ use arca_modules::PackageManifest;
 use arca_parser::Parser;
 use arca_pkg::PackageManager;
 use arca_typechecker::TypeChecker;
+use std::collections::hash_map::DefaultHasher;
 use std::env;
 use std::fs;
-use std::path::Path;
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
 use std::process;
 use std::time::{Duration, Instant};
 
 const ARCA_VERSION: &str = "0.2026.12";
 const SAFE_C_FLAGS: &[&str] = &["-fno-strict-aliasing", "-fwrapv"];
+
+fn resolve_c_compiler(cc_override: Option<&str>) -> (String, Vec<String>) {
+    if let Some(ov) = cc_override {
+        if ov == "zig" || ov == "zig cc" {
+            return ("zig".into(), vec!["cc".into()]);
+        }
+        return (ov.to_string(), Vec::new());
+    }
+    if let Ok(env_cc) = env::var("ARCA_CC") {
+        if env_cc == "zig" || env_cc == "zig cc" {
+            return ("zig".into(), vec!["cc".into()]);
+        }
+        if !env_cc.is_empty() {
+            return (env_cc, Vec::new());
+        }
+    }
+    if process::Command::new("zig")
+        .arg("version")
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+    {
+        return ("zig".into(), vec!["cc".into()]);
+    }
+    ("cc".into(), Vec::new())
+}
+
+fn arca_cache_dir() -> PathBuf {
+    if let Ok(home) = env::var("HOME") {
+        PathBuf::from(home).join(".arca").join("cache")
+    } else {
+        env::temp_dir().join("arca_cache")
+    }
+}
+
+fn ensure_runtime_cached(cc_bin: &str, cc_args: &[String]) -> Vec<PathBuf> {
+    let sources = [
+        ("arca_runtime.o", "library/runtime/arca_runtime.c"),
+        ("http.o", "library/net/http.c"),
+        ("socket.o", "library/net/socket.c"),
+        ("arena.o", "library/alloc/arena.c"),
+    ];
+    let mut hasher = DefaultHasher::new();
+    cc_bin.hash(&mut hasher);
+    cc_args.hash(&mut hasher);
+    for (_, src) in &sources {
+        if let Ok(bytes) = fs::read(src) {
+            bytes.hash(&mut hasher);
+        }
+    }
+    let key = format!("rt-{:016x}", hasher.finish());
+    let cache_dir = arca_cache_dir().join(key);
+    let _ = fs::create_dir_all(&cache_dir);
+
+    let mut objs = Vec::new();
+    for (obj_name, src) in &sources {
+        if !Path::new(src).exists() {
+            continue;
+        }
+        let obj_path = cache_dir.join(obj_name);
+        if !obj_path.exists() {
+            let mut cmd = process::Command::new(cc_bin);
+            cmd.args(cc_args)
+                .args(SAFE_C_FLAGS)
+                .args(&["-c", src, "-I", "library/runtime", "-o"])
+                .arg(&obj_path);
+            let _ = cmd.status();
+        }
+        if obj_path.exists() {
+            objs.push(obj_path);
+        }
+    }
+    objs
+}
+
+fn collect_manifest_c_objects(cc_bin: &str, cc_args: &[String], target_file: &str) -> Vec<PathBuf> {
+    let dir = Path::new(target_file)
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let manifest = PackageManifest::load_from_dir(dir)
+        .or_else(|_| PackageManifest::load_from_dir("."))
+        .ok();
+    let Some(m) = manifest else { return Vec::new(); };
+    let Some(cs) = m.c_sources else { return Vec::new(); };
+
+    let mut hasher = DefaultHasher::new();
+    cc_bin.hash(&mut hasher);
+    cs.flags.hash(&mut hasher);
+    for f in &cs.files {
+        f.hash(&mut hasher);
+        if let Ok(b) = fs::read(f) {
+            b.hash(&mut hasher);
+        }
+    }
+    let cache_dir = arca_cache_dir().join(format!("cs-{:016x}", hasher.finish()));
+    let _ = fs::create_dir_all(&cache_dir);
+
+    let mut objs = Vec::new();
+    for (idx, f) in cs.files.iter().enumerate() {
+        let obj = cache_dir.join(format!("c_{}.o", idx));
+        if !obj.exists() {
+            let mut cmd = process::Command::new(cc_bin);
+            cmd.args(cc_args).args(SAFE_C_FLAGS);
+            for inc in &cs.include_dirs {
+                cmd.args(&["-I", inc]);
+            }
+            for flag in &cs.flags {
+                cmd.arg(flag);
+            }
+            cmd.args(&["-c", f, "-o"]).arg(&obj);
+            let _ = cmd.status();
+        }
+        if obj.exists() {
+            objs.push(obj);
+        }
+    }
+    objs
+}
 
 
 
@@ -128,8 +249,8 @@ fn handle_init(pkg_name: &str) {
     }
 
     let manifest_content = PackageManifest::generate_default(pkg_name);
-    if let Err(err) = fs::write(pkg_path.join("Arca.toml"), manifest_content) {
-        eprintln!("Error writing 'Arca.toml': {}", err);
+    if let Err(err) = fs::write(pkg_path.join("arca.toml"), manifest_content) {
+        eprintln!("Error writing 'arca.toml': {}", err);
         process::exit(1);
     }
 
@@ -444,7 +565,8 @@ fn main() {
                 process::exit(1);
             }
             let target = &args[2];
-            let backend_flag = args.iter().find(|a| a.starts_with("--backend=")).map(|a| &a[10..]).unwrap_or("native");
+            let backend_flag = args.iter().find(|a| a.starts_with("--backend=")).map(|a| &a[10..]).unwrap_or("c");
+            let cc_override = args.iter().find(|a| a.starts_with("--cc=")).map(|a| &a[5..]);
 
             let source = fs::read_to_string(target).unwrap_or_else(|e| {
                 eprintln!("Error: failed to read '{}': {}", target, e);
@@ -480,7 +602,24 @@ fn main() {
                     let c_code = cg.generate_c_from_air(&air_module);
                     fs::create_dir_all("build").ok();
                     fs::write("build/output.c", &c_code).ok();
-                    println!("[arca-backend] C Backend: Emitted build/output.c");
+                    let (cc_bin, cc_args) = resolve_c_compiler(cc_override);
+                    let rt_objs = ensure_runtime_cached(&cc_bin, &cc_args);
+                    let cs_objs = collect_manifest_c_objects(&cc_bin, &cc_args, target);
+                    let mut cmd = process::Command::new(&cc_bin);
+                    cmd.args(&cc_args)
+                        .args(SAFE_C_FLAGS)
+                        .args(&["build/output.c", "-I", "library/runtime", "-o", "build/output"]);
+                    for o in rt_objs.iter().chain(cs_objs.iter()) {
+                        cmd.arg(o);
+                    }
+                    cmd.args(&["-lpthread", "-lm"]);
+                    let status = cmd.status();
+                    println!("[arca-backend] C Backend ({}): Emitted build/output.c", if cc_args.is_empty() { cc_bin.clone() } else { format!("{} {}", cc_bin, cc_args.join(" ")) });
+                    if let Ok(s) = status {
+                        if s.success() {
+                            println!("[arca-backend] Linked native binary: build/output");
+                        }
+                    }
                 }
                 "llvm" => {
                     let mut air_builder = AirBuilder::new();
@@ -521,27 +660,32 @@ fn main() {
                 Err(e) => { eprintln!("{}", e); process::exit(1); }
             };
             let pid = process::id();
-            let c_path = format!("build/output_{}.c", pid);
-            let bin_path = format!("build/output_{}", pid);
-            let gen_o = format!("{}_gen.o", c_path);
-            fs::create_dir_all("build").ok();
+            let cc_override = args.iter().find(|a| a.starts_with("--cc=")).map(|a| &a[5..]);
+            let (cc_bin, cc_args) = resolve_c_compiler(cc_override);
+            let cache_dir = arca_cache_dir().join("tmp");
+            fs::create_dir_all(&cache_dir).ok();
+            let c_path = cache_dir.join(format!("output_{}.c", pid));
+            let bin_path = cache_dir.join(format!("output_{}", pid));
             fs::write(&c_path, &c_code).ok();
-            ensure_runtime_o("build/arca_runtime.o", "build/http.o", "build/socket.o");
+            let rt_objs = ensure_runtime_cached(&cc_bin, &cc_args);
+            let cs_objs = collect_manifest_c_objects(&cc_bin, &cc_args, target);
 
-            std::process::Command::new("cc")
+            let mut cmd = std::process::Command::new(&cc_bin);
+            cmd.args(&cc_args)
                 .args(SAFE_C_FLAGS)
-                .args(&["-c", &c_path, "-o", &gen_o, "-I", "library/runtime"])
-                .status().ok();
-            let status = std::process::Command::new("cc")
-                .args(SAFE_C_FLAGS)
-                .args(&["-o", &bin_path, &gen_o, "build/arca_runtime.o", "build/http.o", "build/socket.o"])
-                .status();
+                .arg(&c_path)
+                .args(&["-I", "library/runtime", "-o"])
+                .arg(&bin_path);
+            for o in rt_objs.iter().chain(cs_objs.iter()) {
+                cmd.arg(o);
+            }
+            cmd.args(&["-lpthread", "-lm"]);
+            let status = cmd.status();
             match status {
                 Ok(s) if s.success() => {
                     println!("[arca] Running: {}", target);
                     let run_status = std::process::Command::new(&bin_path).status();
                     fs::remove_file(&c_path).ok();
-                    fs::remove_file(&gen_o).ok();
                     fs::remove_file(&bin_path).ok();
                     match run_status {
                         Ok(rs) if rs.success() => {}
@@ -551,14 +695,12 @@ fn main() {
                 }
                 Ok(s) => {
                     fs::remove_file(&c_path).ok();
-                    fs::remove_file(&gen_o).ok();
                     eprintln!("[arca] C compilation failed with code: {}", s);
                     process::exit(1);
                 }
                 Err(e) => {
                     fs::remove_file(&c_path).ok();
-                    fs::remove_file(&gen_o).ok();
-                    eprintln!("[arca] Failed to invoke C compiler 'cc': {}", e);
+                    eprintln!("[arca] Failed to invoke C compiler: {}", e);
                     process::exit(1);
                 }
             }
@@ -898,7 +1040,7 @@ fn compile_arca_to_c(source: &str, target: &str, prefix: &str) -> Result<String,
     let air_module = air_builder.build_module(&hir);
     let mut cg = CodeGenerator::new(BackendKind::C, TargetArch::Arm64)
         .with_prefix(prefix)
-        .with_source_file(file);
+        .with_source_file(target);
     Ok(cg.generate_c_from_air(&air_module))
 }
 

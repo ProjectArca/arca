@@ -1,4 +1,4 @@
-//! Arca.toml package manifest definition and lightweight zero-dependency parser.
+//! `arca.toml` (and legacy `Arca.toml`) package manifest definition and lightweight zero-dependency parser.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -9,7 +9,15 @@ use std::path::Path;
 pub struct PackageMetadata {
     pub name: String,
     pub version: String,
+    pub arca: Option<String>,
     pub edition: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct CSourcesConfig {
+    pub files: Vec<String>,
+    pub include_dirs: Vec<String>,
+    pub flags: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -23,15 +31,27 @@ pub struct PackageManifest {
     pub package: PackageMetadata,
     pub language: LanguageConfig,
     pub dependencies: HashMap<String, String>,
+    pub c_sources: Option<CSourcesConfig>,
     pub workspace: Option<Vec<String>>,
+}
+
+fn parse_string_array(raw: &str) -> Vec<String> {
+    let inner = raw.trim().trim_start_matches('[').trim_end_matches(']');
+    inner
+        .split(',')
+        .map(|s| s.trim().trim_matches('"').trim_matches('\'').to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
 }
 
 impl PackageManifest {
     pub fn parse<S: AsRef<str>>(content: S) -> Result<Self, String> {
         let mut name = String::new();
-        let mut version = "0.1.0".to_string();
+        let mut version = "0.2026.12".to_string();
+        let mut arca: Option<String> = None;
         let mut edition = "2026".to_string();
         let mut dependencies = HashMap::new();
+        let mut c_sources: Option<CSourcesConfig> = None;
         let mut workspace: Option<Vec<String>> = None;
 
         let mut lang_version = "1.0".to_string();
@@ -58,40 +78,46 @@ impl PackageManifest {
                     "package" => match k {
                         "name" => name = v.to_string(),
                         "version" => version = v.to_string(),
+                        "arca" => arca = Some(v.to_string()),
                         "edition" => edition = v.to_string(),
                         _ => {}
                     },
-                     "language" => match k {
-                         "version" => lang_version = v.to_string(),
-                         _ => {}
-                     },
-                     "dependencies" => {
-                         dependencies.insert(k.to_string(), v.to_string());
-                     }
-                     "workspace" => match k {
-                         "members" => {
-                             workspace = Some(
-                                 v.split(',')
-                                     .map(|s| s.trim().trim_matches('"').to_string())
-                                     .filter(|s| !s.is_empty())
-                                     .collect(),
-                             );
-                         }
-                         _ => {}
-                     }
-                     _ => {}
-                 }
+                    "language" => match k {
+                        "version" => lang_version = v.to_string(),
+                        _ => {}
+                    },
+                    "dependencies" => {
+                        dependencies.insert(k.to_string(), val.trim().trim_matches('"').trim_matches('\'').to_string());
+                    }
+                    "c_sources" => {
+                        let cs = c_sources.get_or_insert_with(CSourcesConfig::default);
+                        match k {
+                            "files" => cs.files = parse_string_array(val),
+                            "include_dirs" => cs.include_dirs = parse_string_array(val),
+                            "flags" => cs.flags = parse_string_array(val),
+                            _ => {}
+                        }
+                    }
+                    "workspace" => match k {
+                        "members" => {
+                            workspace = Some(parse_string_array(val));
+                        }
+                        _ => {}
+                    }
+                    _ => {}
+                }
              }
          }
 
         if name.is_empty() {
-            return Err("Missing required field 'name' in [package] section of Arca.toml".to_string());
+            return Err("Missing required field 'name' in [package] section of arca.toml".to_string());
         }
 
         Ok(Self {
             package: PackageMetadata {
                 name,
                 version,
+                arca,
                 edition,
             },
             language: LanguageConfig {
@@ -99,21 +125,27 @@ impl PackageManifest {
                 capabilities,
             },
             dependencies,
+            c_sources,
             workspace,
         })
     }
 
     pub fn load_from_dir<P: AsRef<Path>>(dir: P) -> Result<Self, String> {
-        let manifest_path = dir.as_ref().join("Arca.toml");
-        if !manifest_path.exists() {
+        let lower_path = dir.as_ref().join("arca.toml");
+        let legacy_path = dir.as_ref().join("Arca.toml");
+        let manifest_path = if lower_path.exists() {
+            lower_path
+        } else if legacy_path.exists() {
+            legacy_path
+        } else {
             return Err(format!(
-                "Manifest file Arca.toml not found in directory '{}'",
+                "Manifest file arca.toml (or Arca.toml) not found in directory '{}'",
                 dir.as_ref().display()
             ));
-        }
+        };
 
         let content = fs::read_to_string(&manifest_path)
-            .map_err(|e| format!("Failed to read 'Arca.toml': {}", e))?;
+            .map_err(|e| format!("Failed to read '{}': {}", manifest_path.display(), e))?;
         Self::parse(content)
     }
 
@@ -121,7 +153,8 @@ impl PackageManifest {
         format!(
             r#"[package]
 name = "{}"
-version = "0.1.0"
+version = "0.2026.12"
+arca = "0.2026.12"
 edition = "2026"
 
 [language]
@@ -132,5 +165,38 @@ capabilities = ["ffi", "comptime", "actors", "simd"]
 "#,
             name
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_arca_toml_with_c_sources_and_git_deps() {
+        let toml = r#"
+[package]
+name = "my-ai-router"
+version = "0.2026.12"
+arca = "0.2026.12"
+edition = "2026"
+
+[dependencies]
+arca-web = { git = "https://github.com/Haslab-dev/arca-web", tag = "0.2026.12" }
+
+[c_sources]
+files = ["vendor/sqlite3.c"]
+include_dirs = ["vendor/include"]
+flags = ["-DSQLITE_THREADSAFE=1", "-O2"]
+"#;
+        let m = PackageManifest::parse(toml).unwrap();
+        assert_eq!(m.package.name, "my-ai-router");
+        assert_eq!(m.package.version, "0.2026.12");
+        assert_eq!(m.package.arca.as_deref(), Some("0.2026.12"));
+        assert!(m.dependencies.contains_key("arca-web"));
+        let cs = m.c_sources.expect("expected c_sources");
+        assert_eq!(cs.files, vec!["vendor/sqlite3.c"]);
+        assert_eq!(cs.include_dirs, vec!["vendor/include"]);
+        assert_eq!(cs.flags, vec!["-DSQLITE_THREADSAFE=1", "-O2"]);
     }
 }
