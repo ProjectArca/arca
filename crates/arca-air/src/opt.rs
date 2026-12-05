@@ -141,6 +141,7 @@ impl AirOptimizer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use arca_typechecker::PrimitiveType;
 
     #[test]
     fn test_static_interface_monomorphization() {
