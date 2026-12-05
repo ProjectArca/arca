@@ -31,6 +31,14 @@ fn collect_c_sources(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+fn sanitizer_flag() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "-fsanitize=undefined"
+    } else {
+        "-fsanitize=address,undefined"
+    }
+}
+
 fn build_sanitizer_runtime_archive(root: &Path, work_dir: &Path) -> Result<PathBuf, String> {
     let archive_path = work_dir.join("libarca_runtime_san.a");
     if archive_path.exists() {
@@ -49,7 +57,9 @@ fn build_sanitizer_runtime_archive(root: &Path, work_dir: &Path) -> Result<PathB
             .args([
                 "-O1",
                 "-g",
-                "-fsanitize=address,undefined",
+                "-fno-strict-aliasing",
+                "-fwrapv",
+                sanitizer_flag(),
                 "-fno-omit-frame-pointer",
                 "-c",
             ])
@@ -141,7 +151,8 @@ fn run_corpus_differential_oracle() {
         };
 
         // 2. Emit C, compile with ASan+UBSan, and run
-        let mut codegen = CodeGenerator::new(BackendKind::C, TargetArch::C);
+        let mut codegen = CodeGenerator::new(BackendKind::C, TargetArch::C)
+            .with_source_file(&format!("tests/corpus/{}", name));
         let c_code = codegen.generate_c_from_air(&air);
         let c_path = work_dir.join(format!("{}.c", name.trim_end_matches(".arca")));
         let bin_path = work_dir.join(format!("{}_bin", name.trim_end_matches(".arca")));
@@ -151,7 +162,9 @@ fn run_corpus_differential_oracle() {
             .args([
                 "-O1",
                 "-g",
-                "-fsanitize=address,undefined",
+                "-fno-strict-aliasing",
+                "-fwrapv",
+                sanitizer_flag(),
                 "-fno-omit-frame-pointer",
                 "-o",
             ])

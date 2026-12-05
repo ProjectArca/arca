@@ -15,7 +15,8 @@ use std::path::Path;
 use std::process;
 use std::time::{Duration, Instant};
 
-const ARCA_VERSION: &str = "0.3.2-alpha";
+const ARCA_VERSION: &str = "0.2026.12";
+const SAFE_C_FLAGS: &[&str] = &["-fno-strict-aliasing", "-fwrapv"];
 
 
 
@@ -57,6 +58,7 @@ fn ensure_runtime_o(rt_o: &str, http_o: &str, socket_o: &str) {
         for (s, o) in ccs.drain(..) {
             if !Path::new(&o).exists() {
                 std::process::Command::new("cc")
+                    .args(SAFE_C_FLAGS)
                     .args(&["-c", &s, "-o", &o, "-I", "library/runtime"])
                     .status().ok();
             }
@@ -474,7 +476,7 @@ fn main() {
                     let mut air_builder = AirBuilder::new();
                     let mut air_module = air_builder.build_module(&hir);
                     arca_air::AirOptimizer::optimize_module(&mut air_module);
-                    let mut cg = CodeGenerator::new(BackendKind::C, TargetArch::Arm64);
+                    let mut cg = CodeGenerator::new(BackendKind::C, TargetArch::Arm64).with_source_file(target);
                     let c_code = cg.generate_c_from_air(&air_module);
                     fs::create_dir_all("build").ok();
                     fs::write("build/output.c", &c_code).ok();
@@ -527,9 +529,11 @@ fn main() {
             ensure_runtime_o("build/arca_runtime.o", "build/http.o", "build/socket.o");
 
             std::process::Command::new("cc")
+                .args(SAFE_C_FLAGS)
                 .args(&["-c", &c_path, "-o", &gen_o, "-I", "library/runtime"])
                 .status().ok();
             let status = std::process::Command::new("cc")
+                .args(SAFE_C_FLAGS)
                 .args(&["-o", &bin_path, &gen_o, "build/arca_runtime.o", "build/http.o", "build/socket.o"])
                 .status();
             match status {
@@ -892,7 +896,9 @@ fn compile_arca_to_c(source: &str, target: &str, prefix: &str) -> Result<String,
     }
     let mut air_builder = AirBuilder::new();
     let air_module = air_builder.build_module(&hir);
-    let mut cg = CodeGenerator::new(BackendKind::C, TargetArch::Arm64).with_prefix(prefix);
+    let mut cg = CodeGenerator::new(BackendKind::C, TargetArch::Arm64)
+        .with_prefix(prefix)
+        .with_source_file(file);
     Ok(cg.generate_c_from_air(&air_module))
 }
 
