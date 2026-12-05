@@ -187,9 +187,34 @@ struct ServerConfig {
   port: i32
 }
 
-// ===== Public API =====
+// ===== Public API & Client / SSE Bindings =====
 extern fn arca_std_http_serve(port: i32) -> i32
+extern fn arca_http_get(url: string) -> string
+extern fn arca_http_post(url: string, content_type: string, body: string) -> string
+extern fn arca_http_sse_begin(fd: i32) -> i32
+extern fn arca_http_sse_send(fd: i32, event: string, data: string) -> i32
+extern fn arca_http_stream_forward(client_fd: i32, url: string, method: string, body: string) -> i32
 
 fn serve(port: i32) -> i32 {
   arca_std_http_serve(port)
+}
+
+fn get(url: string) -> string {
+  arca_http_get(url)
+}
+
+fn post(url: string, content_type: string, body: string) -> string {
+  arca_http_post(url, content_type, body)
+}
+
+fn sse_begin(fd: i32) -> i32 {
+  arca_http_sse_begin(fd)
+}
+
+fn sse_send(fd: i32, event: string, data: string) -> i32 {
+  arca_http_sse_send(fd, event, data)
+}
+
+fn stream_forward(client_fd: i32, url: string, method: string, body: string) -> i32 {
+  arca_http_stream_forward(client_fd, url, method, body)
 }

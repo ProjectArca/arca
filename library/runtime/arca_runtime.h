@@ -172,6 +172,20 @@ const char* arca_http_header_get(const char* headers, const char* key);
 const char* arca_http_cookie_get(const char* cookies, const char* key);
 int32_t arca_ws_upgrade(int32_t fd);
 int32_t arca_sse_send(int32_t fd, const char* data);
+int32_t arca_http_sse_begin(int32_t fd);
+int32_t arca_http_sse_send(int32_t fd, const char* event, const char* data);
+const char* arca_http_get(const char* url);
+const char* arca_http_post(const char* url, const char* content_type, const char* body);
+int32_t arca_http_stream_forward(int32_t client_fd, const char* url, const char* method, const char* body);
+
+// Per-Request / Per-Frame Arena Allocator
+void* arca_arena_create(size_t chunk_size);
+void* arca_arena_alloc(void* arena_ptr, size_t size);
+char* arca_arena_strdup(void* arena_ptr, const char* s);
+void arca_arena_reset(void* arena_ptr);
+void arca_arena_destroy(void* arena_ptr);
+void* arca_request_arena(void);
+void arca_request_arena_reset(void);
 
 // std/json
 const char* arca_json_stringify(const char* s);

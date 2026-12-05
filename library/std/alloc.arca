@@ -1,12 +1,32 @@
 // Arca Standard Allocators (std/alloc)
 
+extern fn arca_arena_create(chunk_size: i64) -> i64
+extern fn arca_arena_alloc(arena: i64, size: i64) -> i64
+extern fn arca_arena_reset(arena: i64)
+extern fn arca_arena_destroy(arena: i64)
+extern fn arca_request_arena() -> i64
+extern fn arca_request_arena_reset()
+
 struct Arena {
+  handle: i64
   capacity: i64
 }
 
 extend Arena {
   fn new() -> Arena {
-    Arena { capacity: 4096 }
+    Arena { handle: arca_arena_create(4096), capacity: 4096 }
+  }
+
+  fn alloc(self, size: i64) -> i64 {
+    arca_arena_alloc(self.handle, size)
+  }
+
+  fn reset(self) {
+    arca_arena_reset(self.handle)
+  }
+
+  fn destroy(self) {
+    arca_arena_destroy(self.handle)
   }
 }
 
