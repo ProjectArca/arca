@@ -188,6 +188,12 @@ impl CodeGenerator {
                         Type::ErrorUnion(_) => "ArcaErrorUnion".to_string(),
                         _ => "int64_t".to_string(),
                     }
+                } else if fn_name == "fail" {
+                    "ArcaErrorUnion".to_string()
+                } else if fn_name == "__arca_eu_is_err" {
+                    "bool".to_string()
+                } else if fn_name == "__arca_eu_unwrap" {
+                    "int64_t".to_string()
                 } else if fn_name.starts_with("arca_std_") || fn_name == "arca_time_ns"
                     || fn_name == "serve" || fn_name == "arca_parse_int"
                     || fn_name == "arca_strcmp" || fn_name == "arca_starts_with"
@@ -399,6 +405,9 @@ impl CodeGenerator {
                             || fn_name.starts_with("arca_csprng_");
                         if !defined_fns.contains(fn_name) && !fn_name.starts_with("__arca_")
                             && (!fn_name.starts_with("arca_") || is_external_lib)
+                            && fn_name != "fail"
+                            && fn_name != "__arca_eu_is_err"
+                            && fn_name != "__arca_eu_unwrap"
                             && fn_name != "println" && fn_name != "print"
                             && fn_name != "sqrt" && fn_name != "sin" && fn_name != "cos" && fn_name != "abs"
                             && fn_name != "pow" && fn_name != "rand"
@@ -777,6 +786,41 @@ impl CodeGenerator {
                         } else { false };
                     self.emit_indent(); self.emit(if is_str { "arca_print_string(" } else { "arca_print_int(" });
                     self.emit_air_value(arg); self.emit(");\n");
+                }
+            }
+            "fail" => {
+                if let Some(t) = target {
+                    let n = self.var_names.get(t).cloned().unwrap_or_default();
+                    self.emit_indent();
+                    self.emit(&format!("{} = (ArcaErrorUnion){{ .is_err = true, .ok = 0, .err = (intptr_t)(", n));
+                    if let Some(arg) = args.first() {
+                        self.emit_air_value(arg);
+                    } else {
+                        self.emit("\"error\"");
+                    }
+                    self.emit(") };\n");
+                }
+            }
+            "__arca_eu_is_err" => {
+                if let Some(t) = target {
+                    let n = self.var_names.get(t).cloned().unwrap_or_default();
+                    self.emit_indent();
+                    self.emit(&format!("{} = (", n));
+                    if let Some(arg) = args.first() {
+                        self.emit_air_value(arg);
+                    }
+                    self.emit(").is_err;\n");
+                }
+            }
+            "__arca_eu_unwrap" => {
+                if let Some(t) = target {
+                    let n = self.var_names.get(t).cloned().unwrap_or_default();
+                    self.emit_indent();
+                    self.emit(&format!("{} = (", n));
+                    if let Some(arg) = args.first() {
+                        self.emit_air_value(arg);
+                    }
+                    self.emit(").ok;\n");
                 }
             }
             "arca_request_arena_reset" | "arca_arena_reset" | "arca_arena_destroy" => {

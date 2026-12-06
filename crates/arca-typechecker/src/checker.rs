@@ -580,6 +580,14 @@ impl TypeChecker {
                 .as_ref()
                 .map(|e| self.infer_expr(e))
                 .unwrap_or(Type::Primitive(PrimitiveType::Void)),
+            HirExpr::TryPropagate(inner) => {
+                let inner_ty = self.infer_expr(inner);
+                match inner_ty {
+                    Type::ErrorUnion(variants) if !variants.is_empty() => variants[0].clone(),
+                    Type::Result(ok, _) => *ok,
+                    other => other,
+                }
+            }
             HirExpr::Spawn(b) => b
                 .final_expr
                 .as_ref()

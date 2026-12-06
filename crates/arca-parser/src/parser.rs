@@ -1807,6 +1807,18 @@ impl<'a> Parser<'a> {
                     right: Box::new(right),
                 })
             }
+            TokenKind::Question => {
+                self.advance();
+                Some(Expr::TryPropagate {
+                    span: Span::new(
+                        left.span().start,
+                        op_token.span.end,
+                        left.span().start_loc,
+                        op_token.span.end_loc,
+                    ),
+                    expr: Box::new(left),
+                })
+            }
             TokenKind::NullCoalesce => {
                 self.advance();
                 let right = self.parse_expression(precedence)?;

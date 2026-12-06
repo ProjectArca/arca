@@ -46,6 +46,7 @@ pub enum HirExpr {
     Comptime(HirBlock),
     Spawn(HirBlock),
     TryBlock(HirBlock),
+    TryPropagate(Box<HirExpr>),
     GroupBlock(HirBlock),
     Closure {
         params: Vec<ParamDef>,
@@ -391,6 +392,7 @@ impl Lowerer {
             Expr::ComptimeBlock { body, .. } => HirExpr::Comptime(self.lower_block(body)),
             Expr::SpawnBlock { body, .. } => HirExpr::Spawn(self.lower_block(body)),
             Expr::TryBlock { body, .. } => HirExpr::TryBlock(self.lower_block(body)),
+            Expr::TryPropagate { expr, .. } => HirExpr::TryPropagate(Box::new(self.lower_expr(expr))),
             Expr::GroupBlock { body, .. } => HirExpr::GroupBlock(self.lower_block(body)),
             Expr::Closure { params, body, .. } => HirExpr::Closure {
                 params: params.clone(),

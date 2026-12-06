@@ -165,6 +165,9 @@ impl BorrowChecker {
             HirExpr::TryBlock(b) => {
                 self.check_block(b);
             }
+            HirExpr::TryPropagate(inner) => {
+                self.check_expr(inner);
+            }
             HirExpr::Spawn(b) => {
                 self.check_block(b);
             }

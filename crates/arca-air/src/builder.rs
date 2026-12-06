@@ -380,6 +380,33 @@ impl AirBuilder {
             }
             HirExpr::Closure { body, .. } => self.lower_expr(body, ctx, var_map),
             HirExpr::TryBlock(b) => self.lower_try(b, ctx, var_map),
+            HirExpr::TryPropagate(inner) => {
+                let val = self.lower_expr(inner, ctx, var_map);
+                let is_err_reg = self.fresh_reg();
+                ctx.current.push(AirInstruction::Call {
+                    target: Some(is_err_reg),
+                    fn_name: "__arca_eu_is_err".to_string(),
+                    args: vec![val.clone()],
+                });
+                let err_bb = self.fresh_block();
+                let ok_bb = self.fresh_block();
+                ctx.set_terminator_and_switch(
+                    AirTerminator::CondBr {
+                        cond: AirValue::Register(is_err_reg),
+                        then_block: err_bb,
+                        else_block: ok_bb,
+                    },
+                    err_bb,
+                );
+                ctx.set_terminator_and_switch(AirTerminator::Ret(Some(val.clone())), ok_bb);
+                let unwrapped = self.fresh_reg();
+                ctx.current.push(AirInstruction::Call {
+                    target: Some(unwrapped),
+                    fn_name: "__arca_eu_unwrap".to_string(),
+                    args: vec![val],
+                });
+                AirValue::Register(unwrapped)
+            }
             HirExpr::Spawn(b) => self.lower_spawn(b, ctx, var_map),
             HirExpr::ForLoop { init, cond, update, body } => self.lower_for_loop(init.as_deref(), cond.as_deref(), update.as_deref(), body, ctx, var_map),
             HirExpr::ForIn { index_var, item_var, iterable, body } => self.lower_for_in(index_var, item_var, iterable, body, ctx, var_map),

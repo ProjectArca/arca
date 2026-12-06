@@ -40,6 +40,7 @@ impl Precedence {
             TokenKind::OpenParen
             | TokenKind::Dot
             | TokenKind::OptionalChain
+            | TokenKind::Question
             | TokenKind::OpenBracket => Precedence::CallMember,
 
             _ => Precedence::Lowest,

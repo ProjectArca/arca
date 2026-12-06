@@ -100,6 +100,15 @@ impl TypeEnv {
         };
         self.functions.insert("__arca_parse_int".into(), str_to_i64.clone());
         self.functions.insert("parse_int".into(), str_to_i64);
+
+        let fail_fn = FnType {
+            params: vec![Type::Primitive(PrimitiveType::String)],
+            return_type: Box::new(Type::ErrorUnion(vec![
+                Type::Unknown,
+                Type::Primitive(PrimitiveType::String),
+            ])),
+        };
+        self.functions.insert("fail".into(), fail_fn);
         self.functions.insert("Some".into(), i64_to_i64.clone());
         self.functions.insert("arca_result_ok".into(), i64_to_i64.clone());
         self.functions.insert("arca_result_err".into(), i64_to_i64.clone());

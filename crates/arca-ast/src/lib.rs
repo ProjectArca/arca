@@ -201,6 +201,10 @@ pub enum Expr {
         body: BlockExpr,
         span: Span,
     },
+    TryPropagate {
+        expr: Box<Expr>,
+        span: Span,
+    },
     GroupBlock {
         body: BlockExpr,
         span: Span,
@@ -256,6 +260,7 @@ impl Expr {
             | Expr::ComptimeBlock { span, .. }
             | Expr::SpawnBlock { span, .. }
             | Expr::TryBlock { span, .. }
+            | Expr::TryPropagate { span, .. }
             | Expr::GroupBlock { span, .. }
             | Expr::Closure { span, .. }
             | Expr::Loop { span, .. }

@@ -133,7 +133,9 @@ impl Type {
             (Type::None, Type::Primitive(PrimitiveType::Void)) => true,
             (Type::Reference { .. }, Type::Primitive(PrimitiveType::Void)) => true,
             (Type::Primitive(PrimitiveType::String), Type::Primitive(PrimitiveType::Void)) => true,
-            (Type::ErrorUnion(a), Type::ErrorUnion(b)) => a == b,
+            (Type::ErrorUnion(a), Type::ErrorUnion(b)) => {
+                a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| x.is_assignable_to(y))
+            }
             (src, Type::ErrorUnion(variants)) => variants.iter().any(|v| src.is_assignable_to(v)),
             _ => false,
         }
