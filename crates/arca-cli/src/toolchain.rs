@@ -10,6 +10,30 @@ use std::time::Duration;
 
 pub const ARCA_VERSION: &str = "0.2026.12";
 pub const SAFE_C_FLAGS: &[&str] = &["-fno-strict-aliasing", "-fwrapv"];
+/// C optimization levels accepted by `arca build` / `arca run` as `-O<level>`.
+pub const OPT_LEVELS: &[&str] = &["-O0", "-O1", "-O2", "-O3", "-Os", "-Oz"];
+/// Default of `arca build` and `arca bench`: an optimized production binary.
+pub const OPT_RELEASE: &str = "-O3";
+/// Default of `arca run` and `arca test`: the fastest edit -> run turnaround.
+pub const OPT_DEBUG: &str = "-O0";
+
+/// The last `-O<level>` among `args`, or `default`. An unknown `-O` value is an error.
+pub fn opt_level_from_args(args: &[String], default: &'static str) -> &'static str {
+    let mut level = default;
+    for a in args {
+        if !a.starts_with("-O") {
+            continue;
+        }
+        match OPT_LEVELS.iter().copied().find(|l| l == a) {
+            Some(l) => level = l,
+            None => {
+                eprintln!("Error: unknown optimization level '{}'. Expected one of: {}", a, OPT_LEVELS.join(", "));
+                process::exit(1);
+            }
+        }
+    }
+    level
+}
 
 pub fn resolve_c_compiler(cc_override: Option<&str>) -> (String, Vec<String>) {
     if let Some(ov) = cc_override {
@@ -37,7 +61,13 @@ pub fn resolve_c_compiler(cc_override: Option<&str>) -> (String, Vec<String>) {
     ("cc".into(), Vec::new())
 }
 
+/// `$ARCA_CACHE_DIR` when set (hermetic builds such as benchmarks and CI), else `~/.arca/cache`.
 pub fn arca_cache_dir() -> PathBuf {
+    if let Ok(dir) = env::var("ARCA_CACHE_DIR") {
+        if !dir.is_empty() {
+            return PathBuf::from(dir);
+        }
+    }
     if let Ok(home) = env::var("HOME") {
         PathBuf::from(home).join(".arca").join("cache")
     } else {
@@ -105,6 +135,7 @@ pub fn compiler_version(cc_bin: &str, cc_args: &[String]) -> String {
 pub fn compile_c_sources_list(
     cc_bin: &str,
     cc_args: &[String],
+    opt: &str,
     base_dir: &Path,
     cs: &arca_modules::CSourcesConfig,
     objs: &mut Vec<PathBuf>,
@@ -113,6 +144,7 @@ pub fn compile_c_sources_list(
     let mut hasher = DefaultHasher::new();
     compiler_version(cc_bin, cc_args).hash(&mut hasher);
     SAFE_C_FLAGS.hash(&mut hasher);
+    opt.hash(&mut hasher);
     cs.flags.hash(&mut hasher);
     cs.include_dirs.hash(&mut hasher);
 
@@ -138,7 +170,8 @@ pub fn compile_c_sources_list(
         if !obj.exists() {
             let mut cmd = process::Command::new(cc_bin);
             cmd.current_dir(&cache_dir);
-            cmd.args(cc_args).args(SAFE_C_FLAGS);
+            // A manifest's own flags come last, so its `-O` level (if any) wins over `opt`.
+            cmd.args(cc_args).arg(opt).args(SAFE_C_FLAGS);
             for inc in &cs.include_dirs {
                 let inc_path = Path::new(inc);
                 if inc_path.is_absolute() {
@@ -202,7 +235,7 @@ fn auto_trim_cache() {
     }
 }
 
-pub fn ensure_runtime_cached(cc_bin: &str, cc_args: &[String]) -> Result<Vec<PathBuf>, String> {
+pub fn ensure_runtime_cached(cc_bin: &str, cc_args: &[String], opt: &str) -> Result<Vec<PathBuf>, String> {
     auto_trim_cache();
     let lib_root = find_library_root();
     let rt_inc = lib_root.join("runtime");
@@ -224,6 +257,7 @@ pub fn ensure_runtime_cached(cc_bin: &str, cc_args: &[String]) -> Result<Vec<Pat
     let mut hasher = DefaultHasher::new();
     compiler_version(cc_bin, cc_args).hash(&mut hasher);
     SAFE_C_FLAGS.hash(&mut hasher);
+    opt.hash(&mut hasher);
     if let Ok(bytes) = fs::read(rt_inc.join("arca_runtime.h")) {
         bytes.hash(&mut hasher);
     }
@@ -245,6 +279,7 @@ pub fn ensure_runtime_cached(cc_bin: &str, cc_args: &[String]) -> Result<Vec<Pat
         if !obj_path.exists() {
             let mut cmd = process::Command::new(cc_bin);
             cmd.args(cc_args)
+                .arg(opt)
                 .args(SAFE_C_FLAGS)
                 .arg("-c")
                 .arg(&src_path)
@@ -267,8 +302,8 @@ pub fn ensure_runtime_cached(cc_bin: &str, cc_args: &[String]) -> Result<Vec<Pat
     Ok(objs)
 }
 
-pub fn runtime_objects(cc_bin: &str, cc_args: &[String]) -> Vec<PathBuf> {
-    match ensure_runtime_cached(cc_bin, cc_args) {
+pub fn runtime_objects(cc_bin: &str, cc_args: &[String], opt: &str) -> Vec<PathBuf> {
+    match ensure_runtime_cached(cc_bin, cc_args, opt) {
         Ok(objs) => objs,
         Err(e) => {
             eprintln!("[arca] {}", e);

@@ -29,8 +29,9 @@ SUBCOMMANDS:
     hir         Lower AST to High-level Intermediate Representation (--json for JSON output)
     check       Typecheck source file and display semantic diagnostics (--json for structured JSON)
     air         Lower HIR to typed SSA Intermediate Representation (--json for JSON output)
-    build       Compile an Arca source file or package (--emit-c, --emit-dts, --embed-dir=DIR)
-    run         Compile and run an Arca program
+    build       Compile an Arca source file or package into an optimized native binary
+                (--emit-c, --emit-dts, --embed-dir=DIR, --cc=CC, -O0|-O1|-O2|-O3|-Os|-Oz, default -O3)
+    run         Compile and run an Arca program (unoptimized for a fast edit loop: -O0 default, same -O flags)
     test        Run package tests
     fmt         Format Arca source files
     lsp         Launch Arca Language Server daemon over stdio

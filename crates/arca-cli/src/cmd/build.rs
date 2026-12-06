@@ -3,8 +3,8 @@
 use super::check::{compile_arca_to_c, front_end_or_exit};
 use crate::deps::manifest_c_objects;
 use crate::toolchain::{
-    arca_cache_dir, build_dir, out_path, resolve_c_compiler, runtime_include_dir, runtime_objects,
-    SAFE_C_FLAGS,
+    arca_cache_dir, build_dir, opt_level_from_args, out_path, resolve_c_compiler,
+    runtime_include_dir, runtime_objects, OPT_DEBUG, OPT_RELEASE, SAFE_C_FLAGS,
 };
 use arca_air::AirBuilder;
 use arca_backend::{BackendKind, CodeGenerator, TargetArch};
@@ -75,13 +75,14 @@ pub fn handle_build(args: &[String]) {
             }
 
             let (cc_bin, cc_args) = resolve_c_compiler(cc_override);
+            let opt = opt_level_from_args(args, OPT_RELEASE);
             let mut cmd = process::Command::new(&cc_bin);
-            cmd.args(&cc_args).args(SAFE_C_FLAGS);
+            cmd.args(&cc_args).arg(opt).args(SAFE_C_FLAGS);
             if no_std {
                 cmd.args(&["-ffreestanding", "-c", &out_path("output.c"), "-o", &out_path("output.o")]);
             } else {
-                let rt_objs = runtime_objects(&cc_bin, &cc_args);
-                let (cs_objs, cs_link_flags) = manifest_c_objects(&cc_bin, &cc_args, target);
+                let rt_objs = runtime_objects(&cc_bin, &cc_args, opt);
+                let (cs_objs, cs_link_flags) = manifest_c_objects(&cc_bin, &cc_args, opt, target);
                 let rt_inc = runtime_include_dir();
                 cmd.args(&[&out_path("output.c"), "-I", &rt_inc, "-o", &out_path("output")]);
                 for o in rt_objs.iter().chain(cs_objs.iter()) {
@@ -92,11 +93,9 @@ pub fn handle_build(args: &[String]) {
                 }
                 cmd.args(&["-lpthread", "-lm"]);
             }
-            let cc_label = if cc_args.is_empty() {
-                cc_bin.clone()
-            } else {
-                format!("{} {}", cc_bin, cc_args.join(" "))
-            };
+            let mut toolchain = cc_args.to_vec();
+            toolchain.push(opt.to_string());
+            let cc_label = format!("{} {}", cc_bin, toolchain.join(" "));
             println!("[arca-backend] C Backend ({}): Emitted {}", cc_label, out_path("output.c"));
             let binary = out_path("output");
             let _ = fs::remove_file(&binary);
@@ -169,18 +168,20 @@ pub fn handle_run(args: &[String]) {
     let pid = process::id();
     let cc_override = args.iter().find(|a| a.starts_with("--cc=")).map(|a| &a[5..]);
     let (cc_bin, cc_args) = resolve_c_compiler(cc_override);
+    let opt = opt_level_from_args(args, OPT_DEBUG);
     let cache_dir = arca_cache_dir().join("tmp");
     fs::create_dir_all(&cache_dir).ok();
     let c_path = cache_dir.join(format!("output_{}.c", pid));
     let bin_path = cache_dir.join(format!("output_{}", pid));
     fs::write(&c_path, &c_code).ok();
 
-    let rt_objs = runtime_objects(&cc_bin, &cc_args);
-    let (cs_objs, cs_link_flags) = manifest_c_objects(&cc_bin, &cc_args, target);
+    let rt_objs = runtime_objects(&cc_bin, &cc_args, opt);
+    let (cs_objs, cs_link_flags) = manifest_c_objects(&cc_bin, &cc_args, opt, target);
     let rt_inc = runtime_include_dir();
 
     let mut cmd = process::Command::new(&cc_bin);
     cmd.args(&cc_args)
+        .arg(opt)
         .args(SAFE_C_FLAGS)
         .arg(&c_path)
         .args(&["-I", &rt_inc, "-o"])

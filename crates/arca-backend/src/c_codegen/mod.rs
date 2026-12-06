@@ -109,7 +109,30 @@ impl CodeGenerator {
         if let Some(main_fn) = module.functions.get("main") {
             let init_args = if self.no_std { "" } else { "  arca_set_args(argc, argv);\n" };
             let ret_ctype = self.type_to_c(&main_fn.return_type);
-            let body = if Self::is_integral_ctype(&ret_ctype) {
+            let body = if let arca_typechecker::Type::ErrorUnion(variants) = &main_fn.return_type {
+                // `fn main() -> T ! E`: print the error and exit 1, or exit with the ok value.
+                let ok_c = variants.first().map(|t| self.type_to_c(t)).unwrap_or_else(|| "int64_t".into());
+                let err_c = variants.get(1).map(|t| self.type_to_c(t)).unwrap_or_else(|| "intptr_t".into());
+                let err_print = if err_c.contains('*') {
+                    "    fprintf(stderr, \"ERROR: %s\\n\", (const char*)main_r.err != NULL ? (const char*)main_r.err : \"error\");".to_string()
+                } else if Self::is_integral_ctype(&err_c) {
+                    "    fprintf(stderr, \"ERROR: %lld\\n\", (long long)main_r.err);".to_string()
+                } else {
+                    "    fprintf(stderr, \"ERROR: operation failed\\n\");".to_string()
+                };
+                let ok_ret = if Self::is_integral_ctype(&ok_c) {
+                    "  return (int)main_r.ok;".to_string()
+                } else {
+                    "  return 0;".to_string()
+                };
+                format!(
+                    "  {} main_r = {}();\n  if (main_r.is_err) {{\n{}\n    return 1;\n  }}\n{}",
+                    ret_ctype,
+                    self.p("arca_main"),
+                    err_print,
+                    ok_ret
+                )
+            } else if Self::is_integral_ctype(&ret_ctype) {
                 format!("  return (int){}();\n", self.p("arca_main"))
             } else {
                 format!("  {}();\n  return 0;\n", self.p("arca_main"))

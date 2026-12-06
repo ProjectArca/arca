@@ -61,6 +61,34 @@ impl<'a> Parser<'a> {
                             span: u_span,
                         })
                     }
+                    TokenKind::StarAssign => {
+                        self.advance();
+                        let rhs = self.parse_expression(Precedence::Lowest)?;
+                        Some(Stmt::Assign {
+                            target: update_var.clone(),
+                            value: Box::new(Expr::Binary {
+                                left: Box::new(Expr::Identifier { name: update_var, span: u_span }),
+                                op: BinaryOp::Mul,
+                                right: Box::new(rhs),
+                                span: u_span,
+                            }),
+                            span: u_span,
+                        })
+                    }
+                    TokenKind::SlashAssign => {
+                        self.advance();
+                        let rhs = self.parse_expression(Precedence::Lowest)?;
+                        Some(Stmt::Assign {
+                            target: update_var.clone(),
+                            value: Box::new(Expr::Binary {
+                                left: Box::new(Expr::Identifier { name: update_var, span: u_span }),
+                                op: BinaryOp::Div,
+                                right: Box::new(rhs),
+                                span: u_span,
+                            }),
+                            span: u_span,
+                        })
+                    }
                     TokenKind::Assign => {
                         self.advance();
                         let rhs = self.parse_expression(Precedence::Lowest)?;

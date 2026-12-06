@@ -91,7 +91,11 @@ impl CodeGenerator {
         if name == UNIVERSAL_EU {
             return;
         }
-        let ok = self.type_to_c(&variants[0]);
+        let ok = match self.type_to_c(&variants[0]) {
+            // `void ok` is not valid C; the ok slot is unused for void unions.
+            c if c == "void" => "int8_t".to_string(),
+            c => c,
+        };
         let err = self.type_to_c(&variants[1]);
         self.eu_members.entry(name).or_insert((ok, err));
     }

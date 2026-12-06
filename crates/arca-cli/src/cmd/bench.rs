@@ -3,7 +3,7 @@
 use super::check::compile_arca_to_c;
 use crate::toolchain::{
     build_dir, out_path, resolve_c_compiler, runtime_include_dir, runtime_objects, ARCA_VERSION,
-    SAFE_C_FLAGS,
+    OPT_RELEASE, SAFE_C_FLAGS,
 };
 use std::collections::HashSet;
 use std::fs;
@@ -36,7 +36,8 @@ pub fn handle_bench(target: &str) {
 
     fs::create_dir_all(build_dir()).ok();
     let (rt_cc, rt_args) = resolve_c_compiler(None);
-    let rt_objs = runtime_objects(&rt_cc, &rt_args);
+    // Timings are only meaningful for optimized code, so benchmarks always build in release mode.
+    let rt_objs = runtime_objects(&rt_cc, &rt_args, OPT_RELEASE);
     let rt_inc = runtime_include_dir();
 
     let mut object_files: Vec<String> = Vec::new();
@@ -77,6 +78,7 @@ pub fn handle_bench(target: &str) {
                     fs::write(&c_path, &c_code).ok();
                     if process::Command::new(&rt_cc)
                         .args(&rt_args)
+                        .arg(OPT_RELEASE)
                         .args(SAFE_C_FLAGS)
                         .args(&["-c", &c_path, "-o", &o_path, "-I", &rt_inc])
                         .status()
@@ -129,6 +131,7 @@ pub fn handle_bench(target: &str) {
     let link_start = Instant::now();
     let mut cc = process::Command::new(&rt_cc);
     cc.args(&rt_args)
+        .arg(OPT_RELEASE)
         .args(SAFE_C_FLAGS)
         .args(&["-I", &rt_inc, "-o", &binary, &r_path]);
     for o in &object_files { cc.arg(o); }

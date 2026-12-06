@@ -4,7 +4,7 @@ use super::check::compile_arca_to_c;
 use super::test_c_harness::{build_c_test_runner, collect_prefixed_fns, write_junit_xml};
 use crate::toolchain::{
     build_dir, out_path, resolve_c_compiler, runtime_include_dir, runtime_objects, ARCA_VERSION,
-    SAFE_C_FLAGS,
+    OPT_DEBUG, SAFE_C_FLAGS,
 };
 use rayon::prelude::*;
 use std::fs;
@@ -101,7 +101,8 @@ pub fn handle_test(target: &str, filter: &str, color: bool, _watch: bool, covera
     println!("{}  Backend  : AIR → C{}\n", dim(""), dim(""));
 
     let (rt_cc, rt_args) = resolve_c_compiler(None);
-    let rt_objs = runtime_objects(&rt_cc, &rt_args);
+    // The suite checks semantics; `arca build` covers the optimized codegen.
+    let rt_objs = runtime_objects(&rt_cc, &rt_args, OPT_DEBUG);
     let rt_inc = runtime_include_dir();
 
     let total_start = Instant::now();
@@ -156,6 +157,7 @@ pub fn handle_test(target: &str, filter: &str, color: bool, _watch: bool, covera
                     fs::write(&c_path, &c_code).ok();
                     if process::Command::new(&rt_cc)
                         .args(&rt_args)
+                        .arg(OPT_DEBUG)
                         .args(SAFE_C_FLAGS)
                         .args(&["-c", &c_path, "-o", &o_path, "-I", &rt_inc])
                         .status()
@@ -186,7 +188,7 @@ pub fn handle_test(target: &str, filter: &str, color: bool, _watch: bool, covera
         fs::write(&r_path, &runner).ok();
         let link_start = Instant::now();
         let mut cc = process::Command::new(&rt_cc);
-        cc.args(&rt_args).args(SAFE_C_FLAGS).args(&["-I", &rt_inc, "-o", &binary, &r_path]);
+        cc.args(&rt_args).arg(OPT_DEBUG).args(SAFE_C_FLAGS).args(&["-I", &rt_inc, "-o", &binary, &r_path]);
         for o in &object_files { cc.arg(o); }
         for o in &rt_objs { cc.arg(o); }
         let link_ok = cc.status().map(|s| s.success()).unwrap_or(false);

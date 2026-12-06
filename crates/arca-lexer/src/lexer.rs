@@ -125,7 +125,14 @@ impl<'a> Lexer<'a> {
                     TokenKind::Plus
                 }
             }
-            '*' => TokenKind::Star,
+            '*' => {
+                if self.peek_char() == Some('=') {
+                    self.next_char();
+                    TokenKind::StarAssign
+                } else {
+                    TokenKind::Star
+                }
+            }
             '%' => TokenKind::Percent,
 
             '-' => {
@@ -140,7 +147,14 @@ impl<'a> Lexer<'a> {
                 }
             }
 
-            '/' => TokenKind::Slash,
+            '/' => {
+                if self.peek_char() == Some('=') {
+                    self.next_char();
+                    TokenKind::SlashAssign
+                } else {
+                    TokenKind::Slash
+                }
+            }
 
             '=' => {
                 if self.peek_char() == Some('=') {

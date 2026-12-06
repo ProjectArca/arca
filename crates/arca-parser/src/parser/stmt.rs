@@ -80,14 +80,21 @@ impl<'a> Parser<'a> {
                 })
             }
             TokenKind::Identifier(name)
-                if matches!(self.peek_token.kind, TokenKind::PlusAssign | TokenKind::MinusAssign) =>
+                if matches!(
+                    self.peek_token.kind,
+                    TokenKind::PlusAssign
+                        | TokenKind::MinusAssign
+                        | TokenKind::StarAssign
+                        | TokenKind::SlashAssign
+                ) =>
             {
                 let start_span = self.current_token.span;
                 let target = name.clone();
-                let op = if self.peek_token.kind == TokenKind::PlusAssign {
-                    BinaryOp::Add
-                } else {
-                    BinaryOp::Sub
+                let op = match self.peek_token.kind {
+                    TokenKind::PlusAssign => BinaryOp::Add,
+                    TokenKind::MinusAssign => BinaryOp::Sub,
+                    TokenKind::StarAssign => BinaryOp::Mul,
+                    _ => BinaryOp::Div,
                 };
                 self.advance();
                 self.advance();

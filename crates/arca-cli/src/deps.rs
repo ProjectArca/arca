@@ -136,6 +136,7 @@ fn push_link_flags(cs: &CSourcesConfig, link_flags: &mut Vec<String>) {
 fn collect_dep_c_objects(
     cc_bin: &str,
     cc_args: &[String],
+    opt: &str,
     manifest_dir: &Path,
     manifest: &PackageManifest,
     objs: &mut Vec<PathBuf>,
@@ -158,6 +159,7 @@ fn collect_dep_c_objects(
             collect_dep_c_objects(
                 cc_bin,
                 cc_args,
+                opt,
                 &dep_dir,
                 &dep_manifest,
                 objs,
@@ -167,7 +169,7 @@ fn collect_dep_c_objects(
             )?;
             if let Some(dep_cs) = dep_manifest.c_sources {
                 push_link_flags(&dep_cs, link_flags);
-                compile_c_sources_list(cc_bin, cc_args, &dep_dir, &dep_cs, objs)?;
+                compile_c_sources_list(cc_bin, cc_args, opt, &dep_dir, &dep_cs, objs)?;
             }
         }
     }
@@ -177,6 +179,7 @@ fn collect_dep_c_objects(
 pub fn collect_manifest_c_objects(
     cc_bin: &str,
     cc_args: &[String],
+    opt: &str,
     target_file: &str,
 ) -> Result<(Vec<PathBuf>, Vec<String>), String> {
     let Some((manifest_dir, manifest)) = find_manifest(target_file) else {
@@ -190,6 +193,7 @@ pub fn collect_manifest_c_objects(
     collect_dep_c_objects(
         cc_bin,
         cc_args,
+        opt,
         &manifest_dir,
         &manifest,
         &mut objs,
@@ -213,7 +217,7 @@ pub fn collect_manifest_c_objects(
 
     if let Some(cs) = manifest.c_sources {
         push_link_flags(&cs, &mut link_flags);
-        compile_c_sources_list(cc_bin, cc_args, &manifest_dir, &cs, &mut objs)?;
+        compile_c_sources_list(cc_bin, cc_args, opt, &manifest_dir, &cs, &mut objs)?;
     }
     Ok((objs, link_flags))
 }
@@ -221,9 +225,10 @@ pub fn collect_manifest_c_objects(
 pub fn manifest_c_objects(
     cc_bin: &str,
     cc_args: &[String],
+    opt: &str,
     target_file: &str,
 ) -> (Vec<PathBuf>, Vec<String>) {
-    match collect_manifest_c_objects(cc_bin, cc_args, target_file) {
+    match collect_manifest_c_objects(cc_bin, cc_args, opt, target_file) {
         Ok(res) => res,
         Err(e) => {
             eprintln!("[arca] {}", e);

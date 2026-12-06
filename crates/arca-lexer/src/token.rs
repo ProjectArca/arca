@@ -64,7 +64,9 @@ pub enum TokenKind {
     Minus,         // -
     MinusAssign,   // -=
     Star,          // *
+    StarAssign,    // *=
     Slash,         // /
+    SlashAssign,   // /=
     Percent,       // %
     Assign,        // =
     Equal,         // ==
@@ -158,7 +160,9 @@ impl fmt::Display for TokenKind {
             TokenKind::Minus => write!(f, "-"),
             TokenKind::MinusAssign => write!(f, "-="),
             TokenKind::Star => write!(f, "*"),
+            TokenKind::StarAssign => write!(f, "*="),
             TokenKind::Slash => write!(f, "/"),
+            TokenKind::SlashAssign => write!(f, "/="),
             TokenKind::Percent => write!(f, "%"),
             TokenKind::Assign => write!(f, "="),
             TokenKind::Equal => write!(f, "=="),
