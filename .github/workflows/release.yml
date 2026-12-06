@@ -92,12 +92,12 @@ jobs:
             ext: ""
             archive: tar.gz
           - label: darwin-aarch64
-            os: macos-14
+            os: macos-latest
             target: aarch64-apple-darwin
             ext: ""
             archive: tar.gz
           - label: darwin-x86_64
-            os: macos-14
+            os: macos-latest
             target: x86_64-apple-darwin
             ext: ""
             archive: tar.gz
@@ -195,6 +195,12 @@ jobs:
       - name: Generate SHA256SUMS.txt & RELEASE_NOTES.md
         shell: bash
         run: |
+          if [ ! -f scripts/generate_changelog.sh ]; then
+            git show origin/main:scripts/generate_changelog.sh > scripts/generate_changelog.sh
+          fi
+          if [ ! -f CHANGELOG.md ]; then
+            git show origin/main:CHANGELOG.md > CHANGELOG.md || true
+          fi
           chmod +x scripts/generate_changelog.sh
           ./scripts/generate_changelog.sh --notes "${{ needs.verify.outputs.tag }}" > RELEASE_NOTES.md
           (
