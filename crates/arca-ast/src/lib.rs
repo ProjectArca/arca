@@ -167,6 +167,7 @@ pub enum Expr {
     },
     Call {
         callee: Box<Expr>,
+        type_args: Vec<TypeAnnotation>,
         args: Vec<Expr>,
         span: Span,
     },
@@ -183,6 +184,7 @@ pub enum Expr {
     },
     StructLiteral {
         name: String,
+        type_args: Vec<TypeAnnotation>,
         fields: Vec<StructFieldInit>,
         span: Span,
     },

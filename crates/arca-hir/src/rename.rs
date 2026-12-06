@@ -209,16 +209,22 @@ impl<'a, F: Fn(&str) -> Option<String>> Renamer<'a, F> {
             }
             HirExpr::Unary { expr, .. } | HirExpr::Borrow(expr) | HirExpr::Move(expr) | HirExpr::Throw(expr)
             | HirExpr::TryPropagate(expr) => self.expr(expr),
-            HirExpr::Call { callee, args } => {
+            HirExpr::Call { callee, type_args, args } => {
                 self.expr(callee);
+                for ta in type_args {
+                    rename_type(ta, self.rename);
+                }
                 for a in args {
                     self.expr(a);
                 }
             }
             HirExpr::Member { object, .. } => self.expr(object),
-            HirExpr::StructInit { struct_name, fields } => {
+            HirExpr::StructInit { struct_name, type_args, fields } => {
                 if let Some(new) = self.reference(struct_name) {
                     *struct_name = new;
+                }
+                for ta in type_args {
+                    rename_type(ta, self.rename);
                 }
                 for (_, e) in fields {
                     self.expr(e);

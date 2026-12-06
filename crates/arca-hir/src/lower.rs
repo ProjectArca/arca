@@ -32,7 +32,13 @@ impl Lowerer {
         }
     }
 
-    pub fn lower_program(mut self, program: &Program) -> HirProgram {
+    pub fn lower_program(self, program: &Program) -> HirProgram {
+        let mut hir = self.lower_program_raw(program);
+        monomorphize_program(&mut hir);
+        hir
+    }
+
+    pub fn lower_program_raw(mut self, program: &Program) -> HirProgram {
         for decl in &program.declarations {
             if let Decl::Enum { name, variants, .. } = unwrap_export(decl) {
                 let mut vmap = HashMap::new();
@@ -51,7 +57,7 @@ impl Lowerer {
         }
 
         for decl in &program.declarations {
-            if let Decl::Struct { name, fields, methods, .. } = unwrap_export(decl) {
+            if let Decl::Struct { name, type_params, fields, methods, .. } = unwrap_export(decl) {
                 let mut method_map = HashMap::new();
                 for m in methods {
                     let hir_m = self.lower_fn(m);
@@ -61,6 +67,7 @@ impl Lowerer {
                     name.clone(),
                     HirStruct {
                         name: name.clone(),
+                        type_params: type_params.clone(),
                         fields: fields.clone(),
                         methods: method_map,
                     },
@@ -117,6 +124,7 @@ impl Lowerer {
     fn lower_fn(&mut self, fndecl: &FnDecl) -> HirFn {
         HirFn {
             name: fndecl.name.clone(),
+            type_params: fndecl.type_params.clone(),
             params: fndecl.params.clone(),
             return_type: fndecl.return_type.clone(),
             throws_type: fndecl.throws_type.clone(),
@@ -175,7 +183,7 @@ impl Lowerer {
                 op: *op,
                 expr: Box::new(self.lower_expr(expr)),
             },
-            Expr::Call { callee, args, .. } => {
+            Expr::Call { callee, type_args, args, .. } => {
                 let callee_hir = self.lower_expr(callee);
                 let args_hir: Vec<HirExpr> = args.iter().map(|a| self.lower_expr(a)).collect();
                 if let HirExpr::VarRef(ref name) = callee_hir {
@@ -185,7 +193,11 @@ impl Lowerer {
                         return HirExpr::Move(Box::new(args_hir[0].clone()));
                     }
                 }
-                HirExpr::Call { callee: Box::new(callee_hir), args: args_hir }
+                HirExpr::Call {
+                    callee: Box::new(callee_hir),
+                    type_args: type_args.clone(),
+                    args: args_hir,
+                }
             }
             Expr::IntrinsicCall { name, args, .. } => {
                 let args_hir: Vec<HirExpr> = args.iter().map(|a| self.lower_expr(a)).collect();
@@ -220,7 +232,7 @@ impl Lowerer {
                     }
                 }
             }
-            Expr::StructLiteral { name, fields, .. } => {
+            Expr::StructLiteral { name, type_args, fields, .. } => {
                 let mut lowered_fields = Vec::new();
                 for f in fields {
                     let val = match &f.value {
@@ -229,7 +241,11 @@ impl Lowerer {
                     };
                     lowered_fields.push((f.name.clone(), val));
                 }
-                HirExpr::StructInit { struct_name: name.clone(), fields: lowered_fields }
+                HirExpr::StructInit {
+                    struct_name: name.clone(),
+                    type_args: type_args.clone(),
+                    fields: lowered_fields,
+                }
             }
             Expr::If { cond, then_branch, else_branch, .. } => HirExpr::If {
                 cond: Box::new(self.lower_expr(cond)),

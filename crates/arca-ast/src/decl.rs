@@ -20,6 +20,7 @@ pub struct ParamDef {
 #[derive(Debug, Clone, PartialEq)]
 pub struct FnDecl {
     pub name: String,
+    pub type_params: Vec<String>,
     pub params: Vec<ParamDef>,
     pub return_type: Option<TypeAnnotation>,
     pub throws_type: Option<TypeAnnotation>,
@@ -46,12 +47,14 @@ pub struct CapabilityMethodDef {
 pub enum Decl {
     Struct {
         name: String,
+        type_params: Vec<String>,
         fields: Vec<FieldDef>,
         methods: Vec<FnDecl>,
         span: Span,
     },
     Extend {
         target_name: String,
+        type_params: Vec<String>,
         methods: Vec<FnDecl>,
         span: Span,
     },

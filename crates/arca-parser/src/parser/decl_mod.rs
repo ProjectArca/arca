@@ -113,6 +113,7 @@ impl<'a> Parser<'a> {
                 let ret_type = type_ann.unwrap_or(TypeAnnotation::Named("void".into()));
                 Some(Decl::Fn(FnDecl {
                     name,
+                    type_params: Vec::new(),
                     params: Vec::new(),
                     return_type: Some(ret_type),
                     throws_type: None,

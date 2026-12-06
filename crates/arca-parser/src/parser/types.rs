@@ -5,6 +5,54 @@ use arca_ast::*;
 use arca_lexer::TokenKind;
 
 impl<'a> Parser<'a> {
+    pub(crate) fn parse_type_params(&mut self) -> Vec<String> {
+        let mut params = Vec::new();
+        if self.current_token.kind != TokenKind::Less {
+            return params;
+        }
+        self.advance();
+        while self.current_token.kind != TokenKind::Greater && self.current_token.kind != TokenKind::Eof {
+            if let TokenKind::Identifier(name) = &self.current_token.kind {
+                params.push(name.clone());
+                self.advance();
+            } else {
+                break;
+            }
+            if self.current_token.kind == TokenKind::Comma {
+                self.advance();
+            } else {
+                break;
+            }
+        }
+        self.expect(TokenKind::Greater);
+        params
+    }
+
+    pub(crate) fn parse_generic_type_args(&mut self) -> Option<Vec<TypeAnnotation>> {
+        if self.current_token.kind != TokenKind::Less {
+            return None;
+        }
+        self.advance();
+        let mut args = Vec::new();
+        while self.current_token.kind != TokenKind::Greater && self.current_token.kind != TokenKind::Eof {
+            let pos = self.current_token.span.start;
+            let ty = self.parse_type_annotation()?;
+            args.push(ty);
+            if self.current_token.kind == TokenKind::Comma {
+                self.advance();
+            } else if self.current_token.span.start == pos {
+                return None;
+            } else {
+                break;
+            }
+        }
+        if self.current_token.kind != TokenKind::Greater || args.is_empty() {
+            return None;
+        }
+        self.advance();
+        Some(args)
+    }
+
     pub(crate) fn parse_fn_params(&mut self) -> Vec<ParamDef> {
         let mut params = Vec::new();
         if !self.expect(TokenKind::OpenParen) {

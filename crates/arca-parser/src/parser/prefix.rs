@@ -152,19 +152,58 @@ impl<'a> Parser<'a> {
             return self.parse_struct_literal(name, span);
         }
 
-        if self.current_token.kind == TokenKind::Less
-            && name.chars().next().map_or(false, |c| c.is_uppercase())
-        {
-            let mut depth = 1;
-            while depth > 0 && self.current_token.kind != TokenKind::Eof {
-                self.advance();
-                if self.current_token.kind == TokenKind::Less {
-                    depth += 1;
-                } else if self.current_token.kind == TokenKind::Greater {
-                    depth -= 1;
+        if self.current_token.kind == TokenKind::Less {
+            let saved_lex = self.lexer.save();
+            let saved_cur = self.current_token.clone();
+            let saved_peek = self.peek_token.clone();
+            let diag_len = self.diagnostics.len();
+
+            if let Some(type_args) = self.parse_generic_type_args() {
+                if self.diagnostics.len() == diag_len {
+                    if self.current_token.kind == TokenKind::OpenBrace
+                        && name.chars().next().map_or(false, |c| c.is_uppercase())
+                    {
+                        return self.parse_struct_literal_with_types(name, type_args, span);
+                    }
+                    if self.current_token.kind == TokenKind::OpenParen {
+                        let (args, end_span) = self.parse_call_args();
+                        return Some(Expr::Call {
+                            callee: Box::new(Expr::Identifier { name, span }),
+                            type_args,
+                            args,
+                            span: Span::new(span.start, end_span.end, span.start_loc, end_span.end_loc),
+                        });
+                    }
+                    if self.current_token.kind == TokenKind::Dot
+                        && name.chars().next().map_or(false, |c| c.is_uppercase())
+                    {
+                        if let TokenKind::Identifier(method) = self.peek_token.kind.clone() {
+                            self.advance(); // .
+                            let mspan = self.current_token.span;
+                            self.advance(); // method
+                            if self.current_token.kind == TokenKind::OpenParen {
+                                let (args, end_span) = self.parse_call_args();
+                                return Some(Expr::Call {
+                                    callee: Box::new(Expr::MemberAccess {
+                                        object: Box::new(Expr::Identifier { name, span }),
+                                        property: method,
+                                        is_optional: false,
+                                        span: Span::new(span.start, mspan.end, span.start_loc, mspan.end_loc),
+                                    }),
+                                    type_args,
+                                    args,
+                                    span: Span::new(span.start, end_span.end, span.start_loc, end_span.end_loc),
+                                });
+                            }
+                        }
+                    }
                 }
             }
-            self.advance();
+
+            self.lexer.restore(saved_lex);
+            self.current_token = saved_cur;
+            self.peek_token = saved_peek;
+            self.diagnostics.truncate(diag_len);
         }
 
         Some(Expr::Identifier { name, span })

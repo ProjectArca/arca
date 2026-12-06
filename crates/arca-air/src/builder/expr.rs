@@ -81,8 +81,8 @@ impl AirBuilder {
                 }
                 AirValue::Register(target)
             }
-            HirExpr::Call { callee, args } => self.lower_call(callee, args, ctx, var_map),
-            HirExpr::StructInit { struct_name, fields } => {
+            HirExpr::Call { callee, args, .. } => self.lower_call(callee, args, ctx, var_map),
+            HirExpr::StructInit { struct_name, fields, .. } => {
                 let mut field_vals = Vec::new();
                 for (fname, fexpr) in fields {
                     field_vals.push((fname.clone(), self.lower_expr(fexpr, ctx, var_map)));

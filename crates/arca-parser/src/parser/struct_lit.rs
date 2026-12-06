@@ -7,6 +7,15 @@ use arca_lexer::TokenKind;
 
 impl<'a> Parser<'a> {
     pub(crate) fn parse_struct_literal(&mut self, struct_name: String, start_span: Span) -> Option<Expr> {
+        self.parse_struct_literal_with_types(struct_name, Vec::new(), start_span)
+    }
+
+    pub(crate) fn parse_struct_literal_with_types(
+        &mut self,
+        struct_name: String,
+        type_args: Vec<TypeAnnotation>,
+        start_span: Span,
+    ) -> Option<Expr> {
         self.advance(); // {
         let mut fields = Vec::new();
 
@@ -79,6 +88,7 @@ impl<'a> Parser<'a> {
 
         Some(Expr::StructLiteral {
             name: struct_name,
+            type_args,
             fields,
             span: Span::new(start_span.start, end_span.end, start_span.start_loc, end_span.end_loc),
         })
@@ -151,6 +161,7 @@ impl<'a> Parser<'a> {
 
         Some(Expr::StructLiteral {
             name: String::new(),
+            type_args: Vec::new(),
             fields,
             span: Span::new(start_span.start, end_span.end, start_span.start_loc, end_span.end_loc),
         })

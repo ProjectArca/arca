@@ -1,0 +1,51 @@
+// User-defined generic structs, extend blocks, nested generics, and generic functions (SYS-01).
+// expect: 42
+// expect: arca
+// expect: 9
+// expect: 10
+// expect: ok
+// expect: 7
+// expect: yes
+struct Box<T> {
+    val: T
+}
+
+extend Box<T> {
+    fn get(self) -> T {
+        self.val
+    }
+}
+
+struct Pair<A, B> {
+    first: A,
+    second: B
+}
+
+extend Pair<A, B> {
+    fn get_first(self) -> A {
+        self.first
+    }
+}
+
+fn identity<T>(x: T) -> T {
+    x
+}
+
+fn pick_second<A, B>(a: A, b: B) -> B {
+    b
+}
+
+fn main() -> i32 {
+    let b1 = Box<i64> { val: 42 }
+    println(b1.get())
+    println(identity<string>("arca"))
+    let b2 = Box { val: 9 }
+    println(b2.get())
+    let p = Pair<i64, string> { first: 10, second: "ok" }
+    println(p.get_first())
+    println(p.second)
+    let nested = Box<Box<i64>> { val: Box<i64> { val: 7 } }
+    println(nested.val.get())
+    println(pick_second(1, "yes"))
+    0
+}

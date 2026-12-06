@@ -83,7 +83,7 @@ impl AirBuilder {
     fn find_captured_var(expr: &HirExpr, var_map: &HashMap<String, RegisterId>) -> Option<String> {
         match expr {
             HirExpr::VarRef(vname) if var_map.contains_key(vname) => Some(vname.clone()),
-            HirExpr::Call { callee, args } => Self::find_captured_var(callee, var_map)
+            HirExpr::Call { callee, args, .. } => Self::find_captured_var(callee, var_map)
                 .or_else(|| args.iter().find_map(|a| Self::find_captured_var(a, var_map))),
             HirExpr::Member { object, .. } => Self::find_captured_var(object, var_map),
             HirExpr::Binary { left, right, .. } => {

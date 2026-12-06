@@ -49,6 +49,7 @@ impl<'a> Parser<'a> {
             self.expect(TokenKind::CloseParen);
             Some(Expr::Call {
                 callee: Box::new(Expr::Identifier { name, span: start_span }),
+                type_args: Vec::new(),
                 args: vec![inner],
                 span: Span::new(start_span.start, end_span.end, start_span.start_loc, end_span.end_loc),
             })
@@ -56,6 +57,7 @@ impl<'a> Parser<'a> {
             let end_span = inner.span();
             Some(Expr::Call {
                 callee: Box::new(Expr::Identifier { name, span: start_span }),
+                type_args: Vec::new(),
                 args: vec![inner],
                 span: Span::new(start_span.start, end_span.end, start_span.start_loc, end_span.end_loc),
             })

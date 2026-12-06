@@ -22,6 +22,7 @@ impl<'a> Parser<'a> {
             }
         };
         self.advance();
+        let type_params = self.parse_type_params();
 
         if self.current_token.kind == TokenKind::Implements {
             self.advance();
@@ -89,6 +90,7 @@ impl<'a> Parser<'a> {
 
         Some(Decl::Struct {
             name,
+            type_params,
             fields,
             methods,
             span: Span::new(start_span.start, end_span.end, start_span.start_loc, end_span.end_loc),
@@ -146,6 +148,7 @@ impl<'a> Parser<'a> {
 
         Some(Decl::Extend {
             target_name,
+            type_params: Vec::new(),
             methods,
             span: Span::new(start_span.start, end_span.end, start_span.start_loc, end_span.end_loc),
         })
@@ -168,18 +171,7 @@ impl<'a> Parser<'a> {
         };
         self.advance();
 
-        if self.current_token.kind == TokenKind::Less {
-            let mut depth = 1;
-            while depth > 0 && self.current_token.kind != TokenKind::Eof {
-                self.advance();
-                if self.current_token.kind == TokenKind::Less {
-                    depth += 1;
-                } else if self.current_token.kind == TokenKind::Greater {
-                    depth -= 1;
-                }
-            }
-            self.advance();
-        }
+        let type_params = self.parse_type_params();
 
         if !self.expect(TokenKind::OpenBrace) {
             return None;
@@ -203,6 +195,7 @@ impl<'a> Parser<'a> {
 
         Some(Decl::Extend {
             target_name,
+            type_params,
             methods,
             span: Span::new(start_span.start, end_span.end, start_span.start_loc, end_span.end_loc),
         })

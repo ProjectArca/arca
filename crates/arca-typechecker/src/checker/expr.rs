@@ -54,7 +54,7 @@ impl TypeChecker {
                     UnaryOp::Neg => ty,
                 }
             }
-            HirExpr::Call { callee, args } => self.infer_call(callee, args),
+            HirExpr::Call { callee, args, .. } => self.infer_call(callee, args),
             HirExpr::Member { object, property, .. } => {
                 if let Some(ty) = self.infer_enum_member(object, property) {
                     return ty;
@@ -81,7 +81,7 @@ impl TypeChecker {
                     _ => Type::Unknown,
                 }
             }
-            HirExpr::StructInit { struct_name, fields } => {
+            HirExpr::StructInit { struct_name, fields, .. } => {
                 if let Some(st_ty) = self.env.structs.get(struct_name).cloned() {
                     if let Type::Struct { fields: expected_fields, .. } = &st_ty {
                         for (fname, fexpr) in fields {

@@ -191,7 +191,7 @@ impl ModuleLoader {
         for ns in &namespaced {
             if !seen_namespaces.insert((ns.target.clone(), ns.namespace.clone())) { continue; }
             let module = &modules[by_path[&ns.target]];
-            let mut copy = Lowerer::new().lower_program(&module.program);
+            let mut copy = Lowerer::new().lower_program_raw(&module.program);
             let names: HashSet<String> = copy.functions.keys()
                 .chain(copy.structs.keys()).chain(copy.enums.keys()).cloned().collect();
             let prefix = format!("{}.", ns.namespace);
@@ -204,7 +204,7 @@ impl ModuleLoader {
             let path = module.path.clone();
             let is_namespaced = namespaced.iter().any(|ns| ns.target == path);
             if is_namespaced && !plain.contains(&path) { continue; }
-            let mut hir = Lowerer::new().lower_program(&module.program);
+            let mut hir = Lowerer::new().lower_program_raw(&module.program);
             let own = prefix_of(idx);
             let declared: HashSet<String> = hir.functions.keys()
                 .chain(hir.structs.keys()).chain(hir.enums.keys()).cloned().collect();
@@ -217,6 +217,8 @@ impl ModuleLoader {
             });
             merge(&mut merged, hir, &display(&path), &mut origin, &mut errors, &path);
         }
+
+        arca_hir::monomorphize_program(&mut merged);
 
         if errors.is_empty() {
             let mut files: Vec<PathBuf> = by_path.keys().cloned().collect();

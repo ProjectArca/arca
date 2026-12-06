@@ -96,6 +96,7 @@ impl<'a> Parser<'a> {
             }
         };
         self.advance();
+        let type_params = self.parse_type_params();
 
         let params = self.parse_fn_params();
         let return_type = if self.current_token.kind == TokenKind::Arrow {
@@ -121,6 +122,7 @@ impl<'a> Parser<'a> {
 
         Some(FnDecl {
             name,
+            type_params,
             params,
             return_type,
             throws_type,
@@ -216,6 +218,7 @@ impl<'a> Parser<'a> {
         let end_span = self.current_token.span;
         Some(Decl::Fn(FnDecl {
             name: safe,
+            type_params: Vec::new(),
             params: Vec::new(),
             return_type: None,
             throws_type: None,
