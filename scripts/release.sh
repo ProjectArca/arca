@@ -86,7 +86,10 @@ if [ "$SKIP_TESTS" = false ]; then
     cargo test -p arca-air-eval
 fi
 
-git add crates/arca-cli/src/toolchain.rs scripts/install.sh
+chmod +x scripts/generate_changelog.sh
+./scripts/generate_changelog.sh --prepare "$NEW_VERSION"
+
+git add crates/arca-cli/src/toolchain.rs scripts/install.sh CHANGELOG.md
 if ! git diff --cached --quiet; then
     git commit -m "chore(release): prepare ${TAG}"
 fi

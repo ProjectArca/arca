@@ -134,6 +134,7 @@ jobs:
           chmod +x "${STAGE}/bin/arca"
           cp -R library "${STAGE}/library"
           cp LICENSE README.md "${STAGE}/"
+          if [ -f CHANGELOG.md ]; then cp CHANGELOG.md "${STAGE}/"; fi
 
           # Standalone binary for curl direct-download installer path
           cp "${BIN_SRC}" "dist/arca-${LABEL}"
@@ -160,6 +161,7 @@ jobs:
           Copy-Item $binSrc "$stage\bin\arca.exe"
           Copy-Item -Recurse library "$stage\library"
           Copy-Item LICENSE, README.md "$stage\"
+          if (Test-Path CHANGELOG.md) { Copy-Item CHANGELOG.md "$stage\" }
           Copy-Item $binSrc "dist\arca-$label.exe"
 
           & "$stage\bin\arca.exe" version
@@ -179,18 +181,28 @@ jobs:
     needs: [verify, build-matrix]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+          fetch-depth: 0
+
       - name: Download built artifacts
         uses: actions/download-artifact@v4
         with:
           path: release-assets
           merge-multiple: true
 
-      - name: Generate SHA256SUMS.txt
+      - name: Generate SHA256SUMS.txt & RELEASE_NOTES.md
         shell: bash
         run: |
-          cd release-assets
-          sha256sum arca-* | sort -k2 > SHA256SUMS.txt
-          cat SHA256SUMS.txt
+          chmod +x scripts/generate_changelog.sh
+          ./scripts/generate_changelog.sh --notes "${{ needs.verify.outputs.tag }}" > RELEASE_NOTES.md
+          (
+            cd release-assets
+            sha256sum arca-* | sort -k2 > SHA256SUMS.txt
+            cat SHA256SUMS.txt
+          )
+          cat RELEASE_NOTES.md
 
       - name: Publish Release
         uses: softprops/action-gh-release@v2
@@ -198,7 +210,7 @@ jobs:
           tag_name: ${{ needs.verify.outputs.tag }}
           name: "Arca ${{ needs.verify.outputs.tag }}"
           prerelease: ${{ needs.verify.outputs.prerelease == 'true' }}
-          generate_release_notes: true
+          body_path: RELEASE_NOTES.md
           files: |
             release-assets/arca-*
             release-assets/SHA256SUMS.txt

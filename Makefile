@@ -1,7 +1,7 @@
 # Arca Project Makefile
 # Commands for building compiler, runtime library, compiling code, running examples, and benchmarking.
 
-.PHONY: all build runtime compile run bench clean help install update test test-all version-patch version-minor version-major version-calver release
+.PHONY: all build runtime compile run bench clean help install update test test-all version-patch version-minor version-major version-calver release changelog
 
 CC ?= cc
 CFLAGS ?= -O3 -flto -march=native
@@ -69,6 +69,9 @@ version-major:
 version-calver:
 	@echo "[arca] Bumping CalVer version..."
 	@./scripts/bump_version.sh calver
+
+changelog:
+	@./scripts/generate_changelog.sh --preview
 
 release:
 	@if [ -z "$(VERSION)" ]; then echo "Usage: make release VERSION=<patch|minor|major|calver|X.Y.Z> [PUSH=1]"; exit 1; fi
