@@ -160,6 +160,23 @@ impl ArcaFormatter {
             TokenKind::IntLiteral(n) => n.to_string(),
             TokenKind::FloatLiteral(f) => f.to_string(),
             TokenKind::StringLiteral(s) => format!("\"{}\"", escape_str(s)),
+            TokenKind::TemplateString(parts) => {
+                let mut out = String::from("`");
+                for p in parts {
+                    match p {
+                        arca_lexer::TemplatePart::Lit(s) => {
+                            out.push_str(&escape_template(s));
+                        }
+                        arca_lexer::TemplatePart::ExprSrc(e) => {
+                            out.push_str("${");
+                            out.push_str(e);
+                            out.push('}');
+                        }
+                    }
+                }
+                out.push('`');
+                out
+            }
             TokenKind::CharLiteral(c) => format!("'{}'", escape_char(*c)),
             _ => format!("{}", kind),
         }
@@ -266,6 +283,15 @@ fn escape_char(c: char) -> String {
         '\t' => "\\t".to_string(),
         other => other.to_string(),
     }
+}
+
+fn escape_template(s: &str) -> String {
+    s.replace('\\', "\\\\")
+        .replace('`', "\\`")
+        .replace("${", "\\${")
+        .replace('\n', "\\n")
+        .replace('\r', "\\r")
+        .replace('\t', "\\t")
 }
 
 fn extract_line_comment(line: &str) -> Option<&str> {

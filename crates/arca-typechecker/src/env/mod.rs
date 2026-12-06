@@ -23,6 +23,8 @@ impl Scope {
 pub struct TypeEnv {
     scopes: Vec<Scope>,
     pub structs: HashMap<String, Type>,
+    pub enums: HashMap<String, HashMap<String, i64>>,
+    pub enum_payloads: HashMap<String, HashMap<String, Type>>,
     pub functions: HashMap<String, FnType>,
     pub current_struct: Option<String>,
 }
@@ -32,6 +34,8 @@ impl TypeEnv {
         let mut env = Self {
             scopes: vec![Scope::new()],
             structs: HashMap::new(),
+            enums: HashMap::new(),
+            enum_payloads: HashMap::new(),
             functions: HashMap::new(),
             current_struct: None,
         };

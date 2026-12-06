@@ -2,7 +2,6 @@
 
 use super::{AirBuilder, LoweringCtx};
 use crate::nodes::*;
-use arca_ast::{LiteralKind, Pattern};
 use arca_hir::*;
 use arca_typechecker::{PrimitiveType, Type};
 use std::collections::HashMap;
@@ -214,83 +213,6 @@ impl AirBuilder {
         AirValue::Register(loaded)
     }
 
-    pub(crate) fn lower_match(&mut self, value: &HirExpr, arms: &[HirMatchArm],
-                    ctx: &mut LoweringCtx, var_map: &mut HashMap<String, RegisterId>) -> AirValue {
-        let match_val = self.lower_expr(value, ctx, var_map);
-        let result_slot = self.fresh_reg();
-        ctx.current.push(AirInstruction::Alloca { target: result_slot, ty: Type::Primitive(PrimitiveType::I64) });
-        let merge_block = self.fresh_block();
-
-        if arms.is_empty() {
-            ctx.current.push(AirInstruction::Store { ptr: result_slot, val: AirValue::ConstInt(0) });
-            ctx.set_terminator_and_switch(AirTerminator::Br(merge_block), merge_block);
-        } else {
-            for (i, arm) in arms.iter().enumerate() {
-                let body_block = self.fresh_block();
-                let next_test_block = if i + 1 < arms.len() { self.fresh_block() } else { merge_block };
-                match &arm.pattern {
-                    Pattern::Literal(lit) => {
-                        let lit_val = match lit {
-                            LiteralKind::Int(n) => AirValue::ConstInt(*n),
-                            LiteralKind::Bool(b) => AirValue::ConstBool(*b),
-                            LiteralKind::String(s) => AirValue::ConstString(s.clone()),
-                            _ => AirValue::ConstInt(0),
-                        };
-                        let cmp_reg = self.fresh_reg();
-                        ctx.current.push(AirInstruction::Binary { target: cmp_reg, op: arca_ast::BinaryOp::Equal, left: match_val.clone(), right: lit_val });
-                        ctx.set_terminator_and_switch(AirTerminator::CondBr { cond: AirValue::Register(cmp_reg), then_block: body_block, else_block: next_test_block }, body_block);
-                    }
-                    Pattern::Variant { enum_name, variant, inner } => {
-                        let tag = enum_name.as_ref()
-                            .and_then(|ename| self.enum_map.get(ename).and_then(|v| v.get(variant)).copied())
-                            .or_else(|| self.enum_map.values().find_map(|v| v.get(variant).copied()))
-                            .unwrap_or(0);
-                        let cmp_reg = self.fresh_reg();
-                        let (op, rhs) = if !inner.is_empty() {
-                            (if tag == 0 { arca_ast::BinaryOp::NotEqual } else { arca_ast::BinaryOp::Equal }, AirValue::ConstInt(0))
-                        } else {
-                            (arca_ast::BinaryOp::Equal, AirValue::ConstInt(tag))
-                        };
-                        ctx.current.push(AirInstruction::Binary { target: cmp_reg, op, left: match_val.clone(), right: rhs });
-                        ctx.set_terminator_and_switch(AirTerminator::CondBr { cond: AirValue::Register(cmp_reg), then_block: body_block, else_block: next_test_block }, body_block);
-                        for pat in inner {
-                            if let Pattern::Identifier(pname) = pat {
-                                if pname != "_" {
-                                    let unwrap_target = self.fresh_reg();
-                                    ctx.current.push(AirInstruction::Call { target: Some(unwrap_target), fn_name: "arca_result_unwrap".to_string(), args: vec![match_val.clone()] });
-                                    let ptr_reg = self.fresh_reg();
-                                    ctx.current.push(AirInstruction::Alloca { target: ptr_reg, ty: Type::Primitive(PrimitiveType::I64) });
-                                    ctx.current.push(AirInstruction::Store { ptr: ptr_reg, val: AirValue::Register(unwrap_target) });
-                                    var_map.insert(pname.clone(), ptr_reg);
-                                }
-                            }
-                        }
-                    }
-                    Pattern::Identifier(name) if name != "_" => {
-                        if let Some(tag) = self.enum_map.values().find_map(|v| v.get(name).copied()) {
-                            let cmp_reg = self.fresh_reg();
-                            ctx.current.push(AirInstruction::Binary { target: cmp_reg, op: arca_ast::BinaryOp::Equal, left: match_val.clone(), right: AirValue::ConstInt(tag) });
-                            ctx.set_terminator_and_switch(AirTerminator::CondBr { cond: AirValue::Register(cmp_reg), then_block: body_block, else_block: next_test_block }, body_block);
-                        } else {
-                            let ptr_reg = self.fresh_reg();
-                            ctx.current.push(AirInstruction::Alloca { target: ptr_reg, ty: Type::Primitive(PrimitiveType::I64) });
-                            ctx.current.push(AirInstruction::Store { ptr: ptr_reg, val: match_val.clone() });
-                            var_map.insert(name.clone(), ptr_reg);
-                            ctx.set_terminator_and_switch(AirTerminator::Br(body_block), body_block);
-                        }
-                    }
-                    _ => ctx.set_terminator_and_switch(AirTerminator::Br(body_block), body_block),
-                }
-                let arm_val = self.lower_expr(&arm.body, ctx, var_map);
-                ctx.current.push(AirInstruction::Store { ptr: result_slot, val: arm_val });
-                ctx.set_terminator_and_switch(AirTerminator::Br(merge_block), next_test_block);
-            }
-        }
-        let loaded = self.fresh_reg();
-        ctx.current.push(AirInstruction::Load { target: loaded, ptr: result_slot, ty: Type::Primitive(PrimitiveType::I64) });
-        AirValue::Register(loaded)
-    }
-
     pub(crate) fn lower_for_loop(&mut self, init: Option<&HirStmt>, cond: Option<&HirExpr>, update: Option<&HirStmt>,
                        body: &HirBlock, ctx: &mut LoweringCtx, var_map: &mut HashMap<String, RegisterId>) -> AirValue {
         let header_block = self.fresh_block();
@@ -372,7 +294,7 @@ impl AirBuilder {
         }
     }
 
-    fn value_type_and_struct(&self, val: &AirValue, ctx: &LoweringCtx) -> (Option<Type>, Option<String>) {
+    pub(crate) fn value_type_and_struct(&self, val: &AirValue, ctx: &LoweringCtx) -> (Option<Type>, Option<String>) {
         match val {
             AirValue::ConstString(_) => (Some(Type::Primitive(PrimitiveType::String)), None),
             AirValue::ConstFloat(_) => (Some(Type::Primitive(PrimitiveType::F64)), None),

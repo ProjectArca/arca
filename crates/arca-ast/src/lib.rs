@@ -139,6 +139,12 @@ pub struct MatchArm {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub enum TemplateAstPart {
+    Lit(String),
+    Expr(Expr),
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
     Literal {
         value: LiteralKind,
@@ -216,6 +222,10 @@ pub enum Expr {
         span: Span,
     },
     Array(Vec<Expr>),
+    Template {
+        parts: Vec<TemplateAstPart>,
+        span: Span,
+    },
     Closure {
         params: Vec<ParamDef>,
         body: Box<Expr>,
@@ -274,6 +284,7 @@ impl Expr {
                 | Expr::Throw { span, .. }
                 | Expr::ForLoop { span, .. }
                 | Expr::ForIn { span, .. } => *span,
+            Expr::Template { span, .. } => *span,
             Expr::Array(..) => Span::default(),
             Expr::Block(b) => b.span,
         }

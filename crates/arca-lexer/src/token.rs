@@ -4,6 +4,12 @@ use arca_ast::Span;
 use std::fmt;
 
 #[derive(Debug, Clone, PartialEq)]
+pub enum TemplatePart {
+    Lit(String),
+    ExprSrc(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum TokenKind {
     // Keywords
     Let,
@@ -56,6 +62,7 @@ pub enum TokenKind {
     IntLiteral(i64),
     FloatLiteral(f64),
     StringLiteral(String),
+    TemplateString(Vec<TemplatePart>),
     CharLiteral(char),
 
     // Operators & Punctuation
@@ -154,6 +161,16 @@ impl fmt::Display for TokenKind {
             TokenKind::IntLiteral(n) => write!(f, "IntLiteral({})", n),
             TokenKind::FloatLiteral(fl) => write!(f, "FloatLiteral({})", fl),
             TokenKind::StringLiteral(s) => write!(f, "StringLiteral(\"{}\")", s),
+            TokenKind::TemplateString(parts) => {
+                write!(f, "`")?;
+                for p in parts {
+                    match p {
+                        TemplatePart::Lit(s) => write!(f, "{}", s)?,
+                        TemplatePart::ExprSrc(e) => write!(f, "${{{}}}", e)?,
+                    }
+                }
+                write!(f, "`")
+            }
             TokenKind::CharLiteral(c) => write!(f, "CharLiteral('{}')", c),
             TokenKind::Plus => write!(f, "+"),
             TokenKind::PlusAssign => write!(f, "+="),

@@ -142,6 +142,11 @@ impl Type {
             (Type::ErrorUnion(a), Type::ErrorUnion(b)) => {
                 a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| x.is_assignable_to(y))
             }
+            (Type::Fn(a), Type::Fn(b)) => {
+                a.params.len() == b.params.len()
+                    && a.params.iter().zip(b.params.iter()).all(|(x, y)| x.is_assignable_to(y))
+                    && a.return_type.is_assignable_to(&b.return_type)
+            }
             (src, Type::ErrorUnion(variants)) => variants.iter().any(|v| src.is_assignable_to(v)),
             _ => false,
         }

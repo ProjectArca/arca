@@ -72,6 +72,38 @@ impl<'a> Parser<'a> {
             let inner = self.parse_single_type()?;
             return Some(TypeAnnotation::Dyn(Box::new(inner)));
         }
+        if self.current_token.kind == TokenKind::Fn {
+            self.advance();
+            if !self.expect(TokenKind::OpenParen) {
+                return None;
+            }
+            let mut params = Vec::new();
+            while self.current_token.kind != TokenKind::CloseParen
+                && self.current_token.kind != TokenKind::Eof
+            {
+                if let Some(t) = self.parse_type_annotation() {
+                    params.push(t);
+                } else {
+                    break;
+                }
+                if self.current_token.kind == TokenKind::Comma {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
+            self.expect(TokenKind::CloseParen);
+            let ret = if self.current_token.kind == TokenKind::Arrow {
+                self.advance();
+                self.parse_type_annotation()?
+            } else {
+                TypeAnnotation::Named("void".into())
+            };
+            return Some(TypeAnnotation::Fn {
+                params,
+                return_type: Box::new(ret),
+            });
+        }
         match &self.current_token.kind {
             TokenKind::Identifier(name) => {
                 let n = name.clone();

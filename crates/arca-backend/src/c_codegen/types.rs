@@ -3,7 +3,7 @@
 use crate::{CodeGenerator, UNIVERSAL_EU};
 use arca_air::{AirInstruction, AirValue, RegisterId};
 use arca_ast::BinaryOp;
-use arca_typechecker::{PrimitiveType, Type};
+use arca_typechecker::{FnType, PrimitiveType, Type};
 use std::collections::HashMap;
 
 impl CodeGenerator {
@@ -26,6 +26,7 @@ impl CodeGenerator {
                 PrimitiveType::Void => "void".into(),
             },
             Type::Struct { name, .. } => self.p(name),
+            Type::Fn(fnt) => self.fn_typedef_name(fnt),
             Type::Reference { .. } => "void*".into(),
             Type::ErrorUnion(v) if v.len() == 2 => self.eu_type_name(&v[0], &v[1]),
             Type::ErrorUnion(_) => UNIVERSAL_EU.into(),
@@ -33,9 +34,29 @@ impl CodeGenerator {
         }
     }
 
-    /// A C type that holds pointers: never widened to `int64_t`.
+    /// A C type that holds pointers or function pointers: never widened to `int64_t`.
     pub(crate) fn is_pointer_ctype(t: &str) -> bool {
-        t.ends_with('*')
+        t.ends_with('*') || t.starts_with("ArcaFn_")
+    }
+
+    pub(crate) fn fn_typedef_name(&self, fnt: &FnType) -> String {
+        fn part_tag(cg: &CodeGenerator, ty: &Type) -> String {
+            match ty {
+                Type::Primitive(p) => format!("{}", p),
+                Type::Struct { name, .. } => cg.p(name),
+                Type::Fn(inner) => cg.fn_typedef_name(inner),
+                Type::Reference { .. } => "ptr".to_string(),
+                Type::ErrorUnion(v) if v.len() == 2 => cg.eu_type_name(&v[0], &v[1]),
+                _ => "i64".to_string(),
+            }
+        }
+        let ret = part_tag(self, &fnt.return_type);
+        let params: Vec<String> = if fnt.params.is_empty() {
+            vec!["void".to_string()]
+        } else {
+            fnt.params.iter().map(|p| part_tag(self, p)).collect()
+        };
+        format!("ArcaFn_{}__{}", ret, params.join("_"))
     }
 
     pub(crate) fn is_integral_ctype(t: &str) -> bool {
@@ -52,6 +73,11 @@ impl CodeGenerator {
             AirValue::ConstString(_) => Some("const char*".to_string()),
             AirValue::ConstInt(_) | AirValue::ConstBool(_) => Some("int64_t".to_string()),
             AirValue::ConstFloat(_) => Some("double".to_string()),
+            AirValue::FnRef(name) => {
+                let ret = self.module_fns.get(name)?.clone();
+                let params = self.module_params.get(name)?.clone();
+                Some(self.type_to_c(&Type::Fn(FnType { params, return_type: Box::new(ret) })))
+            }
             AirValue::Register(r) => self.var_types.get(r).cloned(),
         }
     }
@@ -98,13 +124,22 @@ impl CodeGenerator {
                 BinaryOp::Add => {
                     if is_string_value(left, &self.var_types) || is_string_value(right, &self.var_types) {
                         "const char*".to_string()
+                    } else if is_float_value(left, &self.var_types) || is_float_value(right, &self.var_types) {
+                        "double".to_string()
                     } else {
                         "int64_t".to_string()
                     }
                 }
-                _ => "int64_t".to_string(),
+                BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => {
+                    if is_float_value(left, &self.var_types) || is_float_value(right, &self.var_types) {
+                        "double".to_string()
+                    } else {
+                        "int64_t".to_string()
+                    }
+                }
             },
             AirInstruction::Call { fn_name, args, .. } => self.type_for_call(fn_name, args),
+            AirInstruction::IndirectCall { ret_type, .. } => self.type_to_c(ret_type),
             AirInstruction::StructInit { struct_name, .. } => {
                 if struct_name.is_empty() { "int64_t".to_string() } else { self.p(struct_name) }
             }
@@ -184,6 +219,16 @@ impl CodeGenerator {
                 let e = str.replace('\\', "\\\\").replace('"', "\\\"")
                     .replace('\r', "\\r").replace('\n', "\\n");
                 format!("\"{}\"", e)
+            }
+            AirValue::FnRef(name) => {
+                let safe = name.replace('.', "_");
+                if name == "main" {
+                    self.p("arca_main")
+                } else if name.starts_with("__arca_") {
+                    safe
+                } else {
+                    self.p(&safe)
+                }
             }
             AirValue::Register(r) => self.var_names.get(r).cloned().unwrap_or_else(|| format!("v{}", r.0)),
         }
@@ -283,6 +328,14 @@ pub(crate) fn is_string_value(val: &AirValue, var_types: &HashMap<RegisterId, St
     match val {
         AirValue::ConstString(_) => true,
         AirValue::Register(r) => var_types.get(r).map(|t| t == "const char*").unwrap_or(false),
+        _ => false,
+    }
+}
+
+pub(crate) fn is_float_value(val: &AirValue, var_types: &HashMap<RegisterId, String>) -> bool {
+    match val {
+        AirValue::ConstFloat(_) => true,
+        AirValue::Register(r) => var_types.get(r).map(|t| t == "double" || t == "float").unwrap_or(false),
         _ => false,
     }
 }

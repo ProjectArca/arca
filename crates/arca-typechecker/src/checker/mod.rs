@@ -1,5 +1,6 @@
 //! Type Checker pass operating on HIR.
 
+mod enums;
 mod expr;
 mod stmt;
 
@@ -35,6 +36,20 @@ impl TypeChecker {
                 name.clone(),
                 Type::Struct { name: name.clone(), fields: HashMap::new(), methods: HashMap::new() },
             );
+        }
+        for (name, variants) in &hir.enums {
+            self.env.enums.insert(name.clone(), variants.clone());
+            self.env.structs.insert(
+                name.clone(),
+                Type::Struct { name: name.clone(), fields: HashMap::new(), methods: HashMap::new() },
+            );
+        }
+        for (name, payloads) in &hir.enum_payloads {
+            let resolved = payloads
+                .iter()
+                .map(|(v, ann)| (v.clone(), self.resolve_ast_type(ann)))
+                .collect();
+            self.env.enum_payloads.insert(name.clone(), resolved);
         }
 
         for (name, hir_struct) in &hir.structs {

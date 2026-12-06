@@ -1,0 +1,24 @@
+// Compound assignment operators (LANG-05, CR-2027.01-01).
+// expect: 24
+// expect: abc
+// expect: 21
+// expect: 10
+fn main() -> i32 {
+    let mut acc = 10
+    acc += 5
+    acc -= 3
+    acc *= 4
+    acc /= 2
+    println(acc)
+    let mut s = "a"
+    s += "b"
+    s += "c"
+    println(s)
+    let mut f = 7
+    f *= 3
+    println(f)
+    let mut q = 40
+    q /= 4
+    println(q)
+    0
+}

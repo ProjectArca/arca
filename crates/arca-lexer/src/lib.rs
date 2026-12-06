@@ -5,4 +5,4 @@ mod scan;
 pub mod token;
 
 pub use lexer::Lexer;
-pub use token::{Token, TokenKind};
+pub use token::{TemplatePart, Token, TokenKind};

@@ -72,6 +72,8 @@ const char* arca_strcat(const char* a, const char* b);
 int32_t arca_parse_int(const char* s);
 int64_t arca_parse_i64(const char* s);
 const char* arca_int_to_str(int64_t n);
+const char* arca_f64_to_str(double v);
+const char* arca_bool_to_str(int32_t v);
 int32_t arca_str_rfind(const char* s, char c);
 const char* arca_str_slice(const char* s, int32_t start);
 

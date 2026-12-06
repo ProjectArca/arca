@@ -1,0 +1,38 @@
+// Enum variant payload destructuring (LANG-06, CR-2027.01-01).
+// expect: 0
+// expect: 42
+// expect: empty
+// expect: hi
+enum Status {
+    Ok,
+    Err(i32),
+}
+
+enum Msg {
+    Empty,
+    Text(string),
+}
+
+fn check(s: Status) -> i32 {
+    match s {
+        Status.Ok => 0,
+        Status.Err(code) => code,
+    }
+}
+
+fn describe(m: Msg) -> string {
+    match m {
+        Msg.Empty => "empty",
+        Msg.Text(txt) => txt,
+    }
+}
+
+fn main() -> i32 {
+    let s1 = Status.Ok
+    let s2 = Status.Err(42)
+    println(check(s1))
+    println(check(s2))
+    println(describe(Msg.Empty))
+    println(describe(Msg.Text("hi")))
+    0
+}

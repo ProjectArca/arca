@@ -181,6 +181,7 @@ impl ModuleLoader {
         let mut merged = HirProgram {
             structs: HashMap::new(),
             enums: HashMap::new(),
+            enum_payloads: HashMap::new(),
             functions: HashMap::new(),
             externs: Vec::new(),
         };

@@ -79,6 +79,23 @@ impl CodeGenerator {
             }
             AirInstruction::Binary { target, op, left, right } => self.emit_binary(*target, *op, left, right),
             AirInstruction::Call { target, fn_name, args } => self.emit_air_call(target, fn_name, args),
+            AirInstruction::IndirectCall { target, callee, ret_type, args } => {
+                let is_void = matches!(ret_type, arca_typechecker::Type::Primitive(arca_typechecker::PrimitiveType::Void));
+                self.emit_indent();
+                if !is_void {
+                    if let Some(t) = target {
+                        let tn = self.reg_name(*t);
+                        self.emit(&format!("{} = ", tn));
+                    }
+                }
+                self.emit_air_value(callee);
+                self.emit("(");
+                for (i, arg) in args.iter().enumerate() {
+                    if i > 0 { self.emit(", "); }
+                    self.emit_air_value(arg);
+                }
+                self.emit(");\n");
+            }
             AirInstruction::StructInit { target, struct_name, fields } => {
                 let tn = self.reg_name(*target);
                 if struct_name.is_empty() {

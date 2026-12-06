@@ -1,7 +1,9 @@
 //! Call normalization from Arca built-in/stdlib methods to runtime function names.
 
-use super::AirBuilder;
-use crate::nodes::AirValue;
+use super::{AirBuilder, LoweringCtx};
+use crate::nodes::{AirInstruction, AirValue};
+use arca_typechecker::{PrimitiveType, Type};
+use std::collections::HashMap;
 
 impl AirBuilder {
     pub(crate) fn normalize_call(&mut self, callee_name: &str, method_obj: Option<AirValue>, args: &[AirValue]) -> (String, Vec<AirValue>) {
@@ -120,14 +122,74 @@ impl AirBuilder {
             let variant = &callee_name[dot + 1..];
             if let Some(vmap) = self.enum_map.get(enum_name) {
                 if let Some(&tag) = vmap.get(variant) {
-                    return if !args.is_empty() {
-                        ("arca_result_ok".to_string(), args.to_vec())
-                    } else {
-                        ("__enum_tag".to_string(), vec![AirValue::ConstInt(tag)])
-                    };
+                    if !args.is_empty() {
+                        // Payload-carrying variants lower to a tagged struct value
+                        // ({ tag, i, f, s }); the call site expands the marker below.
+                        return (
+                            "__enum_struct_init".to_string(),
+                            vec![AirValue::ConstString(enum_name.to_string()), AirValue::ConstInt(tag)]
+                                .into_iter()
+                                .chain(args.to_vec())
+                                .collect(),
+                        );
+                    }
+                    if self.enum_payloads.get(enum_name).is_some() {
+                        // A payload-less variant of a payload-carrying enum still needs
+                        // the struct representation so both use one ABI.
+                        return (
+                            "__enum_struct_init".to_string(),
+                            vec![AirValue::ConstString(enum_name.to_string()), AirValue::ConstInt(tag)],
+                        );
+                    }
+                    return ("__enum_tag".to_string(), vec![AirValue::ConstInt(tag)]);
                 }
             }
         }
         (callee_name.to_string(), with_obj(args, &method_obj))
+    }
+
+    /// Lowers a payload-carrying enum variant construction into a tagged struct
+    /// value: `args = [enum_name, tag, payload?]` -> StructInit { tag, i, f, s }.
+    /// All four slots are always written so the C struct is fully defined.
+    pub(crate) fn emit_enum_struct_init(&mut self, args: &[AirValue], ctx: &mut LoweringCtx) -> AirValue {
+        let (enum_name, tag, payload) = match args {
+            [AirValue::ConstString(name), AirValue::ConstInt(tag)] => (name.clone(), *tag, None),
+            [AirValue::ConstString(name), AirValue::ConstInt(tag), payload @ ..] if payload.len() == 1 => {
+                (name.clone(), *tag, Some(payload[0].clone()))
+            }
+            _ => return AirValue::ConstInt(0),
+        };
+        let slot_value = payload.unwrap_or(AirValue::ConstInt(0));
+        let is_string = match &slot_value {
+            AirValue::ConstString(_) => true,
+            AirValue::Register(r) => matches!(ctx.reg_types.get(r), Some(Type::Primitive(PrimitiveType::String))),
+            _ => false,
+        };
+        let is_float = match &slot_value {
+            AirValue::ConstFloat(_) => true,
+            AirValue::Register(r) => matches!(
+                ctx.reg_types.get(r),
+                Some(Type::Primitive(PrimitiveType::F32 | PrimitiveType::F64))
+            ),
+            _ => false,
+        };
+        let target = self.fresh_reg();
+        ctx.current.push(AirInstruction::StructInit {
+            target,
+            struct_name: enum_name.clone(),
+            fields: vec![
+                ("tag".to_string(), AirValue::ConstInt(tag)),
+                ("i".to_string(), if is_string || is_float { AirValue::ConstInt(0) } else { slot_value.clone() }),
+                ("f".to_string(), if is_float { slot_value.clone() } else { AirValue::ConstFloat(0.0) }),
+                ("s".to_string(), if is_string { slot_value.clone() } else { AirValue::ConstString(String::new()) }),
+            ],
+        });
+        ctx.reg_structs.insert(target, enum_name.clone());
+        ctx.reg_types.insert(target, Type::Struct {
+            name: enum_name,
+            fields: HashMap::new(),
+            methods: HashMap::new(),
+        });
+        AirValue::Register(target)
     }
 }

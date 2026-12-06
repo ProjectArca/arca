@@ -16,6 +16,7 @@ fn unwrap_export(decl: &Decl) -> &Decl {
 pub struct Lowerer {
     structs: HashMap<String, HirStruct>,
     enums: HashMap<String, HashMap<String, i64>>,
+    enum_payloads: HashMap<String, HashMap<String, TypeAnnotation>>,
     functions: HashMap<String, HirFn>,
     externs: Vec<HirExternFn>,
 }
@@ -25,6 +26,7 @@ impl Lowerer {
         Self {
             structs: HashMap::new(),
             enums: HashMap::new(),
+            enum_payloads: HashMap::new(),
             functions: HashMap::new(),
             externs: Vec::new(),
         }
@@ -34,10 +36,17 @@ impl Lowerer {
         for decl in &program.declarations {
             if let Decl::Enum { name, variants, .. } = unwrap_export(decl) {
                 let mut vmap = HashMap::new();
+                let mut payloads = HashMap::new();
                 for (idx, v) in variants.iter().enumerate() {
                     vmap.insert(v.name.clone(), idx as i64);
+                    if let Some(payload) = v.payload.first() {
+                        payloads.insert(v.name.clone(), payload.clone());
+                    }
                 }
                 self.enums.insert(name.clone(), vmap);
+                if !payloads.is_empty() {
+                    self.enum_payloads.insert(name.clone(), payloads);
+                }
             }
         }
 
@@ -99,6 +108,7 @@ impl Lowerer {
         HirProgram {
             structs: self.structs,
             enums: self.enums,
+            enum_payloads: self.enum_payloads,
             functions: self.functions,
             externs: self.externs,
         }
@@ -190,7 +200,9 @@ impl Lowerer {
                 if let Expr::Identifier { name: ename, .. } = &**object {
                     if let Some(vmap) = self.enums.get(ename) {
                         if let Some(&tag) = vmap.get(property) {
-                            return HirExpr::Literal(LiteralKind::Int(tag));
+                            if !self.enum_payloads.contains_key(ename) {
+                                return HirExpr::Literal(LiteralKind::Int(tag));
+                            }
                         }
                     }
                 }
@@ -264,6 +276,15 @@ impl Lowerer {
             },
             Expr::Throw { value, .. } => HirExpr::Throw(Box::new(self.lower_expr(value))),
             Expr::Array(elements) => HirExpr::Array(elements.iter().map(|e| self.lower_expr(e)).collect()),
+            Expr::Template { parts, .. } => HirExpr::Template(
+                parts
+                    .iter()
+                    .map(|p| match p {
+                        TemplateAstPart::Lit(s) => HirTemplatePart::Lit(s.clone()),
+                        TemplateAstPart::Expr(e) => HirTemplatePart::Expr(self.lower_expr(e)),
+                    })
+                    .collect(),
+            ),
             Expr::NullCoalesce { left, right, .. } => HirExpr::Binary {
                 left: Box::new(self.lower_expr(left)),
                 op: BinaryOp::Equal,

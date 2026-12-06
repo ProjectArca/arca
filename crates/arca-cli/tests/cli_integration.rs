@@ -364,3 +364,37 @@ fn test_cli_cross_package_import_without_extern_fn_in_app() {
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn test_cli_main_error_union_fail_exits_1() {
+    let root = project_root();
+    let tmp = std::env::temp_dir().join("arca_cli_main_eu_test");
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+    let tmpl = |denom: &str| format!(
+        "fn divide(a: i64, b: i64) -> i64 ! string {{\n    if b == 0 {{ return fail(\"division by zero\") }}\n    a / b\n}}\nfn main() -> i32 ! string {{\n    let x = divide(10, {})?\n    println(x)\n    0\n}}\n",
+        denom
+    );
+    let src = tmp.join("main_eu.arca");
+    fs::write(&src, tmpl("0")).unwrap();
+    let out = Command::new(arca_bin())
+        .args(["run", src.to_str().unwrap()])
+        .current_dir(&root)
+        .env("ARCA_BUILD_DIR", isolated_build_dir("main_eu_fail"))
+        .output()
+        .expect("run failing main() ! string");
+    assert_eq!(out.status.code(), Some(1), "stderr: {}", text(&out.stderr));
+    assert!(text(&out.stderr).contains("ERROR: division by zero"));
+
+    let ok = tmp.join("main_eu_ok.arca");
+    fs::write(&ok, tmpl("2")).unwrap();
+    let out = Command::new(arca_bin())
+        .args(["run", ok.to_str().unwrap()])
+        .current_dir(&root)
+        .env("ARCA_BUILD_DIR", isolated_build_dir("main_eu_ok"))
+        .output()
+        .expect("run ok main() ! string");
+    assert_eq!(out.status.code(), Some(0), "stderr: {}", text(&out.stderr));
+    assert!(text(&out.stdout).lines().any(|l| l.trim() == "5"));
+    let _ = fs::remove_dir_all(&tmp);
+}

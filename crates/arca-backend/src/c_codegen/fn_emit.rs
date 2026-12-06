@@ -213,6 +213,9 @@ impl CodeGenerator {
                 }
                 if is_void || fn_name == "__arca_setjmp" { None } else { *target }
             }
+            AirInstruction::IndirectCall { target, ret_type, .. } => {
+                if matches!(ret_type, Type::Primitive(PrimitiveType::Void)) { None } else { *target }
+            }
             _ => None,
         }
     }

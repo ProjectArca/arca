@@ -77,7 +77,10 @@ pub(crate) fn merge(
             ));
             continue;
         }
-        into.enums.insert(name, e);
+        into.enums.insert(name.clone(), e);
+        if let Some(payloads) = from.enum_payloads.get(&name) {
+            into.enum_payloads.insert(name, payloads.clone());
+        }
     }
     for ext in from.externs {
         match into.externs.iter().find(|e| e.name == ext.name) {

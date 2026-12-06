@@ -3,7 +3,8 @@
 use super::Parser;
 use crate::precedence::Precedence;
 use arca_ast::*;
-use arca_lexer::TokenKind;
+use arca_diagnostics::Diagnostic;
+use arca_lexer::{Lexer, TemplatePart, TokenKind};
 
 impl<'a> Parser<'a> {
     pub(crate) fn parse_prefix_expression(&mut self) -> Option<Expr> {
@@ -20,6 +21,35 @@ impl<'a> Parser<'a> {
             TokenKind::StringLiteral(s) => {
                 self.advance();
                 Some(Expr::Literal { value: LiteralKind::String(s.clone()), span: token.span })
+            }
+            TokenKind::TemplateString(parts) => {
+                let parts = parts.clone();
+                self.advance();
+                let mut ast_parts = Vec::with_capacity(parts.len());
+                for p in parts {
+                    match p {
+                        TemplatePart::Lit(s) => ast_parts.push(TemplateAstPart::Lit(s)),
+                        TemplatePart::ExprSrc(src) => {
+                            let mut sub = Parser::new(Lexer::new(&src));
+                            match sub.parse_expression(Precedence::Lowest) {
+                                Some(expr) => {
+                                    self.diagnostics.extend(sub.diagnostics);
+                                    ast_parts.push(TemplateAstPart::Expr(expr));
+                                }
+                                None => {
+                                    self.diagnostics.extend(sub.diagnostics);
+                                    self.diagnostics.push(
+                                        Diagnostic::error("Invalid expression inside `${...}` template literal")
+                                            .with_code("E0106")
+                                            .with_span(token.span),
+                                    );
+                                    return None;
+                                }
+                            }
+                        }
+                    }
+                }
+                Some(Expr::Template { parts: ast_parts, span: token.span })
             }
             TokenKind::CharLiteral(c) => {
                 self.advance();

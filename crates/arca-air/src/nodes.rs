@@ -17,6 +17,7 @@ pub enum AirValue {
     ConstFloat(f64),
     ConstBool(bool),
     ConstString(String),
+    FnRef(String),
     Register(RegisterId),
 }
 
@@ -44,6 +45,12 @@ pub enum AirInstruction {
     Call {
         target: Option<RegisterId>,
         fn_name: String,
+        args: Vec<AirValue>,
+    },
+    IndirectCall {
+        target: Option<RegisterId>,
+        callee: AirValue,
+        ret_type: Type,
         args: Vec<AirValue>,
     },
     StructInit {

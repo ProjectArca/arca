@@ -23,6 +23,16 @@ impl TypeChecker {
                             .get(variant)
                             .and_then(|p| p.get(i).cloned())
                             .unwrap_or(Type::Unknown),
+                        Type::Struct { name, .. } => {
+                            if i == 0 {
+                                self.env.enum_payloads.get(name)
+                                    .and_then(|m| m.get(variant))
+                                    .cloned()
+                                    .unwrap_or(Type::Unknown)
+                            } else {
+                                Type::Unknown
+                            }
+                        }
                         _ => Type::Unknown,
                     };
                     self.bind_pattern_vars(subpat, &sub_ty);

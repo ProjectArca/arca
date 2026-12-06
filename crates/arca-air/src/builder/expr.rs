@@ -1,6 +1,6 @@
 //! Expression lowering (variables, calls, operators, try/catch, ?, spawn, arrays).
 
-use super::{hir_type_to_air_type, AirBuilder, LoweringCtx};
+use super::{hir_type_to_air_type, infer_binary_air_type, AirBuilder, LoweringCtx};
 use crate::nodes::*;
 use arca_ast::{BinaryOp, LiteralKind};
 use arca_hir::*;
@@ -45,6 +45,9 @@ impl AirBuilder {
                     if let Some(tag) = self.enum_map.values().find_map(|vmap| vmap.get(name).copied()) {
                         return AirValue::ConstInt(tag);
                     }
+                    if self.fn_sigs.contains_key(name) {
+                        return AirValue::FnRef(name.clone());
+                    }
                     AirValue::ConstInt(0)
                 }
             }
@@ -52,7 +55,10 @@ impl AirBuilder {
                 let lval = self.lower_expr(left, ctx, var_map);
                 let rval = self.lower_expr(right, ctx, var_map);
                 let target = self.fresh_reg();
-                ctx.current.push(AirInstruction::Binary { target, op: *op, left: lval, right: rval });
+                ctx.current.push(AirInstruction::Binary { target, op: *op, left: lval.clone(), right: rval.clone() });
+                if let Some(bty) = infer_binary_air_type(*op, &lval, &rval, ctx) {
+                    ctx.reg_types.insert(target, bty);
+                }
                 AirValue::Register(target)
             }
             HirExpr::Unary { op, expr } => {
@@ -62,7 +68,14 @@ impl AirBuilder {
                     arca_ast::UnaryOp::Not => (val, AirValue::ConstBool(false), BinaryOp::Equal),
                     arca_ast::UnaryOp::Neg => (AirValue::ConstInt(0), val, BinaryOp::Sub),
                 };
-                ctx.current.push(AirInstruction::Binary { target, op: air_op, left, right });
+                ctx.current.push(AirInstruction::Binary { target, op: air_op, left: left.clone(), right });
+                if matches!(op, arca_ast::UnaryOp::Not) {
+                    ctx.reg_types.insert(target, Type::Primitive(PrimitiveType::Bool));
+                } else if matches!(left, AirValue::ConstFloat(_))
+                    || matches!(left, AirValue::Register(r) if matches!(ctx.reg_types.get(&r), Some(Type::Primitive(PrimitiveType::F32 | PrimitiveType::F64))))
+                {
+                    ctx.reg_types.insert(target, Type::Primitive(PrimitiveType::F64));
+                }
                 AirValue::Register(target)
             }
             HirExpr::Call { callee, args } => self.lower_call(callee, args, ctx, var_map),
@@ -79,6 +92,20 @@ impl AirBuilder {
                 AirValue::Register(target)
             }
             HirExpr::Member { object, property, .. } => {
+                // `Enum.Variant` used as a plain expression: enum construction.
+                if let HirExpr::VarRef(n) = &**object {
+                    if !var_map.contains_key(n.as_str()) {
+                        if let Some(vmap) = self.enum_map.get(n.as_str()) {
+                            if let Some(&tag) = vmap.get(property.as_str()) {
+                                if self.enum_payloads.contains_key(n.as_str()) {
+                                    let args = vec![AirValue::ConstString(n.clone()), AirValue::ConstInt(tag)];
+                                    return self.emit_enum_struct_init(&args, ctx);
+                                }
+                                return AirValue::ConstInt(tag);
+                            }
+                        }
+                    }
+                }
                 let obj_val = self.lower_expr(object, ctx, var_map);
                 let obj_struct = match &**object {
                     HirExpr::VarRef(n) => self.known_struct_vars.get(n).or_else(|| self.param_structs.get(n)).cloned(),
@@ -190,6 +217,7 @@ impl AirBuilder {
                 ctx.current.push(AirInstruction::Load { target: load, ptr: result, ty: Type::Primitive(PrimitiveType::I64) });
                 AirValue::Register(load)
             }
+            HirExpr::Template(parts) => self.lower_template(parts, ctx, var_map),
         }
     }
 
@@ -198,6 +226,27 @@ impl AirBuilder {
         for a in args { arg_vals.push(self.lower_expr(a, ctx, var_map)); }
         let (callee_name, method_obj) = match callee {
             HirExpr::VarRef(n) => {
+                if var_map.contains_key(n) {
+                    let fn_val = self.lower_expr(callee, ctx, var_map);
+                    if let AirValue::Register(r) = &fn_val {
+                        if let Some(Type::Fn(fnt)) = ctx.reg_types.get(r).cloned() {
+                            let is_void = matches!(*fnt.return_type, Type::Primitive(PrimitiveType::Void));
+                            let target = if is_void { None } else { Some(self.fresh_reg()) };
+                            ctx.current.push(AirInstruction::IndirectCall {
+                                target,
+                                callee: fn_val,
+                                ret_type: *fnt.return_type.clone(),
+                                args: arg_vals,
+                            });
+                            return if let Some(t) = target {
+                                ctx.reg_types.insert(t, *fnt.return_type);
+                                AirValue::Register(t)
+                            } else {
+                                AirValue::ConstInt(0)
+                            };
+                        }
+                    }
+                }
                 if self.fn_sigs.contains_key(n) {
                     return self.emit_user_call(n, arg_vals, ctx);
                 }
@@ -217,6 +266,23 @@ impl AirBuilder {
                 if !found.is_empty() { (found, None) } else { ("unknown_callee".to_string(), None) }
             }
             HirExpr::Member { object, property, .. } => {
+                if let HirExpr::VarRef(n) = &**object {
+                    if !var_map.contains_key(n.as_str()) {
+                        if let Some(vmap) = self.enum_map.get(n.as_str()) {
+                            if let Some(&tag) = vmap.get(property.as_str()) {
+                                let (normalized_name, final_args) = self.normalize_call(
+                                    &format!("{}.{}", n, property),
+                                    None,
+                                    &arg_vals,
+                                );
+                                if normalized_name == "__enum_struct_init" {
+                                    return self.emit_enum_struct_init(&final_args, ctx);
+                                }
+                                return AirValue::ConstInt(tag);
+                            }
+                        }
+                    }
+                }
                 let obj_val = self.lower_expr(object, ctx, var_map);
                 let is_variable = matches!(&**object, HirExpr::VarRef(n) if var_map.contains_key(n.as_str()));
                 let receiver = match &**object {
@@ -258,6 +324,9 @@ impl AirBuilder {
             _ => ("unknown_callee".to_string(), None),
         };
         let (normalized_name, final_args) = self.normalize_call(&callee_name, method_obj, &arg_vals);
+        if normalized_name == "__enum_struct_init" {
+            return self.emit_enum_struct_init(&final_args, ctx);
+        }
         if normalized_name == "println" || normalized_name == "print" {
             let target = self.fresh_reg();
             ctx.current.push(AirInstruction::Call { target: Some(target), fn_name: normalized_name, args: final_args });

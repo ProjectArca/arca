@@ -237,6 +237,7 @@ impl<'a> Lexer<'a> {
             '.' => TokenKind::Dot,
 
             '"' => self.scan_string(start_byte),
+            '`' => self.scan_template_string(),
             '\'' => self.scan_char(),
 
             c if c.is_ascii_digit() => self.scan_number(c),

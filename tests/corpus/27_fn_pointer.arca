@@ -1,0 +1,32 @@
+// First-class function pointers (LANG-07, CR-2027.01-01).
+// expect: 42
+// expect: 10
+// expect: hi:arca
+fn double_val(x: i32) -> i32 {
+    x * 2
+}
+
+fn add(a: i32, b: i32) -> i32 {
+    a + b
+}
+
+fn apply(x: i32, f: fn(i32) -> i32) -> i32 {
+    f(x)
+}
+
+fn greet(name: string) -> string {
+    `hi:${name}`
+}
+
+fn format_with(s: string, cb: fn(string) -> string) -> string {
+    cb(s)
+}
+
+fn main() -> i32 {
+    println(apply(21, double_val))
+    let op: fn(i32, i32) -> i32 = add
+    println(op(3, 7))
+    let fmt = greet
+    println(format_with("arca", fmt))
+    0
+}

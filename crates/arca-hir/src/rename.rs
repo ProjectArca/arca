@@ -21,6 +21,19 @@ impl HirProgram {
                 Renamer { rename, scopes: Vec::new() }.signature(m);
             }
         }
+        for ext in &mut self.externs {
+            for p in &mut ext.params {
+                rename_type(&mut p.type_ann, rename);
+            }
+            if let Some(t) = &mut ext.return_type {
+                rename_type(t, rename);
+            }
+        }
+        for payloads in self.enum_payloads.values_mut() {
+            for tann in payloads.values_mut() {
+                rename_type(tann, rename);
+            }
+        }
         for f in self.functions.values_mut() {
             Renamer { rename, scopes: Vec::new() }.function(f);
         }
@@ -214,6 +227,13 @@ impl<'a, F: Fn(&str) -> Option<String>> Renamer<'a, F> {
             HirExpr::Array(items) => {
                 for e in items {
                     self.expr(e);
+                }
+            }
+            HirExpr::Template(parts) => {
+                for p in parts {
+                    if let HirTemplatePart::Expr(e) = p {
+                        self.expr(e);
+                    }
                 }
             }
             HirExpr::If { cond, then_branch, else_branch } => {

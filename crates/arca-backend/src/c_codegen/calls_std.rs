@@ -54,6 +54,14 @@ impl CodeGenerator {
                 let v = self.arg_or(args, 0, "0");
                 self.emit_ln(&format!("{} = arca_int_to_str({});", tn, v));
             }
+            "__arca_f64_to_str" => {
+                let v = self.arg_or(args, 0, "0.0");
+                self.emit_ln(&format!("{} = arca_f64_to_str((double){});", tn, v));
+            }
+            "__arca_bool_to_str" => {
+                let v = self.arg_or(args, 0, "0");
+                self.emit_ln(&format!("{} = arca_bool_to_str((int32_t){});", tn, v));
+            }
             "__arca_starts_with" => {
                 let (s, p) = (self.arg_or(args, 0, "\"\""), self.arg_or(args, 1, "\"\""));
                 self.emit_ln(&format!("{} = arca_starts_with((const char*){}, (const char*){});", tn, s, p));

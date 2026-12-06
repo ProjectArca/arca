@@ -31,6 +31,18 @@ impl<'a> AirEvaluator<'a> {
                 Ok(Value::Void)
             }
             "__arca_to_string" | "__arca_int_to_str" => Ok(Value::Str(int_arg(0)?.to_string())),
+            "__arca_f64_to_str" => {
+                let f = match args.first() {
+                    Some(Value::Float(v)) => *v,
+                    Some(Value::Int(n)) => *n as f64,
+                    _ => 0.0,
+                };
+                Ok(Value::Str(format!("{}", f)))
+            }
+            "__arca_bool_to_str" => {
+                let b = args.first().map(|v| v.as_bool()).transpose()?.unwrap_or(false);
+                Ok(Value::Str(if b { "true" } else { "false" }.to_string()))
+            }
             "unix_ms" | "arca_unix_ms" => {
                 let ms = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -60,6 +72,25 @@ impl<'a> AirEvaluator<'a> {
                 Ok(Value::Int(str_arg(0).rfind(pat).map(|i| i as i64).unwrap_or(-1)))
             }
             "__enum_tag" => Ok(Value::Int(int_arg(0)?)),
+            "fail" => {
+                let mut m = std::collections::HashMap::new();
+                m.insert("is_err".to_string(), Value::Bool(true));
+                m.insert("err".to_string(), args.first().cloned().unwrap_or(Value::Str("error".to_string())));
+                Ok(Value::Struct("__arca_eu".to_string(), m))
+            }
+            "__arca_eu_into_err" => Ok(args.first().cloned().unwrap_or(Value::Void)),
+            "__arca_eu_is_err" => {
+                let is_err = matches!(
+                    args.first(),
+                    Some(Value::Struct(n, f)) if n == "__arca_eu" && f.get("is_err") == Some(&Value::Bool(true))
+                );
+                Ok(Value::Bool(is_err))
+            }
+            "__arca_eu_unwrap" => match args.first() {
+                Some(Value::Struct(n, f)) if n == "__arca_eu" => Ok(f.get("ok").cloned().unwrap_or(Value::Int(0))),
+                Some(v) => Ok(v.clone()),
+                None => Ok(Value::Int(0)),
+            },
             "__arca_throw" => {
                 self.pending_throw = Some(args.first().cloned().unwrap_or(Value::Int(0)));
                 Err(EvalError("throw".to_string()))

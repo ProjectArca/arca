@@ -2,7 +2,15 @@
 
 mod calls;
 mod control;
+mod ctx;
 mod expr;
+mod match_lower;
+mod template;
+mod types;
+
+use ctx::LoweringCtx;
+pub use types::annotation_to_type;
+pub(crate) use types::{enum_payload_slot, hir_type_to_air_type, infer_binary_air_type};
 
 use crate::nodes::*;
 use arca_ast::TypeAnnotation;
@@ -11,76 +19,8 @@ use arca_typechecker::{PrimitiveType, Type};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone)]
-pub(crate) struct BlockBuilder {
-    pub(crate) id: BlockId,
-    pub(crate) instrs: Vec<AirInstruction>,
-}
-
-impl BlockBuilder {
-    fn new(id: BlockId) -> Self { Self { id, instrs: Vec::new() } }
-    pub(crate) fn push(&mut self, instr: AirInstruction) { self.instrs.push(instr); }
-    fn finish(self, terminator: AirTerminator) -> BasicBlock {
-        BasicBlock { id: self.id, instructions: self.instrs, terminator }
-    }
-}
-
-pub(crate) struct LoopFrame {
-    pub(crate) header_block: BlockId,
-    pub(crate) exit_block: BlockId,
-    pub(crate) try_depth: usize,
-}
-
-pub(crate) struct LoweringCtx {
-    pub(crate) blocks: Vec<BasicBlock>,
-    pub(crate) current: BlockBuilder,
-    pub(crate) loop_stack: Vec<LoopFrame>,
-    pub(crate) try_depth: usize,
-    pub(crate) param_regs: Vec<RegisterId>,
-    pub(crate) last_expr_value: Option<AirValue>,
-    pub(crate) defer_stack: Vec<HirExpr>,
-    pub(crate) reg_structs: HashMap<RegisterId, String>,
-    pub(crate) eu_ok_structs: HashMap<RegisterId, String>,
-    pub(crate) reg_types: HashMap<RegisterId, Type>,
-    pub(crate) slot_types: HashMap<RegisterId, Type>,
-}
-
-impl LoweringCtx {
-    pub(crate) fn new(entry_id: BlockId) -> Self {
-        Self {
-            blocks: Vec::new(), current: BlockBuilder::new(entry_id),
-            loop_stack: Vec::new(), try_depth: 0, param_regs: Vec::new(), last_expr_value: None,
-            defer_stack: Vec::new(),
-            reg_structs: HashMap::new(), eu_ok_structs: HashMap::new(),
-            reg_types: HashMap::new(), slot_types: HashMap::new(),
-        }
-    }
-
-    pub(crate) fn push_loop(&mut self, header: BlockId, exit: BlockId) {
-        self.loop_stack.push(LoopFrame { header_block: header, exit_block: exit, try_depth: self.try_depth });
-    }
-
-    pub(crate) fn try_pops_for_loop_exit(&self) -> usize {
-        self.loop_stack.last().map_or(0, |f| self.try_depth.saturating_sub(f.try_depth))
-    }
-
-    pub(crate) fn pop_loop(&mut self) { self.loop_stack.pop(); }
-    pub(crate) fn loop_exit(&self) -> Option<BlockId> { self.loop_stack.last().map(|f| f.exit_block) }
-    pub(crate) fn loop_header(&self) -> Option<BlockId> { self.loop_stack.last().map(|f| f.header_block) }
-
-    pub(crate) fn set_terminator_and_switch(&mut self, terminator: AirTerminator, next_block: BlockId) {
-        let new_current = BlockBuilder::new(next_block);
-        let old = std::mem::replace(&mut self.current, new_current);
-        self.blocks.push(old.finish(terminator));
-    }
-
-    pub(crate) fn finish_all(mut self, final_terminator: AirTerminator) -> Vec<BasicBlock> {
-        self.blocks.push(self.current.finish(final_terminator));
-        self.blocks
-    }
-}
-
-#[derive(Clone)]
 pub(crate) struct FnSig {
+    pub(crate) params: Vec<TypeAnnotation>,
     pub(crate) ret: Option<TypeAnnotation>,
 }
 
@@ -89,6 +29,7 @@ pub struct AirBuilder {
     next_block: u32,
     pub(crate) known_struct_vars: HashMap<String, String>,
     pub(crate) enum_map: HashMap<String, HashMap<String, i64>>,
+    pub(crate) enum_payloads: HashMap<String, HashMap<String, TypeAnnotation>>,
     pub(crate) extra_functions: HashMap<String, AirFunction>,
     pub(crate) spawn_counter: u32,
     pub(crate) fn_sigs: HashMap<String, FnSig>,
@@ -104,7 +45,7 @@ impl AirBuilder {
     pub fn new() -> Self {
         Self {
             next_reg: 0, next_block: 0,
-            known_struct_vars: HashMap::new(), enum_map: HashMap::new(),
+            known_struct_vars: HashMap::new(), enum_map: HashMap::new(), enum_payloads: HashMap::new(),
             extra_functions: HashMap::new(), spawn_counter: 0,
             fn_sigs: HashMap::new(), extern_sigs: HashMap::new(),
             struct_names: HashSet::new(), struct_fields: HashMap::new(), param_structs: HashMap::new(),
@@ -129,7 +70,8 @@ impl AirBuilder {
         self.struct_names.clear();
         self.struct_fields.clear();
         for (name, f) in &hir.functions {
-            self.fn_sigs.insert(name.clone(), FnSig { ret: f.return_type.clone() });
+            let params = f.params.iter().map(|p| p.type_ann.clone()).collect();
+            self.fn_sigs.insert(name.clone(), FnSig { params, ret: f.return_type.clone() });
         }
         for sname in hir.structs.keys() {
             self.struct_names.insert(sname.clone());
@@ -143,7 +85,8 @@ impl AirBuilder {
                 }
             }
             for (mname, m) in &s.methods {
-                self.fn_sigs.insert(format!("{}.{}", sname, mname), FnSig { ret: m.return_type.clone() });
+                let params = m.params.iter().map(|p| p.type_ann.clone()).collect();
+                self.fn_sigs.insert(format!("{}.{}", sname, mname), FnSig { params, ret: m.return_type.clone() });
             }
         }
         self.extern_sigs.clear();
@@ -153,9 +96,17 @@ impl AirBuilder {
     }
 
     pub(crate) fn declared_return_type(&self, name: &str) -> Option<Type> {
-        let ann = self.fn_sigs.get(name).and_then(|s| s.ret.as_ref())
-            .or_else(|| self.extern_sigs.get(name).and_then(|r| r.as_ref()))?;
-        Some(hir_type_to_air_type(ann))
+        if let Some(ann) = self.fn_sigs.get(name).and_then(|s| s.ret.as_ref())
+            .or_else(|| self.extern_sigs.get(name).and_then(|r| r.as_ref()))
+        {
+            return Some(hir_type_to_air_type(ann));
+        }
+        match name {
+            "__arca_int_to_str" | "__arca_to_string" | "__arca_f64_to_str" | "__arca_bool_to_str"
+            | "arca_strcat" | "arca_int_to_str" | "arca_str_slice" | "__arca_str_slice"
+            | "__arca_str_trim" => Some(Type::Primitive(PrimitiveType::String)),
+            _ => None,
+        }
     }
 
     fn slot_type(&self, ann: Option<&TypeAnnotation>, init: Option<&HirExpr>, lowered: Option<&AirValue>, ctx: &LoweringCtx) -> Type {
@@ -164,6 +115,14 @@ impl AirBuilder {
         }
         let from_value = |v: &AirValue| match v {
             AirValue::ConstString(_) => Some(Type::Primitive(PrimitiveType::String)),
+            AirValue::ConstFloat(_) => Some(Type::Primitive(PrimitiveType::F64)),
+            AirValue::ConstBool(_) => Some(Type::Primitive(PrimitiveType::Bool)),
+            AirValue::FnRef(name) => self.fn_sigs.get(name).map(|sig| {
+                let params = sig.params.iter().map(hir_type_to_air_type).collect();
+                let ret = sig.ret.as_ref().map(hir_type_to_air_type)
+                    .unwrap_or(Type::Primitive(PrimitiveType::Void));
+                Type::Fn(arca_typechecker::FnType { params, return_type: Box::new(ret) })
+            }),
             AirValue::Register(r) => ctx.reg_types.get(r).cloned(),
             _ => None,
         };
@@ -219,6 +178,7 @@ impl AirBuilder {
 
     pub fn build_module(&mut self, hir: &HirProgram) -> AirModule {
         self.enum_map = hir.enums.clone();
+        self.enum_payloads = hir.enum_payloads.clone();
         self.collect_signatures(hir);
         let mut functions = HashMap::new();
         for (name, hir_fn) in &hir.functions {
@@ -256,6 +216,9 @@ impl AirBuilder {
             let reg = self.fresh_reg();
             ctx.param_regs.push(reg);
             var_map.insert(param.name.clone(), reg);
+            let pty = hir_type_to_air_type(&param.type_ann);
+            ctx.reg_types.insert(reg, pty.clone());
+            ctx.slot_types.insert(reg, pty);
             if let TypeAnnotation::Named(t) = &param.type_ann {
                 if self.struct_names.contains(t) {
                     self.param_structs.insert(param.name.clone(), t.clone());
@@ -368,31 +331,5 @@ impl AirBuilder {
                 }
             }
         }
-    }
-}
-
-pub fn annotation_to_type(ann: &TypeAnnotation) -> Type {
-    hir_type_to_air_type(ann)
-}
-
-pub(crate) fn hir_type_to_air_type(ann: &TypeAnnotation) -> Type {
-    match ann {
-        TypeAnnotation::Named(name) => match name.as_str() {
-            "i8" => Type::Primitive(PrimitiveType::I8), "i16" => Type::Primitive(PrimitiveType::I16),
-            "i32" => Type::Primitive(PrimitiveType::I32), "i64" | "int" => Type::Primitive(PrimitiveType::I64),
-            "u8" => Type::Primitive(PrimitiveType::U8), "u16" => Type::Primitive(PrimitiveType::U16),
-            "u32" => Type::Primitive(PrimitiveType::U32), "u64" => Type::Primitive(PrimitiveType::U64),
-            "f32" => Type::Primitive(PrimitiveType::F32), "f64" => Type::Primitive(PrimitiveType::F64),
-            "bool" => Type::Primitive(PrimitiveType::Bool), "string" => Type::Primitive(PrimitiveType::String),
-            "void" => Type::Primitive(PrimitiveType::Void),
-            custom => Type::Struct { name: custom.to_string(), fields: HashMap::new(), methods: HashMap::new() },
-        },
-        TypeAnnotation::Ref { inner } | TypeAnnotation::Ptr { inner } | TypeAnnotation::Dyn(inner) => {
-            Type::Reference { inner: Box::new(hir_type_to_air_type(inner)), is_mut: false }
-        }
-        TypeAnnotation::ErrorUnion { ok, err } => {
-            Type::ErrorUnion(vec![hir_type_to_air_type(ok), hir_type_to_air_type(err)])
-        }
-        _ => Type::Primitive(PrimitiveType::I64),
     }
 }

@@ -56,6 +56,9 @@ impl TypeChecker {
             }
             HirExpr::Call { callee, args } => self.infer_call(callee, args),
             HirExpr::Member { object, property, .. } => {
+                if let Some(ty) = self.infer_enum_member(object, property) {
+                    return ty;
+                }
                 let obj_ty = self.infer_expr(object);
                 match obj_ty {
                     Type::Struct { name, fields, methods } => {
@@ -157,13 +160,19 @@ impl TypeChecker {
                     if idx == 0 {
                         first_arm_ty = arm_body_ty;
                     } else if !arm_body_ty.is_assignable_to(&first_arm_ty) {
-                        self.diagnostics.push(
-                            Diagnostic::error(format!(
-                                "Match arm type mismatch: expected '{}', found '{}'",
-                                first_arm_ty, arm_body_ty
-                            ))
-                            .with_code("E0210"),
-                        );
+                        if matches!(first_arm_ty, Type::UntypedInt(_) | Type::UntypedFloat(_))
+                            && first_arm_ty.is_assignable_to(&arm_body_ty)
+                        {
+                            first_arm_ty = arm_body_ty;
+                        } else {
+                            self.diagnostics.push(
+                                Diagnostic::error(format!(
+                                    "Match arm type mismatch: expected '{}', found '{}'",
+                                    first_arm_ty, arm_body_ty
+                                ))
+                                .with_code("E0210"),
+                            );
+                        }
                     }
                     self.env.pop_scope();
                 }
@@ -238,10 +247,21 @@ impl TypeChecker {
                 }
                 Type::Primitive(PrimitiveType::I64)
             }
+            HirExpr::Template(parts) => {
+                for p in parts {
+                    if let arca_hir::HirTemplatePart::Expr(e) = p {
+                        self.infer_expr(e);
+                    }
+                }
+                Type::Primitive(PrimitiveType::String)
+            }
         }
     }
 
     fn infer_call(&mut self, callee: &HirExpr, args: &[HirExpr]) -> Type {
+        if let Some(ty) = self.infer_enum_call(callee, args) {
+            return ty;
+        }
         let callee_ty = self.infer_expr(callee);
         let arg_types: Vec<Type> = args.iter().map(|a| self.infer_expr(a)).collect();
         match callee_ty {

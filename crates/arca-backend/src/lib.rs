@@ -62,6 +62,12 @@ pub struct CodeGenerator {
     pub(crate) module_params: HashMap<String, Vec<Type>>,
     /// C type of the return value of the function being emitted when an error union.
     pub(crate) current_eu: String,
+    /// Payload type per payload-carrying enum variant (enum -> variant -> annotation).
+    pub(crate) enum_payloads: HashMap<String, HashMap<String, TypeAnnotation>>,
+    /// Enums without payloads: erased to their tag (`typedef int32_t Name;`).
+    pub(crate) plain_enums: Vec<String>,
+    /// Function pointer typedefs `(typedef_name, full C typedef line)` in topological order.
+    pub(crate) fn_typedefs: Vec<(String, String)>,
 }
 
 impl CodeGenerator {
@@ -91,6 +97,9 @@ impl CodeGenerator {
             eu_members: HashMap::new(),
             module_params: HashMap::new(),
             current_eu: String::new(),
+            enum_payloads: HashMap::new(),
+            plain_enums: Vec::new(),
+            fn_typedefs: Vec::new(),
         }
     }
 

@@ -10,6 +10,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum HirTemplatePart {
+    Lit(String),
+    Expr(HirExpr),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum HirExpr {
     Literal(LiteralKind),
     VarRef(String),
@@ -36,6 +42,7 @@ pub enum HirExpr {
         fields: Vec<(String, HirExpr)>,
     },
     Array(Vec<HirExpr>),
+    Template(Vec<HirTemplatePart>),
     If {
         cond: Box<HirExpr>,
         then_branch: HirBlock,
@@ -142,6 +149,10 @@ pub struct HirExternFn {
 pub struct HirProgram {
     pub structs: HashMap<String, HirStruct>,
     pub enums: HashMap<String, HashMap<String, i64>>,
+    /// Payload type per payload-carrying variant: enum -> variant -> payload annotation.
+    /// Variants absent here carry no payload and are represented by their tag alone.
+    #[serde(default)]
+    pub enum_payloads: HashMap<String, HashMap<String, TypeAnnotation>>,
     pub functions: HashMap<String, HirFn>,
     pub externs: Vec<HirExternFn>,
 }

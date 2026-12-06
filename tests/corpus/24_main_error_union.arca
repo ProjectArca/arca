@@ -1,0 +1,17 @@
+// `fn main() -> T ! E` with `?` propagation (LANG-05, CR-2027.01-01).
+// expect: 5
+// expect: 21
+fn divide(a: i64, b: i64) -> i64 ! string {
+    if b == 0 {
+        return fail("division by zero")
+    }
+    a / b
+}
+
+fn main() -> i32 ! string {
+    let x = divide(10, 2)?
+    println(x)
+    let y = divide(84, 4)?
+    println(y)
+    0
+}

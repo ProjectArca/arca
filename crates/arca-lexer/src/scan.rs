@@ -1,7 +1,7 @@
 //! Literal and identifier scanning helpers for the Arca lexer.
 
 use crate::lexer::Lexer;
-use crate::token::TokenKind;
+use crate::token::{TemplatePart, TokenKind};
 
 impl<'a> Lexer<'a> {
     pub(crate) fn scan_identifier_or_keyword(&mut self, first: char) -> TokenKind {
@@ -170,6 +170,101 @@ impl<'a> Lexer<'a> {
             }
         }
         TokenKind::Error("Unterminated string literal".into())
+    }
+
+    pub(crate) fn scan_template_string(&mut self) -> TokenKind {
+        let mut parts = Vec::new();
+        let mut lit = String::new();
+        while let Some(c) = self.next_char() {
+            match c {
+                '`' => {
+                    if !lit.is_empty() {
+                        parts.push(TemplatePart::Lit(lit));
+                    }
+                    return TokenKind::TemplateString(parts);
+                }
+                '\\' => {
+                    let Some(esc) = self.next_char() else {
+                        return TokenKind::Error("Unterminated escape in template literal".into());
+                    };
+                    match esc {
+                        '`' => lit.push('`'),
+                        '\\' => lit.push('\\'),
+                        '$' => lit.push('$'),
+                        'n' => lit.push('\n'),
+                        't' => lit.push('\t'),
+                        'r' => lit.push('\r'),
+                        '0' => lit.push('\0'),
+                        '"' => lit.push('"'),
+                        other => lit.push(other),
+                    }
+                }
+                '$' if self.peek_char() == Some('{') => {
+                    self.next_char();
+                    if !lit.is_empty() {
+                        parts.push(TemplatePart::Lit(std::mem::take(&mut lit)));
+                    }
+                    match self.scan_template_expr() {
+                        Some(expr_src) => parts.push(TemplatePart::ExprSrc(expr_src)),
+                        None => return TokenKind::Error("Unterminated `${...}` in template literal".into()),
+                    }
+                }
+                ch => lit.push(ch),
+            }
+        }
+        TokenKind::Error("Unterminated template literal".into())
+    }
+
+    fn scan_template_expr(&mut self) -> Option<String> {
+        let mut expr = String::new();
+        let mut depth = 1usize;
+        let mut in_dq = false;
+        let mut in_sq = false;
+        let mut bt_depth = 0usize;
+        while let Some(c) = self.next_char() {
+            if in_dq {
+                expr.push(c);
+                if c == '\\' {
+                    if let Some(e) = self.next_char() { expr.push(e); }
+                } else if c == '"' {
+                    in_dq = false;
+                }
+                continue;
+            }
+            if in_sq {
+                expr.push(c);
+                if c == '\\' {
+                    if let Some(e) = self.next_char() { expr.push(e); }
+                } else if c == '\'' {
+                    in_sq = false;
+                }
+                continue;
+            }
+            if bt_depth > 0 {
+                expr.push(c);
+                if c == '\\' {
+                    if let Some(e) = self.next_char() { expr.push(e); }
+                } else if c == '`' {
+                    bt_depth -= 1;
+                }
+                continue;
+            }
+            match c {
+                '"' => { in_dq = true; expr.push(c); }
+                '\'' => { in_sq = true; expr.push(c); }
+                '`' => { bt_depth += 1; expr.push(c); }
+                '{' => { depth += 1; expr.push(c); }
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(expr);
+                    }
+                    expr.push(c);
+                }
+                _ => expr.push(c),
+            }
+        }
+        None
     }
 
     pub(crate) fn scan_char(&mut self) -> TokenKind {

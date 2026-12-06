@@ -333,3 +333,14 @@ const char* arca_str_format2(const char* fmt, const char* a, const char* b) {
     const char* args[2] = { a, b };
     return str_fill(fmt, args, 2);
 }
+const char* arca_f64_to_str(double v) {
+    static _Thread_local char slots[16][64];
+    static _Thread_local int idx = 0;
+    char* buf = slots[idx];
+    idx = (idx + 1) & 15;
+    snprintf(buf, 64, "%.6g", v);
+    return buf;
+}
+const char* arca_bool_to_str(int32_t v) {
+    return v ? "true" : "false";
+}

@@ -17,7 +17,7 @@ const EU_PREFIX: &str = "ArcaEU_";
 
 impl CodeGenerator {
     /// Take type information from the program's declarations: struct field
-    /// types and `extern fn` signatures.
+    /// types, `extern fn` signatures, and enum payload layouts.
     pub fn with_hir(mut self, hir: &HirProgram) -> Self {
         self.struct_defs = hir
             .structs
@@ -34,6 +34,13 @@ impl CodeGenerator {
                 let params = e.params.iter().map(|p| p.type_ann.clone()).collect();
                 (e.name.clone(), (params, e.return_type.clone()))
             })
+            .collect();
+        self.enum_payloads = hir.enum_payloads.clone();
+        self.plain_enums = hir
+            .enums
+            .keys()
+            .filter(|e| !hir.enum_payloads.contains_key(*e))
+            .cloned()
             .collect();
         self
     }
@@ -61,6 +68,7 @@ impl CodeGenerator {
                 .to_string(),
             ),
             Type::Struct { name, .. } => Some(self.p(name)),
+            Type::Fn(fnt) => Some(self.fn_typedef_name(fnt)),
             _ => None,
         }
     }
@@ -170,12 +178,56 @@ impl CodeGenerator {
         Some(params.iter().map(|p| self.type_to_c(&annotation_to_type(p))).collect())
     }
 
+    fn register_fn_type(&mut self, ty: &Type) {
+        match ty {
+            Type::Fn(fnt) => {
+                for p in &fnt.params {
+                    self.register_fn_type(p);
+                }
+                self.register_fn_type(&fnt.return_type);
+                let td_name = self.fn_typedef_name(fnt);
+                if !self.fn_typedefs.iter().any(|(n, _)| n == &td_name) {
+                    let ret_c = self.type_to_c(&fnt.return_type);
+                    let params_c: Vec<String> = if fnt.params.is_empty() {
+                        vec!["void".to_string()]
+                    } else {
+                        fnt.params.iter().map(|p| self.type_to_c(p)).collect()
+                    };
+                    let line = format!("typedef {} (*{})({});\n", ret_c, td_name, params_c.join(", "));
+                    self.fn_typedefs.push((td_name, line));
+                }
+            }
+            Type::ErrorUnion(v) => {
+                for inner in v { self.register_fn_type(inner); }
+            }
+            Type::Reference { inner, .. } | Type::Option(inner) => self.register_fn_type(inner),
+            _ => {}
+        }
+    }
+
     /// Build the type tables for this unit: declared struct fields (plus fields
     /// inferred from struct literals for structs without a definition), and every
     /// error-union type used by a function signature or an extern declaration.
     pub(crate) fn prepare_type_tables(&mut self, module: &AirModule) {
         self.struct_fields.clear();
         self.eu_members.clear();
+        self.fn_typedefs.clear();
+
+        // Payload-carrying enums are tagged structs: `{ int64_t tag; int64_t i; double f; const char* s; }`.
+        let mut enum_names: Vec<String> = self.enum_payloads.keys().cloned().collect();
+        enum_names.sort();
+        for name in enum_names {
+            let c_name = self.p(&name);
+            self.insert_struct(
+                &c_name,
+                vec![
+                    ("tag".to_string(), "int64_t".to_string()),
+                    ("i".to_string(), "int64_t".to_string()),
+                    ("f".to_string(), "double".to_string()),
+                    ("s".to_string(), "const char*".to_string()),
+                ],
+            );
+        }
 
         let mut declared: Vec<String> = self.struct_defs.keys().cloned().collect();
         declared.sort();
@@ -219,6 +271,33 @@ impl CodeGenerator {
         for ret in &extern_returns {
             if let Some(ann) = ret {
                 self.register_eu(&annotation_to_type(ann));
+                self.register_fn_type(&annotation_to_type(ann));
+            }
+        }
+        let ext_params: Vec<Vec<TypeAnnotation>> =
+            self.extern_sigs.values().map(|(p, _)| p.clone()).collect();
+        for plist in &ext_params {
+            for p in plist {
+                self.register_fn_type(&annotation_to_type(p));
+            }
+        }
+        for func in module.functions.values() {
+            self.register_fn_type(&func.return_type);
+            for (_, pty) in &func.params {
+                self.register_fn_type(pty);
+            }
+            for block in &func.blocks {
+                for instr in &block.instructions {
+                    match instr {
+                        AirInstruction::Alloca { ty, .. } | AirInstruction::Load { ty, .. } => {
+                            self.register_fn_type(ty);
+                        }
+                        AirInstruction::IndirectCall { ret_type, .. } => {
+                            self.register_fn_type(ret_type);
+                        }
+                        _ => {}
+                    }
+                }
             }
         }
     }
@@ -234,6 +313,16 @@ impl CodeGenerator {
     /// Emit struct and error-union typedefs. Structs that embed another struct by
     /// value are emitted after the embedded one.
     pub(crate) fn emit_type_definitions(&mut self) {
+        // Payload-less enums are plain tags: their values are the constants themselves.
+        let mut plain = self.plain_enums.clone();
+        plain.sort();
+        for name in plain {
+            self.emit(&format!("typedef int32_t {};\n", self.p(&name)));
+        }
+        if !self.plain_enums.is_empty() {
+            self.emit("\n");
+        }
+
         let mut pending: Vec<String> = self.struct_fields.keys().cloned().collect();
         pending.sort();
         let mut done: HashSet<String> = HashSet::new();
@@ -276,6 +365,13 @@ impl CodeGenerator {
             ));
         }
         if !self.eu_members.is_empty() {
+            self.emit("\n");
+        }
+        let fn_defs = self.fn_typedefs.clone();
+        for (_, line) in &fn_defs {
+            self.emit(line);
+        }
+        if !fn_defs.is_empty() {
             self.emit("\n");
         }
     }

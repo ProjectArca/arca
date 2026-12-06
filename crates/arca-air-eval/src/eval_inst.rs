@@ -60,6 +60,21 @@ impl<'a> AirEvaluator<'a> {
                     regs.insert(*t, result);
                 }
             }
+            AirInstruction::IndirectCall { target, callee, args, .. } => {
+                let callee_val = self.resolve_val(callee, regs)?;
+                let fn_name = match callee_val {
+                    Value::Fn(name) => name,
+                    other => return Err(EvalError(format!("indirect call on non-function {:?}", other))),
+                };
+                let mut eval_args = Vec::with_capacity(args.len());
+                for a in args {
+                    eval_args.push(self.resolve_val(a, regs)?);
+                }
+                let result = self.exec_call(&fn_name, &eval_args, depth)?;
+                if let Some(t) = target {
+                    regs.insert(*t, result);
+                }
+            }
             AirInstruction::StructInit { target, struct_name, fields } => {
                 let mut map = HashMap::new();
                 for (fname, fval) in fields {

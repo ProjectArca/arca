@@ -36,8 +36,11 @@ impl CodeGenerator {
         self.emit("typedef struct { void* data; void* vtable; } ArcaDynFatPtr;\n\n");
 
         self.module_fns.clear();
+        self.module_params.clear();
         for (name, func) in &module.functions {
             self.module_fns.insert(name.clone(), func.return_type.clone());
+            self.module_params
+                .insert(name.clone(), func.params.iter().map(|(_, t)| t.clone()).collect());
         }
 
         // Struct and error-union types come from the program's declarations.
@@ -46,10 +49,7 @@ impl CodeGenerator {
 
         // Forward declarations for defined functions
         let defined_fns: HashSet<String> = module.functions.keys().cloned().collect();
-        self.module_params.clear();
         for (name, func) in &module.functions {
-            self.module_params
-                .insert(name.clone(), func.params.iter().map(|(_, t)| t.clone()).collect());
             let safe = name.replace('.', "_");
             let safe_name = if name == "main" {
                 self.p("arca_main")

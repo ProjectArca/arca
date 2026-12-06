@@ -18,6 +18,7 @@ pub enum Value {
     Float(f64),
     Bool(bool),
     Str(String),
+    Fn(String),
     Struct(String, HashMap<String, Value>),
     Ptr(usize),
     Void,
@@ -57,6 +58,7 @@ impl Value {
             Value::Float(f) => f.to_string(),
             Value::Bool(b) => if *b { "1".to_string() } else { "0".to_string() },
             Value::Str(s) => s.clone(),
+            Value::Fn(name) => format!("fn({})", name),
             Value::Struct(name, fields) => format!("{}({:?})", name, fields),
             Value::Ptr(addr) => format!("0x{:x}", addr),
             Value::Void => String::new(),
@@ -218,6 +220,7 @@ impl<'a> AirEvaluator<'a> {
             AirValue::ConstFloat(f) => Ok(Value::Float(*f)),
             AirValue::ConstBool(b) => Ok(Value::Bool(*b)),
             AirValue::ConstString(s) => Ok(Value::Str(s.clone())),
+            AirValue::FnRef(name) => Ok(Value::Fn(name.clone())),
             AirValue::Register(r) => regs.get(r).cloned()
                 .ok_or_else(|| EvalError(format!("uninitialized register {:?}", r))),
         }

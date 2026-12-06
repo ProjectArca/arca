@@ -1,0 +1,17 @@
+// Template string literals with interpolation and unescaped JSON quotes (LANG-06, CR-2027.01-01).
+// expect: {"sha_ms":7,"ok":true}
+// expect: pi=3.14,flag=false,tag=arca
+// expect: empty=
+fn main() -> i32 {
+    let sha_ms = 7
+    let ok = 1 == 1
+    let json = `{"sha_ms":${sha_ms},"ok":${ok}}`
+    println(json)
+
+    let pi = 3.14
+    let flag = false
+    let tag = "arca"
+    println(`pi=${pi},flag=${flag},tag=${tag}`)
+    println(`empty=${``}`)
+    0
+}
