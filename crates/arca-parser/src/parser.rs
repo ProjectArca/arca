@@ -743,11 +743,22 @@ impl<'a> Parser<'a> {
             }
         }
 
-        let _from = self.expect(TokenKind::Identifier("from".into()));
-
-        let source = match &self.current_token.kind {
-            TokenKind::StringLiteral(s) => s.clone(),
-            _ => "".into(),
+        // `import { a } from "m"` and `import ns from "m"` name what is brought
+        // in; `import "m"` brings in everything the module exports.
+        let source = if let TokenKind::StringLiteral(s) = &self.current_token.kind {
+            s.clone()
+        } else {
+            self.expect(TokenKind::Identifier("from".into()));
+            match &self.current_token.kind {
+                TokenKind::StringLiteral(s) => s.clone(),
+                _ => {
+                    self.diagnostics.push(
+                        Diagnostic::error("Expected a module path string after `from`")
+                            .with_span(self.current_token.span),
+                    );
+                    String::new()
+                }
+            }
         };
         let end_span = self.current_token.span;
         self.advance();

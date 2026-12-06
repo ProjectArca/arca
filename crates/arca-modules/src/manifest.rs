@@ -26,6 +26,15 @@ pub struct LanguageConfig {
     pub capabilities: Vec<String>,
 }
 
+/// How a dependency is obtained.
+#[derive(Debug, Clone, PartialEq)]
+pub enum DependencySource {
+    /// A directory on this machine, relative to the manifest that declares it.
+    Path(String),
+    /// A git repository, optionally at a tag or branch.
+    Git { url: String, tag: Option<String> },
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PackageManifest {
     pub package: PackageMetadata,
@@ -131,6 +140,20 @@ impl PackageManifest {
     }
 
     pub fn parse_git_dependency(raw: &str) -> Option<(String, Option<String>)> {
+        match Self::parse_dependency(raw)? {
+            DependencySource::Git { url, tag } => Some((url, tag)),
+            DependencySource::Path(_) => None,
+        }
+    }
+
+    /// The source of a `[dependencies]` entry:
+    ///
+    /// * `arca-web = { path = "../libs/arca-web" }` — a directory on this machine
+    /// * `arca-sqlite = { git = "https://...", branch = "main" }` — a git repository
+    ///   at a tag or branch (`tag` / `branch` mean the same thing here)
+    ///
+    /// `None` for anything else (a bare version string has no source yet).
+    pub fn parse_dependency(raw: &str) -> Option<DependencySource> {
         let trimmed = raw.trim();
         if !trimmed.starts_with('{') {
             return None;
@@ -138,6 +161,7 @@ impl PackageManifest {
         let inner = trimmed.trim_start_matches('{').trim_end_matches('}');
         let mut git_url: Option<String> = None;
         let mut tag: Option<String> = None;
+        let mut path: Option<String> = None;
         for part in inner.split(',') {
             if let Some((k, v)) = part.split_once('=') {
                 let key = k.trim();
@@ -145,11 +169,15 @@ impl PackageManifest {
                 match key {
                     "git" => git_url = Some(val),
                     "tag" | "branch" => tag = Some(val),
+                    "path" => path = Some(val),
                     _ => {}
                 }
             }
         }
-        git_url.map(|u| (u, tag))
+        if let Some(p) = path {
+            return Some(DependencySource::Path(p));
+        }
+        git_url.map(|url| DependencySource::Git { url, tag })
     }
 
     pub fn load_from_dir<P: AsRef<Path>>(dir: P) -> Result<Self, String> {

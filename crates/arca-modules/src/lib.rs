@@ -1,7 +1,7 @@
-//! Package manifest and multi-file module resolver library for Arca.
+//! Package manifest, program loader and module resolution for Arca.
 
+pub mod loader;
 pub mod manifest;
-pub mod resolver;
 
-pub use manifest::{CSourcesConfig, PackageManifest, PackageMetadata};
-pub use resolver::{ModuleNode, ModuleResolver};
+pub use loader::{LoadError, LoadedProgram, ModuleLoader};
+pub use manifest::{CSourcesConfig, DependencySource, PackageManifest, PackageMetadata};

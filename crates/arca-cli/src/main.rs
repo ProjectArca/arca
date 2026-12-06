@@ -571,28 +571,13 @@ fn handle_ast(filepath: &str, is_json: bool) {
 }
 
 fn handle_hir(filepath: &str, is_json: bool) {
-    let source = match fs::read_to_string(filepath) {
-        Ok(s) => s,
-        Err(err) => {
-            let diag = Diagnostic::error(format!("Failed to read file '{}': {}", filepath, err));
-            eprintln!("{}", diag.render(None));
+    let hir = match arca_modules::ModuleLoader::new().load(Path::new(filepath)) {
+        Ok(loaded) => loaded.hir,
+        Err(errors) => {
+            eprint!("{}", render_load_errors(&errors));
             process::exit(1);
         }
     };
-
-    let lexer = Lexer::new(&source);
-    let mut parser = Parser::new(lexer).with_file(filepath);
-    let program = parser.parse_program();
-
-    if !parser.diagnostics().is_empty() {
-        for diag in parser.diagnostics() {
-            eprintln!("{}", diag.render(Some(&source)));
-        }
-        process::exit(1);
-    }
-
-    let lowerer = Lowerer::new();
-    let hir = lowerer.lower_program(&program);
 
     if is_json {
         println!("{}", serde_json::to_string_pretty(&hir).unwrap());
@@ -611,25 +596,15 @@ fn handle_check(filepath: &str) {
         }
     };
 
-    let lexer = Lexer::new(&source);
-    let mut parser = Parser::new(lexer).with_file(filepath);
-    let program = parser.parse_program();
-
-    if !parser.diagnostics().is_empty() {
-        for diag in parser.diagnostics() {
-            eprintln!("{}", diag.render(Some(&source)));
+    let hir = match arca_modules::ModuleLoader::new().load(Path::new(filepath)) {
+        Ok(loaded) => loaded.hir,
+        Err(errors) => {
+            eprint!("{}", render_load_errors(&errors));
+            process::exit(1);
         }
-        process::exit(1);
-    }
+    };
 
-    let lowerer = Lowerer::new();
-    let hir = lowerer.lower_program(&program);
-
-    let mut type_checker = TypeChecker::new();
-    let mut diags = type_checker.check_program(&hir);
-
-    let mut borrow_checker = arca_borrowck::BorrowChecker::new();
-    diags.extend(borrow_checker.check_program(&hir));
+    let diags = check_program(&hir);
 
     if diags.is_empty() {
         println!("[arca] Type & Borrow checking '{}': SUCCESS (0 errors)", filepath);
@@ -652,19 +627,13 @@ fn handle_air(filepath: &str, is_json: bool) {
         }
     };
 
-    let lexer = Lexer::new(&source);
-    let mut parser = Parser::new(lexer).with_file(filepath);
-    let program = parser.parse_program();
-
-    if !parser.diagnostics().is_empty() {
-        for diag in parser.diagnostics() {
-            eprintln!("{}", diag.render(Some(&source)));
+    let hir = match arca_modules::ModuleLoader::new().load(Path::new(filepath)) {
+        Ok(loaded) => loaded.hir,
+        Err(errors) => {
+            eprint!("{}", render_load_errors(&errors));
+            process::exit(1);
         }
-        process::exit(1);
-    }
-
-    let lowerer = Lowerer::new();
-    let hir = lowerer.lower_program(&program);
+    };
 
     let mut air_builder = AirBuilder::new();
     let air_module = air_builder.build_module(&hir);
@@ -770,30 +739,7 @@ fn main() {
             let emit_dts = args.iter().any(|a| a == "--emit-dts");
             let embed_dir = args.iter().find(|a| a.starts_with("--embed-dir=")).map(|a| &a[12..]);
 
-            let source = fs::read_to_string(target).unwrap_or_else(|e| {
-                eprintln!("Error: failed to read '{}': {}", target, e);
-                process::exit(1);
-            });
-
-            let lexer = Lexer::new(&source);
-            let mut parser = Parser::new(lexer).with_file(target);
-            let program = parser.parse_program();
-            if !parser.diagnostics().is_empty() {
-                for diag in parser.diagnostics() { eprintln!("{}", diag.render(Some(&source))); }
-                process::exit(1);
-            }
-
-            let lowerer = Lowerer::new();
-            let hir = lowerer.lower_program(&program);
-
-            let mut type_checker = TypeChecker::new();
-            let mut diags = type_checker.check_program(&hir);
-            let mut borrow_checker = arca_borrowck::BorrowChecker::new();
-            diags.extend(borrow_checker.check_program(&hir));
-            if !diags.is_empty() {
-                for diag in &diags { eprintln!("{}", diag.render(Some(&source))); }
-                process::exit(1);
-            }
+            let hir = front_end_or_exit(target);
 
             match backend_flag {
                 "c" => {
@@ -907,11 +853,7 @@ fn main() {
                 process::exit(1);
             }
             let target = &args[2];
-            let source = fs::read_to_string(target).unwrap_or_else(|e| {
-                eprintln!("Error: failed to read '{}': {}", target, e);
-                process::exit(1);
-            });
-            let c_code = match compile_arca_to_c(&source, target, "") {
+            let c_code = match compile_arca_to_c(target, "") {
                 Ok(c) => c,
                 Err(e) => { eprintln!("{}", e); process::exit(1); }
             };
@@ -1060,8 +1002,7 @@ fn handle_bench(target: &str) {
                 if path.extension().map_or(false, |e| e == "arca") {
                     let name = path.file_stem().unwrap().to_string_lossy().to_string();
                     let safe = name.replace(|c: char| !c.is_alphanumeric(), "_");
-                    let source = fs::read_to_string(&path).unwrap_or_default();
-                    match compile_arca_to_c(&source, &path.to_string_lossy(), &format!("bench_{}_", safe)) {
+                    match compile_arca_to_c(&path.to_string_lossy(), &format!("bench_{}_", safe)) {
                         Ok(mut c_code) => {
                             if let Some(main_pos) = c_code.find("int main(int argc, char** argv)") {
                                 c_code.truncate(main_pos);
@@ -1281,25 +1222,55 @@ fn handle_fmt(target: &str) {
     }
 }
 
-fn compile_arca_to_c(source: &str, target: &str, prefix: &str) -> Result<String, String> {
-    let lexer = Lexer::new(source);
-    let mut parser = Parser::new(lexer).with_file(target);
-    let program = parser.parse_program();
-    if !parser.diagnostics().is_empty() {
-        let mut msg = String::new();
-        for d in parser.diagnostics() { msg.push_str(&d.render(Some(source))); }
-        return Err(msg);
+/// Diagnostics of the loader, each rendered with the file it belongs to.
+fn render_load_errors(errors: &[arca_modules::LoadError]) -> String {
+    let mut text = String::new();
+    for error in errors {
+        let source = fs::read_to_string(&error.file).ok();
+        text.push_str(&error.diagnostic.render(source.as_deref()));
+        text.push('\n');
     }
-    let lowerer = Lowerer::new();
-    let hir = lowerer.lower_program(&program);
-    let mut type_checker = TypeChecker::new();
-    let mut diags = type_checker.check_program(&hir);
-    let mut borrow_checker = arca_borrowck::BorrowChecker::new();
-    diags.extend(borrow_checker.check_program(&hir));
+    text
+}
+
+/// Semantic diagnostics of a loaded program.
+fn check_program(hir: &arca_hir::HirProgram) -> Vec<Diagnostic> {
+    let mut diags = TypeChecker::new().check_program(hir);
+    diags.extend(arca_borrowck::BorrowChecker::new().check_program(hir));
+    diags
+}
+
+fn render_check_errors(entry: &str, diags: &[Diagnostic]) -> String {
+    let source = fs::read_to_string(entry).ok();
+    diags.iter().map(|d| d.render(source.as_deref())).collect::<Vec<_>>().join("\n")
+}
+
+/// Load `entry` with every module it imports, type- and borrow-check it, and
+/// exit after printing the diagnostics when anything is wrong.
+fn front_end_or_exit(entry: &str) -> arca_hir::HirProgram {
+    let hir = match arca_modules::ModuleLoader::new().load(Path::new(entry)) {
+        Ok(loaded) => loaded.hir,
+        Err(errors) => {
+            eprint!("{}", render_load_errors(&errors));
+            process::exit(1);
+        }
+    };
+    let diags = check_program(&hir);
     if !diags.is_empty() {
-        let mut msg = String::new();
-        for d in &diags { msg.push_str(&d.render(Some(source))); }
-        return Err(msg);
+        eprintln!("{}", render_check_errors(entry, &diags));
+        process::exit(1);
+    }
+    hir
+}
+
+fn compile_arca_to_c(target: &str, prefix: &str) -> Result<String, String> {
+    let hir = match arca_modules::ModuleLoader::new().load(Path::new(target)) {
+        Ok(loaded) => loaded.hir,
+        Err(errors) => return Err(render_load_errors(&errors)),
+    };
+    let diags = check_program(&hir);
+    if !diags.is_empty() {
+        return Err(render_check_errors(target, &diags));
     }
     let mut air_builder = AirBuilder::new();
     let air_module = air_builder.build_module(&hir);
@@ -1371,9 +1342,8 @@ let (mut p_pass, mut p_fail, mut s_pass, mut s_fail, mut c_pass, mut c_fail) = (
             }).map(|path| {
                 let name = path.file_stem().unwrap().to_string_lossy().to_string();
                 if !filter.is_empty() && !name.contains(filter) { return None; }
-                let source = fs::read_to_string(path).unwrap_or_default();
                 let start = Instant::now();
-                let result = compile_arca_to_c(&source, &path.to_string_lossy(), "");
+                let result = compile_arca_to_c(&path.to_string_lossy(), "");
                 let us = start.elapsed().as_micros();
                 let passed = result.is_ok();
                 Some((name, passed, Duration::from_micros(us as u64)))
@@ -1413,9 +1383,8 @@ let (mut p_pass, mut p_fail, mut s_pass, mut s_fail, mut c_pass, mut c_fail) = (
             }).map(|path| {
                 let name = path.file_stem().unwrap().to_string_lossy().to_string();
                 if !filter.is_empty() && !name.contains(filter) { return None; }
-                let source = fs::read_to_string(path).unwrap_or_default();
                 let start = Instant::now();
-                let result = compile_arca_to_c(&source, &path.to_string_lossy(), "");
+                let result = compile_arca_to_c(&path.to_string_lossy(), "");
                 let us = start.elapsed().as_micros();
                 let expects_fail = name.ends_with("_invalid");
                 let passed = if expects_fail { result.is_err() } else { result.is_ok() };
@@ -1456,9 +1425,8 @@ let (mut p_pass, mut p_fail, mut s_pass, mut s_fail, mut c_pass, mut c_fail) = (
             }).map(|path| {
                 let name = path.file_stem().unwrap().to_string_lossy().to_string();
                 if !filter.is_empty() && !name.contains(filter) { return None; }
-                let source = fs::read_to_string(path).unwrap_or_default();
                 let start = Instant::now();
-                let result = compile_arca_to_c(&source, &path.to_string_lossy(), "");
+                let result = compile_arca_to_c(&path.to_string_lossy(), "");
                 let us = start.elapsed().as_micros();
                 let passed = result.is_ok();
                 Some((name, passed, Duration::from_micros(us as u64)))
@@ -1512,8 +1480,7 @@ let (mut p_pass, mut p_fail, mut s_pass, mut s_fail, mut c_pass, mut c_fail) = (
                     let name = path.file_stem().unwrap().to_string_lossy().to_string();
                     if !filter.is_empty() && !name.contains(filter) { continue; }
                     let safe = name.replace(|c: char| !c.is_alphanumeric(), "_");
-                    let source = fs::read_to_string(&path).unwrap_or_default();
-                    match compile_arca_to_c(&source, &path.to_string_lossy(), &format!("test_{}_", safe)) {
+                    match compile_arca_to_c(&path.to_string_lossy(), &format!("test_{}_", safe)) {
                         Ok(mut c_code) => {
                             if let Some(main_pos) = c_code.find("int main(int argc, char** argv)") {
                                 c_code.truncate(main_pos);
