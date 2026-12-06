@@ -1,7 +1,7 @@
 # Arca Project Makefile
 # Commands for building compiler, runtime library, compiling code, running examples, and benchmarking.
 
-.PHONY: all build runtime compile run bench clean help install update test test-all version-patch version-minor version-major
+.PHONY: all build runtime compile run bench clean help install update test test-all version-patch version-minor version-major version-calver release
 
 CC ?= cc
 CFLAGS ?= -O3 -flto -march=native
@@ -50,9 +50,9 @@ install: build
 update: build install
 	@echo "[arca] ✅ Update complete!"
 
-# Version bump targets
-VERSION_FILE := crates/arca-cli/src/main.rs
-VERSION_PATTERN := ARCA_VERSION = "
+# Version bump & release targets
+VERSION_FILE := crates/arca-cli/src/toolchain.rs
+VERSION_PATTERN := ARCA_VERSION: &str = "
 
 version-patch:
 	@echo "[arca] Bumping patch version..."
@@ -65,6 +65,14 @@ version-minor:
 version-major:
 	@echo "[arca] Bumping major version..."
 	@./scripts/bump_version.sh major
+
+version-calver:
+	@echo "[arca] Bumping CalVer version..."
+	@./scripts/bump_version.sh calver
+
+release:
+	@if [ -z "$(VERSION)" ]; then echo "Usage: make release VERSION=<patch|minor|major|calver|X.Y.Z> [PUSH=1]"; exit 1; fi
+	@./scripts/release.sh "$(VERSION)" $(if $(filter 1 true,$(PUSH)),--push,)
 
 # Compile an Arca source file to native executable
 # Usage: make compile FILE=benchmarks/web_api/server.arca

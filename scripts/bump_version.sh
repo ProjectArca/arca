@@ -1,57 +1,86 @@
-#!/bin/bash
-# Version bump script for Arca
-# Usage: ./scripts/bump_version.sh [patch|minor|major]
+#!/usr/bin/env bash
+# Version reader & bump script for Arca (macOS & Linux compatible).
+# Usage:
+#   ./scripts/bump_version.sh get
+#   ./scripts/bump_version.sh [patch|minor|major|calver]
+#   ./scripts/bump_version.sh --set 0.2027.01
 
-set -e
+set -euo pipefail
 
-PART="${1:-patch}"
-VERSION_FILE="crates/arca-cli/src/main.rs"
+VERSION_FILE="crates/arca-cli/src/toolchain.rs"
 INSTALL_SCRIPT="scripts/install.sh"
 
-# Get current version
 get_version() {
-    grep 'ARCA_VERSION' "$VERSION_FILE" | sed 's/.*"\([0-9]*\.[0-9]*\.[0-9]*\).*/\1/' | head -1
+    grep -E 'pub const ARCA_VERSION' "$VERSION_FILE" | sed -E 's/.*"([^"]+)".*/\1/' | head -1
 }
 
-bump_version() {
-    local current="$1"
-    local part="$2"
-    
-    IFS='.' read -r major minor patch <<< "$current"
-    
-    case $part in
+sed_inplace() {
+    local expr="$1"
+    local file="$2"
+    if [ "$(uname -s)" = "Darwin" ]; then
+        sed -i '' -E "$expr" "$file"
+    else
+        sed -i -E "$expr" "$file"
+    fi
+}
+
+if [ "${1:-}" = "get" ] || [ "${1:-}" = "--current" ]; then
+    get_version
+    exit 0
+fi
+
+CURRENT="$(get_version)"
+NEW_VERSION=""
+
+if [ "${1:-}" = "--set" ]; then
+    RAW="${2:-}"
+    RAW="${RAW#v}"
+    if [[ ! "$RAW" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+        echo "Error: invalid version '$RAW'. Expected X.Y.Z or X.Y.Z-prerelease" >&2
+        exit 1
+    fi
+    NEW_VERSION="$RAW"
+else
+    PART="${1:-patch}"
+    BASE_VER="${CURRENT%%-*}"
+    IFS='.' read -r major minor patch <<< "$BASE_VER"
+    major=$((10#$major))
+    minor=$((10#$minor))
+    patch=$((10#$patch))
+
+    case "$PART" in
         patch)
             patch=$((patch + 1))
+            NEW_VERSION="${major}.${minor}.${patch}"
             ;;
         minor)
             minor=$((minor + 1))
-            patch=0
+            NEW_VERSION="${major}.${minor}.0"
             ;;
         major)
             major=$((major + 1))
-            minor=0
-            patch=0
+            NEW_VERSION="${major}.0.0"
+            ;;
+        calver)
+            YEAR="$(date +%Y)"
+            MONTH="$(date +%m)"
+            if [ "$minor" = "$YEAR" ] && [ "$((10#$patch))" -ge "$((10#$MONTH))" ]; then
+                NEW_VERSION="0.${YEAR}.$((patch + 1))"
+            else
+                NEW_VERSION="0.${YEAR}.${MONTH}"
+            fi
+            ;;
+        *)
+            echo "Usage: $0 [get|patch|minor|major|calver|--set <version>]" >&2
+            exit 1
             ;;
     esac
-    
-    echo "${major}.${minor}.${patch}"
-}
-
-CURRENT=$(get_version)
-NEW_VERSION=$(bump_version "$CURRENT" "$PART")
+fi
 
 echo "Current version: $CURRENT"
-echo "New version: $NEW_VERSION"
+echo "New version:     $NEW_VERSION"
 
-# Update crates/arca-cli/src/main.rs
-sed -i '' "s/ARCA_VERSION.*\".*\"/ARCA_VERSION = \"${NEW_VERSION}-alpha\"/" "$VERSION_FILE"
+sed_inplace "s/(pub const ARCA_VERSION: &str = )\"[^\"]+\";/\1\"${NEW_VERSION}\";/" "$VERSION_FILE"
+sed_inplace "s/^ARCA_VERSION=\"[^\"]+\"/ARCA_VERSION=\"${NEW_VERSION}\"/" "$INSTALL_SCRIPT"
 
-# Update scripts/install.sh
-sed -i '' "s/ARCA_VERSION=\".*\"/ARCA_VERSION=\"${NEW_VERSION}\"/" "$INSTALL_SCRIPT"
-
-echo "✅ Version bumped to $NEW_VERSION"
-echo ""
-echo "Next steps:"
-echo "  make build      # Build with new version"
-echo "  make install    # Install new version"
-echo "  git add -A && git commit -m 'Bump version to $NEW_VERSION'"
+echo "Updated $VERSION_FILE and $INSTALL_SCRIPT to $NEW_VERSION"

@@ -1,0 +1,89 @@
+name: Tag & Trigger Arca Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Version bump mode (ignored if custom_version is set)'
+        required: true
+        default: 'patch'
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+          - calver
+      custom_version:
+        description: 'Optional explicit version without v prefix (e.g. 0.2027.01 or 0.2.0-rc.1)'
+        required: false
+        type: string
+      run_tests:
+        description: 'Run cargo test before tagging'
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  tag-and-trigger:
+    name: Bump, Tag & Dispatch Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        if: inputs.run_tests
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Compute and apply new version
+        id: ver
+        shell: bash
+        run: |
+          chmod +x scripts/bump_version.sh
+          if [ -n "${{ inputs.custom_version }}" ]; then
+            RAW="${{ inputs.custom_version }}"
+            RAW="${RAW#v}"
+            ./scripts/bump_version.sh --set "$RAW"
+          else
+            ./scripts/bump_version.sh "${{ inputs.mode }}"
+          fi
+          VERSION=$(./scripts/bump_version.sh get)
+          TAG="v${VERSION}"
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            echo "::error::Tag $TAG already exists"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Run compiler tests before tagging
+        if: inputs.run_tests
+        run: |
+          cargo test --workspace
+          cargo test -p arca-air-eval
+
+      - name: Commit version bump and push annotated tag
+        shell: bash
+        run: |
+          TAG="${{ steps.ver.outputs.tag }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add crates/arca-cli/src/toolchain.rs scripts/install.sh
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(release): prepare ${TAG}"
+            git push origin main
+          fi
+          git tag -a "${TAG}" -m "Arca ${TAG}"
+          git push origin "${TAG}"
+
+      - name: Dispatch Release workflow for tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run release.yml --ref main -f tag="${{ steps.ver.outputs.tag }}"

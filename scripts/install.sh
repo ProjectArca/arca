@@ -9,7 +9,8 @@ set -e
 
 INSTALL_DIR="${HOME}/.arca"
 BIN_DIR="${INSTALL_DIR}/bin"
-ARCA_VERSION="0.3.2"
+ARCA_VERSION="0.2026.12"
+GITHUB_REPO="ProjectArca/arca"
 FORCE_UPDATE=false
 LOCAL_ONLY=false
 
@@ -73,16 +74,35 @@ elif [ "$LOCAL_ONLY" = false ]; then
     OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
     ARCH="$(uname -m)"
     [ "$ARCH" = "arm64" ] && ARCH="aarch64"
-    
-    URL="https://github.com/your-org/arca/releases/latest/download/arca-${OS}-${ARCH}"
-    echo "📥 Downloading from GitHub..."
-    
-    if curl -L --fail -o "${BIN_DIR}/arca" "${URL}" 2>/dev/null; then
+
+    LABEL="${OS}-${ARCH}"
+    ARCHIVE_URL="https://github.com/${GITHUB_REPO}/releases/latest/download/arca-v${ARCA_VERSION}-${LABEL}.tar.gz"
+    BIN_URL="https://github.com/${GITHUB_REPO}/releases/latest/download/arca-${LABEL}"
+    TMP_ARCHIVE="$(mktemp -t arca-release.XXXXXX.tar.gz)"
+    TMP_EXTRACT="$(mktemp -d -t arca-extract.XXXXXX)"
+    trap 'rm -rf "${TMP_ARCHIVE}" "${TMP_EXTRACT}"' EXIT
+
+    echo "📥 Downloading from GitHub (${GITHUB_REPO})..."
+
+    if curl -fsSL -o "${TMP_ARCHIVE}" "${ARCHIVE_URL}" 2>/dev/null; then
+        tar -xzf "${TMP_ARCHIVE}" -C "${TMP_EXTRACT}"
+        PKG_DIR="$(find "${TMP_EXTRACT}" -maxdepth 1 -type d -name 'arca-*' | head -1)"
+        if [ -n "${PKG_DIR}" ] && [ -f "${PKG_DIR}/bin/arca" ]; then
+            cp "${PKG_DIR}/bin/arca" "${BIN_DIR}/arca"
+            chmod +x "${BIN_DIR}/arca"
+            if [ -d "${PKG_DIR}/library" ]; then
+                rm -rf "${INSTALL_DIR}/library"
+                cp -R "${PKG_DIR}/library" "${INSTALL_DIR}/library"
+            fi
+        else
+            echo "❌ Invalid release archive layout."
+            exit 1
+        fi
+    elif curl -fsSL -o "${BIN_DIR}/arca" "${BIN_URL}" 2>/dev/null; then
         chmod +x "${BIN_DIR}/arca"
     else
         echo "❌ Download failed."
         echo "   Try: bash scripts/install.sh --local"
-        rm -rf "${BIN_DIR}"
         exit 1
     fi
 else

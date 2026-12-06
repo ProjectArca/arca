@@ -1,0 +1,204 @@
+name: Release Arca
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing Git tag to build & release (e.g. v0.2026.12)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify:
+    name: Verify tag & compiler suite
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - name: Determine release tag
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          if [[ ! "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
+            echo "::error::Invalid tag '$TAG'. Expected vX.Y.Z or vX.Y.Z-prerelease"
+            exit 1
+          fi
+          VERSION="${BASH_REMATCH[1]}"
+          PRERELEASE="false"
+          if [[ "$VERSION" == *-* ]]; then
+            PRERELEASE="true"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.tag }}
+
+      - name: Verify ARCA_VERSION matches tag
+        shell: bash
+        run: |
+          EXPECTED="${{ steps.meta.outputs.version }}"
+          ACTUAL=$(grep -E 'pub const ARCA_VERSION' crates/arca-cli/src/toolchain.rs | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "Tag version:  $EXPECTED"
+          echo "Code version: $ACTUAL"
+          if [ "$EXPECTED" != "$ACTUAL" ]; then
+            echo "::error::Version mismatch! toolchain.rs ARCA_VERSION='$ACTUAL' does not match tag '$EXPECTED'"
+            exit 1
+          fi
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run full workspace test suite
+        run: cargo test --workspace
+
+      - name: Run AIR differential oracle suite
+        run: cargo test -p arca-air-eval
+
+  build-matrix:
+    name: Build (${{ matrix.label }})
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: linux-x86_64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            ext: ""
+            archive: tar.gz
+          - label: linux-aarch64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            ext: ""
+            archive: tar.gz
+          - label: darwin-aarch64
+            os: macos-14
+            target: aarch64-apple-darwin
+            ext: ""
+            archive: tar.gz
+          - label: darwin-x86_64
+            os: macos-14
+            target: x86_64-apple-darwin
+            ext: ""
+            archive: tar.gz
+          - label: windows-x86_64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            ext: ".exe"
+            archive: zip
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+
+      - name: Install Rust toolchain (${{ matrix.target }})
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Build release arca-cli binary
+        run: cargo build --release --package arca-cli --target ${{ matrix.target }}
+
+      - name: Package & smoke-test release artifacts (Unix)
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          TAG="${{ needs.verify.outputs.tag }}"
+          LABEL="${{ matrix.label }}"
+          BIN_SRC="target/${{ matrix.target }}/release/arca-cli"
+          STAGE="dist/arca-${TAG}-${LABEL}"
+
+          mkdir -p "${STAGE}/bin" dist
+          cp "${BIN_SRC}" "${STAGE}/bin/arca"
+          chmod +x "${STAGE}/bin/arca"
+          cp -R library "${STAGE}/library"
+          cp LICENSE README.md "${STAGE}/"
+
+          # Standalone binary for curl direct-download installer path
+          cp "${BIN_SRC}" "dist/arca-${LABEL}"
+          chmod +x "dist/arca-${LABEL}"
+
+          # Smoke-test native host binary (skip cross-compiled darwin-x86_64 on arm64 if Rosetta unavailable)
+          if [ "$(uname -s)" = "Linux" ] || [ "${LABEL}" = "darwin-aarch64" ]; then
+            "${STAGE}/bin/arca" version
+          fi
+
+          tar -C dist -czf "dist/arca-${TAG}-${LABEL}.tar.gz" "arca-${TAG}-${LABEL}"
+          rm -rf "${STAGE}"
+
+      - name: Package release artifacts (Windows)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          $tag = "${{ needs.verify.outputs.tag }}"
+          $label = "${{ matrix.label }}"
+          $binSrc = "target\${{ matrix.target }}\release\arca-cli.exe"
+          $stage = "dist\arca-$tag-$label"
+
+          New-Item -ItemType Directory -Force -Path "$stage\bin", "dist" | Out-Null
+          Copy-Item $binSrc "$stage\bin\arca.exe"
+          Copy-Item -Recurse library "$stage\library"
+          Copy-Item LICENSE, README.md "$stage\"
+          Copy-Item $binSrc "dist\arca-$label.exe"
+
+          & "$stage\bin\arca.exe" version
+
+          Compress-Archive -Path "$stage" -DestinationPath "dist\arca-$tag-$label.zip" -Force
+          Remove-Item -Recurse -Force "$stage"
+
+      - name: Upload target artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.label }}
+          path: dist/arca-*
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [verify, build-matrix]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        shell: bash
+        run: |
+          cd release-assets
+          sha256sum arca-* | sort -k2 > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.verify.outputs.tag }}
+          name: "Arca ${{ needs.verify.outputs.tag }}"
+          prerelease: ${{ needs.verify.outputs.prerelease == 'true' }}
+          generate_release_notes: true
+          files: |
+            release-assets/arca-*
+            release-assets/SHA256SUMS.txt
