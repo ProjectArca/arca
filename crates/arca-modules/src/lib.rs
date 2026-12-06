@@ -3,5 +3,5 @@
 pub mod manifest;
 pub mod resolver;
 
-pub use manifest::{PackageManifest, PackageMetadata};
+pub use manifest::{CSourcesConfig, PackageManifest, PackageMetadata};
 pub use resolver::{ModuleNode, ModuleResolver};

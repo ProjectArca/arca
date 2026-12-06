@@ -116,3 +116,67 @@ flags = ["-O2"]
     );
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn test_cli_git_dependency_fetch_and_lockfile() {
+    let root = project_root();
+    let tmp = std::env::temp_dir().join("arca_cli_gitdep_test");
+    let _ = fs::remove_dir_all(&tmp);
+    let dep_repo = tmp.join("my-c-dep");
+    let app_dir = tmp.join("app");
+    fs::create_dir_all(dep_repo.join("csrc")).unwrap();
+    fs::create_dir_all(app_dir.join("src")).unwrap();
+
+    fs::write(
+        dep_repo.join("arca.toml"),
+        "[package]\nname = \"my-c-dep\"\nversion = \"0.2026.12\"\nedition = \"2026\"\n\n[c_sources]\nfiles = [\"csrc/dep.c\"]\ninclude_dirs = [\"csrc\"]\nflags = [\"-O2\"]\n",
+    )
+    .unwrap();
+    fs::write(
+        dep_repo.join("csrc/dep.c"),
+        "#include <stdint.h>\nint64_t arca_dep_magic(void) { return 777; }\n",
+    )
+    .unwrap();
+
+    // Initialize local git repo and tag v0.2026.12
+    assert!(Command::new("git").args(["init"]).current_dir(&dep_repo).status().unwrap().success());
+    assert!(Command::new("git").args(["config", "user.email", "test@arca.dev"]).current_dir(&dep_repo).status().unwrap().success());
+    assert!(Command::new("git").args(["config", "user.name", "Arca Test"]).current_dir(&dep_repo).status().unwrap().success());
+    assert!(Command::new("git").args(["add", "."]).current_dir(&dep_repo).status().unwrap().success());
+    assert!(Command::new("git").args(["commit", "-m", "init"]).current_dir(&dep_repo).status().unwrap().success());
+    assert!(Command::new("git").args(["tag", "0.2026.12"]).current_dir(&dep_repo).status().unwrap().success());
+
+    let dep_url = format!("file://{}", dep_repo.display());
+    fs::write(
+        app_dir.join("arca.toml"),
+        format!(
+            "[package]\nname = \"app\"\nversion = \"0.2026.12\"\nedition = \"2026\"\n\n[dependencies]\nmy-c-dep = {{ git = \"{}\", tag = \"0.2026.12\" }}\n",
+            dep_url
+        ),
+    )
+    .unwrap();
+    fs::write(
+        app_dir.join("src/main.arca"),
+        "fn main() {\n    println(42);\n}\n",
+    )
+    .unwrap();
+
+    let pkg_cache_entry = PathBuf::from(std::env::var("HOME").unwrap())
+        .join(".arca/pkg/my-c-dep-0.2026.12");
+    let _ = fs::remove_dir_all(&pkg_cache_entry);
+
+    let out = Command::new(arca_bin())
+        .args(["build", app_dir.join("src/main.arca").to_str().unwrap()])
+        .current_dir(&root)
+        .output()
+        .expect("failed to build with git dependency");
+    assert!(out.status.success(), "build failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(pkg_cache_entry.exists(), "expected ~/.arca/pkg/my-c-dep-0.2026.12 to be cloned");
+    let lock_content = fs::read_to_string(app_dir.join("arca.lock")).expect("expected arca.lock");
+    assert!(lock_content.contains("name = \"my-c-dep\""));
+    assert!(lock_content.contains("tag = \"0.2026.12\""));
+    assert!(lock_content.contains("commit = "));
+
+    let _ = fs::remove_dir_all(&tmp);
+    let _ = fs::remove_dir_all(&pkg_cache_entry);
+}

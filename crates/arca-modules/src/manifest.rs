@@ -130,6 +130,28 @@ impl PackageManifest {
         })
     }
 
+    pub fn parse_git_dependency(raw: &str) -> Option<(String, Option<String>)> {
+        let trimmed = raw.trim();
+        if !trimmed.starts_with('{') {
+            return None;
+        }
+        let inner = trimmed.trim_start_matches('{').trim_end_matches('}');
+        let mut git_url: Option<String> = None;
+        let mut tag: Option<String> = None;
+        for part in inner.split(',') {
+            if let Some((k, v)) = part.split_once('=') {
+                let key = k.trim();
+                let val = v.trim().trim_matches('"').trim_matches('\'').to_string();
+                match key {
+                    "git" => git_url = Some(val),
+                    "tag" | "branch" => tag = Some(val),
+                    _ => {}
+                }
+            }
+        }
+        git_url.map(|u| (u, tag))
+    }
+
     pub fn load_from_dir<P: AsRef<Path>>(dir: P) -> Result<Self, String> {
         let lower_path = dir.as_ref().join("arca.toml");
         let legacy_path = dir.as_ref().join("Arca.toml");
