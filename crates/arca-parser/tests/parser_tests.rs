@@ -200,3 +200,21 @@ fn main() {
     );
     assert!(matches!(&body[1], Stmt::Assign { target, .. } if target == "total"));
 }
+
+/// Regression: `a +` with nothing after the operator was accepted as `a`.
+#[test]
+fn test_a_dangling_operator_is_a_syntax_error() {
+        let src = r#"
+fn broken() -> i64 {
+    1 +
+}
+"#;
+        let mut parser = Parser::new(Lexer::new(src));
+        parser.parse_program();
+        let messages: Vec<String> = parser.diagnostics().iter().map(|d| d.message.clone()).collect();
+        assert!(
+            messages.iter().any(|m| m.contains("Expected an expression after `+`")),
+            "{:?}",
+            messages
+        );
+    }

@@ -903,8 +903,21 @@ impl<'a> Parser<'a> {
         while self.current_token.kind != TokenKind::Semicolon
             && precedence < Precedence::for_token(&self.current_token.kind)
         {
+            let operator = self.current_token.clone();
             left = match self.parse_infix_expression(left.clone()) {
                 Some(expr) => expr,
+                // `a +` with nothing after the operator is a syntax error. It
+                // used to be accepted as `a`, dropping the rest of the line.
+                None if binary_operator_text(&operator.kind).is_some() => {
+                    self.diagnostics.push(
+                        Diagnostic::error(format!(
+                            "Expected an expression after `{}`",
+                            binary_operator_text(&operator.kind).unwrap_or_default()
+                        ))
+                        .with_span(operator.span),
+                    );
+                    return None;
+                }
                 None => return Some(left),
             };
         }
@@ -2358,4 +2371,24 @@ fn inner_decl_span(decl: &Decl) -> Span {
         | Decl::Extern { span, .. } => *span,
         Decl::Fn(f) => f.span,
     }
+}
+
+/// The source text of an arithmetic, comparison or logical operator.
+fn binary_operator_text(kind: &TokenKind) -> Option<&'static str> {
+    Some(match kind {
+        TokenKind::Plus => "+",
+        TokenKind::Minus => "-",
+        TokenKind::Star => "*",
+        TokenKind::Slash => "/",
+        TokenKind::Percent => "%",
+        TokenKind::Equal => "==",
+        TokenKind::NotEqual => "!=",
+        TokenKind::Less => "<",
+        TokenKind::LessEqual => "<=",
+        TokenKind::Greater => ">",
+        TokenKind::GreaterEqual => ">=",
+        TokenKind::And => "&&",
+        TokenKind::Or => "||",
+        _ => return None,
+    })
 }
