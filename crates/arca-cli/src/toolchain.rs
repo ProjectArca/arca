@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process;
 use std::time::Duration;
 
-pub const ARCA_VERSION: &str = "0.2026.12";
+pub const ARCA_VERSION: &str = "0.2026.13";
 pub const SAFE_C_FLAGS: &[&str] = &["-fno-strict-aliasing", "-fwrapv"];
 /// C optimization levels accepted by `arca build` / `arca run` as `-O<level>`.
 pub const OPT_LEVELS: &[&str] = &["-O0", "-O1", "-O2", "-O3", "-Os", "-Oz"];
