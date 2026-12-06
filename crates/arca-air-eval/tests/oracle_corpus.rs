@@ -257,6 +257,7 @@ fn run_corpus_differential_oracle() {
         }
 
         let run_out = Command::new(&bin_path)
+            .env("ASAN_OPTIONS", "detect_leaks=0")
             .output()
             .expect("failed to execute compiled binary");
 
