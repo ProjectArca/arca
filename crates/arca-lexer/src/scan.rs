@@ -1,0 +1,205 @@
+//! Literal and identifier scanning helpers for the Arca lexer.
+
+use crate::lexer::Lexer;
+use crate::token::TokenKind;
+
+impl<'a> Lexer<'a> {
+    pub(crate) fn scan_identifier_or_keyword(&mut self, first: char) -> TokenKind {
+        let mut text = String::new();
+        text.push(first);
+
+        while let Some(c) = self.peek_char() {
+            if is_ident_continue(c) {
+                text.push(c);
+                self.next_char();
+            } else {
+                break;
+            }
+        }
+
+        match text.as_str() {
+            "let" => TokenKind::Let,
+            "const" => TokenKind::Const,
+            "fn" => TokenKind::Fn,
+            "struct" => TokenKind::Struct,
+            "enum" => TokenKind::Enum,
+            "impl" => TokenKind::Impl,
+            "extend" => TokenKind::Extend,
+            "capability" => TokenKind::Capability,
+            "import" => TokenKind::Import,
+            "export" => TokenKind::Export,
+            "borrow" => TokenKind::Borrow,
+            "move" => TokenKind::Move,
+            "unsafe" => TokenKind::Unsafe,
+            "comptime" => TokenKind::Comptime,
+            "spawn" => TokenKind::Spawn,
+            "defer" => TokenKind::Defer,
+            "match" => TokenKind::Match,
+            "if" => TokenKind::If,
+            "else" => TokenKind::Else,
+            "return" => TokenKind::Return,
+            "for" => TokenKind::For,
+            "while" => TokenKind::While,
+            "loop" => TokenKind::Loop,
+            "mut" => TokenKind::Mut,
+            "type" => TokenKind::Type,
+            "interface" => TokenKind::Interface,
+            "implements" => TokenKind::Implements,
+            "dyn" => TokenKind::Dyn,
+            "async" => TokenKind::Async,
+            "await" => TokenKind::Await,
+            "actor" => TokenKind::Actor,
+            "error" => TokenKind::ErrorKw,
+            "extern" => TokenKind::Extern,
+            "true" => TokenKind::True,
+            "false" => TokenKind::False,
+            "none" => TokenKind::NoneKw,
+            "break" => TokenKind::Break,
+            "continue" => TokenKind::Continue,
+            "throw" => TokenKind::ThrowKw,
+            "try" => TokenKind::Try,
+            "catch" => TokenKind::Catch,
+            "group" => TokenKind::Group,
+            "test" => TokenKind::Test,
+            "bench" => TokenKind::Bench,
+            _ => TokenKind::Identifier(text),
+        }
+    }
+
+    pub(crate) fn scan_number(&mut self, first: char) -> TokenKind {
+        let mut raw = String::new();
+        raw.push(first);
+
+        if first == '0' {
+            if let Some('x') | Some('X') = self.peek_char() {
+                raw.push(self.next_char().unwrap());
+                while let Some(c) = self.peek_char() {
+                    if c.is_ascii_hexdigit() || c == '_' {
+                        if c != '_' {
+                            raw.push(c);
+                        }
+                        self.next_char();
+                    } else {
+                        break;
+                    }
+                }
+                return match i64::from_str_radix(&raw[2..], 16) {
+                    Ok(val) => TokenKind::IntLiteral(val),
+                    Err(_) => TokenKind::Error("Invalid hexadecimal literal".into()),
+                };
+            } else if let Some('b') | Some('B') = self.peek_char() {
+                raw.push(self.next_char().unwrap());
+                while let Some(c) = self.peek_char() {
+                    if c == '0' || c == '1' || c == '_' {
+                        if c != '_' {
+                            raw.push(c);
+                        }
+                        self.next_char();
+                    } else {
+                        break;
+                    }
+                }
+                return match i64::from_str_radix(&raw[2..], 2) {
+                    Ok(val) => TokenKind::IntLiteral(val),
+                    Err(_) => TokenKind::Error("Invalid binary literal".into()),
+                };
+            }
+        }
+
+        let mut is_float = false;
+
+        while let Some(c) = self.peek_char() {
+            if c.is_ascii_digit() || c == '_' {
+                if c != '_' {
+                    raw.push(c);
+                }
+                self.next_char();
+            } else if c == '.' && !is_float {
+                let mut clone = self.chars.clone();
+                clone.next();
+                if let Some((_, next_c)) = clone.next() {
+                    if next_c.is_ascii_digit() {
+                        is_float = true;
+                        raw.push(c);
+                        self.next_char();
+                    } else {
+                        break;
+                    }
+                } else {
+                    break;
+                }
+            } else {
+                break;
+            }
+        }
+
+        if is_float {
+            match raw.parse::<f64>() {
+                Ok(val) => TokenKind::FloatLiteral(val),
+                Err(_) => TokenKind::Error("Invalid floating point literal".into()),
+            }
+        } else {
+            match raw.parse::<i64>() {
+                Ok(val) => TokenKind::IntLiteral(val),
+                Err(_) => TokenKind::Error("Invalid integer literal".into()),
+            }
+        }
+    }
+
+    pub(crate) fn scan_string(&mut self, _start_byte: usize) -> TokenKind {
+        let mut s = String::new();
+        while let Some(c) = self.next_char() {
+            match c {
+                '"' => return TokenKind::StringLiteral(s),
+                '\\' => {
+                    if let Some(escaped) = self.next_char() {
+                        match escaped {
+                            'n' => s.push('\n'),
+                            't' => s.push('\t'),
+                            'r' => s.push('\r'),
+                            '\\' => s.push('\\'),
+                            '"' => s.push('"'),
+                            '0' => s.push('\0'),
+                            other => s.push(other),
+                        }
+                    } else {
+                        return TokenKind::Error("Unterminated escape sequence in string".into());
+                    }
+                }
+                ch => s.push(ch),
+            }
+        }
+        TokenKind::Error("Unterminated string literal".into())
+    }
+
+    pub(crate) fn scan_char(&mut self) -> TokenKind {
+        let ch = match self.next_char() {
+            Some('\'') => return TokenKind::Error("Empty character literal".into()),
+            Some('\\') => match self.next_char() {
+                Some('n') => '\n',
+                Some('t') => '\t',
+                Some('r') => '\r',
+                Some('\\') => '\\',
+                Some('\'') => '\'',
+                Some(other) => other,
+                None => return TokenKind::Error("Unterminated escape in character literal".into()),
+            },
+            Some(c) => c,
+            None => return TokenKind::Error("Unterminated character literal".into()),
+        };
+
+        if self.next_char() == Some('\'') {
+            TokenKind::CharLiteral(ch)
+        } else {
+            TokenKind::Error("Unterminated character literal".into())
+        }
+    }
+}
+
+pub(crate) fn is_ident_start(c: char) -> bool {
+    c.is_alphabetic() || c == '_' || c == '$'
+}
+
+pub(crate) fn is_ident_continue(c: char) -> bool {
+    c.is_alphanumeric() || c == '_' || c == '$'
+}

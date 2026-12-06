@@ -119,6 +119,7 @@ impl Type {
                     | PrimitiveType::U16
                     | PrimitiveType::U32
                     | PrimitiveType::U64
+                    | PrimitiveType::Bool
             ),
             (Type::UntypedFloat(_), Type::UntypedFloat(_)) => true,
             (Type::UntypedFloat(_), Type::Primitive(p)) => {
@@ -126,6 +127,11 @@ impl Type {
             }
             (Type::Unknown, _) | (_, Type::Unknown) => true,
             (Type::Reference { inner: i1, .. }, Type::Reference { inner: i2, .. }) => i1.is_assignable_to(i2),
+            // A comparison result is the number 0 or 1, and a 32-bit integer
+            // can be used as a condition (non-zero is true), as in C.
+            (Type::Primitive(PrimitiveType::Bool), Type::Primitive(PrimitiveType::I32)) => true,
+            (Type::Primitive(PrimitiveType::I32), Type::Primitive(PrimitiveType::Bool)) => true,
+            (Type::Primitive(PrimitiveType::Bool), Type::Primitive(PrimitiveType::I64)) => true,
             (Type::Primitive(PrimitiveType::I32), Type::Primitive(PrimitiveType::I64)) => true,
             (Type::Primitive(PrimitiveType::I64), Type::Primitive(PrimitiveType::I32)) => true,
             (Type::None, Type::Reference { .. }) => true,

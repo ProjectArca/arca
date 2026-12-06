@@ -1,36 +1,38 @@
 // Arca Standard JSON (std/json)
+//
+// `get` reads one member of a JSON object. It is a reader for the JSON that
+// services exchange, not a validator: on malformed input it returns "".
 
-struct Value {
-  raw: string
+extern fn arca_json_get(json: string, key: string) -> string
+extern fn arca_json_escape(s: string) -> string
+extern fn arca_json_quote(s: string) -> string
+extern fn arca_url_encode(s: string) -> string
+extern fn arca_url_decode(s: string) -> string
+
+// The value of `key` in the JSON object `json`: a string without its quotes
+// and with its escapes decoded, or the text of a number, `true`, `false`,
+// `null`, or a nested object or array. "" when `key` is absent.
+export fn get(json: string, key: string) -> string {
+  arca_json_get(json, key)
 }
 
-struct Object {
-  raw: string
+// `s` as the inside of a JSON string: quotes and backslashes are escaped and
+// control characters become `\u00XX`.
+export fn escape(s: string) -> string {
+  arca_json_escape(s)
 }
 
-struct Array {
-  len: i64
+// `s` as a complete JSON string, quotes included.
+export fn quote(s: string) -> string {
+  arca_json_quote(s)
 }
 
-extern fn arca_json_stringify(data: string) -> string
-extern fn arca_json_parse(json_str: string, key: string) -> string
-
-struct Json {}
-
-extend Json {
-  fn stringify(data: string) -> string {
-    arca_json_stringify(data)
-  }
-
-  fn parse(json_str: string, key: string) -> string {
-    arca_json_parse(json_str, key)
-  }
+// `s` for a query string: reserved bytes become `%XX` and a space becomes `+`.
+export fn url_encode(s: string) -> string {
+  arca_url_encode(s)
 }
 
-fn parse(json_str: string, key: string) -> string {
-  arca_json_parse(json_str, key)
-}
-
-fn stringify(data: string) -> string {
-  arca_json_stringify(data)
+// The inverse of `url_encode`. A malformed escape is copied as it is.
+export fn url_decode(s: string) -> string {
+  arca_url_decode(s)
 }

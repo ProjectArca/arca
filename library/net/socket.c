@@ -24,7 +24,7 @@ int32_t arca_net_close(int32_t fd) {
     return (int32_t)close(fd);
 }
 
-int32_t arca_net_write(int32_t fd, const void* buf, int32_t count) {
+int32_t arca_net_write(int32_t fd, const char* buf, int32_t count) {
     return (int32_t)write(fd, buf, (size_t)count);
 }
 

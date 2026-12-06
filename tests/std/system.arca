@@ -1,0 +1,191 @@
+// Standard library: std/env, std/os, std/time, std/random, std/process,
+// std/json, std/net, std/collections, std/async
+import { get, get_or, set, current_dir } from "std/env"
+import { arch, name, cpu_count } from "std/os"
+import { now_ms, now_ns, unix_ms, sleep, Instant } from "std/time"
+import { next_u64, hex, uuid_v4 } from "std/random"
+import { run, output } from "std/process"
+import { get as json_get, escape, quote, url_encode, url_decode } from "std/json"
+import { info, warn, failure, debug } from "std/log"
+import { read_line, stdout_write, stderr_write } from "std/io"
+import { TcpListener, connect, recv, send, close } from "std/net"
+import { Vec, List, Queue, Deque, HashMap, HashSet } from "std/collections"
+import { Future } from "std/async"
+import { assert_eq, assert_eq_str, assert_true, assert_false, assert_contains, report } from "std/testing"
+import { len, find, rfind, sub, to_string, eq } from "std/string"
+
+// The identifier of a test run, from the clock: tests that run at the same
+// time do not share names.
+fn to_id() -> string {
+  to_string(unix_ms())
+}
+
+fn ping_client(port: i32) {
+  let fd = connect("127.0.0.1", port)
+  send(fd, "ping")
+  close(fd)
+}
+
+fn main() {
+  // std/env
+  assert_eq(set("ARCA_STD_TEST_VALUE", "present"), 0)
+  assert_eq_str(get("ARCA_STD_TEST_VALUE"), "present")
+  assert_eq_str(get_or("ARCA_STD_TEST_VALUE", "fallback"), "present")
+  assert_eq_str(get("ARCA_STD_TEST_UNSET"), "")
+  assert_eq_str(get_or("ARCA_STD_TEST_UNSET", "fallback"), "fallback")
+  assert_true(len(current_dir()) > 0, "the working directory is reported")
+
+  // std/os: the real machine, not a constant
+  let machine = arch()
+  let kernel = name()
+  let cpus = cpu_count()
+  assert_true(len(machine) > 0, "the instruction set has a name")
+  assert_true(len(kernel) > 0, "the kernel has a name")
+  assert_true(cpus >= 1, "at least one processor")
+  info("machine " + machine + " on " + kernel + " with " + to_string(cpus) + " processors")
+  warn("a warning line")
+  failure("an error line")
+  debug("a debug line")
+  stdout_write("")
+  stderr_write("")
+
+  // std/time
+  let started = Instant.now()
+  let a = now_ns()
+  sleep(2)
+  let b = now_ns()
+  assert_true(b > a, "time moves forward")
+  assert_true(started.elapsed_ms() >= 1, "two milliseconds passed")
+  assert_true(unix_ms() > 1500000000000, "the wall clock is a real date")
+
+  // std/random: every call is a new value from the system
+  let id_a = uuid_v4()
+  let id_b = uuid_v4()
+  assert_eq(len(id_a), 36)
+  assert_eq_str(sub(id_a, 8, 9), "-")
+  assert_eq_str(sub(id_a, 13, 14), "-")
+  assert_eq_str(sub(id_a, 18, 19), "-")
+  assert_eq_str(sub(id_a, 23, 24), "-")
+  assert_false(eq(id_a, id_b), "two UUIDs differ")
+  let digits = hex(16)
+  assert_eq(len(digits), 32)
+  assert_eq(find(digits, "z"), -1)
+  assert_false(eq(digits, hex(16)), "two random hex strings differ")
+  let differences = 0
+  let last = next_u64()
+  let i = 0
+  while i < 20 {
+    let value = next_u64()
+    if value != last { differences = differences + 1 }
+    last = value
+    i = i + 1
+  }
+  assert_true(differences >= 19, "consecutive random values are practically never equal")
+
+  // std/process
+  assert_eq_str(output("printf hello"), "hello")
+  assert_eq(run("exit 3"), 3)
+  assert_eq(run("exit 0"), 0)
+
+  // std/json
+  let person = "{\"name\": \"Ada \\u0041\", \"age\": 36, \"ok\": true, \"note\": null, \"nested\": {\"name\": \"inner\"}}"
+  assert_eq_str(json_get(person, "name"), "Ada A")
+  assert_eq_str(json_get(person, "age"), "36")
+  assert_eq_str(json_get(person, "ok"), "true")
+  assert_eq_str(json_get(person, "note"), "null")
+  assert_eq_str(json_get(person, "missing"), "")
+  // A member of a nested object is not a member of the outer one.
+  assert_eq_str(json_get("{\"outer\": {\"inner\": 1}}", "inner"), "")
+  assert_eq_str(json_get("{\"outer\": {\"inner\": 1}}", "outer"), "{\"inner\": 1}")
+  assert_eq_str(json_get("{\"k\": \"a{\\\"x\\\"}b\", \"x\": 2}", "x"), "2")
+  assert_eq_str(json_get("[1, 2]", "x"), "")
+  assert_eq_str(escape("a\"b\\c\nd"), "a\\\"b\\\\c\\nd")
+  assert_eq_str(quote("hi\n"), "\"hi\\n\"")
+  assert_eq_str(quote(""), "\"\"")
+  assert_eq_str(url_encode("a b&c=d/é"), "a+b%26c%3Dd%2F%C3%A9")
+  assert_eq_str(url_decode("a+b%26c%3Dd%2F%C3%A9"), "a b&c=d/é")
+  assert_eq_str(url_decode("left%2"), "left%2")
+
+  // std/collections
+  let v = Vec.new()
+  v.push(10)
+  v.push(20)
+  v.push(30)
+  assert_eq(v.len(), 3)
+  assert_eq(v.get(1), 20)
+  assert_eq(v.get(9), 0)
+  assert_eq(v.pop(), 30)
+  assert_eq(v.len(), 2)
+  v.free()
+
+  let l = List.new()
+  l.push_back(2)
+  l.push_front(1)
+  assert_eq(l.len(), 2)
+  assert_eq(l.pop_front(), 1)
+  assert_eq(l.pop_back(), 2)
+  l.free()
+
+  let q = Queue.new()
+  q.push(1)
+  q.push(2)
+  q.push(3)
+  assert_eq(q.pop(), 1)
+  assert_eq(q.pop(), 2)
+  assert_eq(q.pop(), 3)
+  assert_eq(q.pop(), 0)
+  q.free()
+
+  let d = Deque.new()
+  d.push_back(2)
+  d.push_front(1)
+  assert_eq(d.pop_front(), 1)
+  assert_eq(d.pop_back(), 2)
+  d.free()
+
+  let m = HashMap.new()
+  m.insert("answer", 42)
+  m.insert("other", 7)
+  assert_eq(m.len(), 2)
+  assert_eq(m.get("answer"), 42)
+  assert_eq(m.get("missing"), 0)
+  assert_true(m.contains("other"), "the key that was inserted is present")
+  assert_false(m.contains("missing"), "a key that was not inserted is absent")
+  m.insert("answer", 43)
+  assert_eq(m.get("answer"), 43)
+  assert_eq(m.len(), 2)
+  m.free()
+
+  let s = HashSet.new()
+  s.add("x")
+  assert_true(s.contains("x"), "the added key is present")
+  assert_false(s.contains("y"), "another key is absent")
+  assert_eq(s.len(), 1)
+  s.free()
+
+  // std/async
+  let fut = Future.create()
+  fut.complete(5)
+  assert_eq(fut.wait(), 5)
+
+  // std/net: a connection over the loopback interface
+  let port = 20000 + (unix_ms() % 20000)
+  let listener = TcpListener.bind(port)
+  assert_true(listener.fd >= 0, "the listener binds a port")
+  if listener.fd >= 0 {
+    spawn {
+      ping_client(port)
+    }
+    let client = listener.accept()
+    assert_true(client >= 0, "the connection is accepted")
+    if client >= 0 {
+      assert_eq_str(recv(client), "ping")
+      assert_eq(close(client), 0)
+    }
+    assert_eq(listener.close(), 0)
+  }
+  assert_true(connect("127.0.0.1", 1) == -1, "nothing listens on port 1")
+  assert_true(connect("127.0.0.1", 0) == -1, "port 0 is not a peer port")
+  assert_true(connect("no such host.invalid", 80) == -1, "an unknown host does not resolve")
+  report("std/env, os, time, random, process, json, net, collections, async")
+}

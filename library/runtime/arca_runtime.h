@@ -40,7 +40,7 @@ int32_t arca_net_bind(int32_t fd, void* addr, int32_t addrlen);
 int32_t arca_net_listen(int32_t fd, int32_t backlog);
 int32_t arca_net_accept(int32_t fd, void* addr, void* addrlen);
 int32_t arca_net_close(int32_t fd);
-int32_t arca_net_write(int32_t fd, const void* buf, int32_t count);
+int32_t arca_net_write(int32_t fd, const char* buf, int32_t count);
 int32_t arca_net_read(int32_t fd, void* buf, int32_t count);
 int16_t arca_net_htons(int16_t hostshort);
 void* arca_net_signal(int32_t sig, int32_t handler);
@@ -83,6 +83,7 @@ int32_t arca_ends_with(const char* s, const char* suffix);
 const char* arca_str_split(const char* s, const char* delim, int index);
 const char* arca_str_replace(const char* s, const char* from, const char* to);
 const char* arca_str_format(const char* fmt, const char* arg);
+const char* arca_str_format2(const char* fmt, const char* a, const char* b);
 
 // Patch 1: std/string method implementations
 int64_t __arca_str_is_empty(const char* s);
@@ -109,8 +110,8 @@ int64_t arca_timer_stop(int64_t timer);
 
 // std/env
 const char* arca_env_get(const char* name);
-int64_t arca_env_set(const char* name, const char* value);
-int64_t arca_current_dir(void);
+int32_t arca_env_set(const char* name, const char* value);
+const char* arca_current_dir(void);
 const char* arca_env_args(int index);
 
 // std/io: stdin read line
@@ -161,22 +162,6 @@ const char* arca_path_normalize(const char* path);
 
 // std/process
 void arca_exit(int64_t code);
-int64_t arca_process_command(const char* cmd);
-int64_t arca_process_spawn(const char* cmd);
-int32_t arca_process_wait(int64_t pid);
-
-// std/net extended
-int32_t arca_tcp_connect(const char* host, int32_t port);
-int32_t arca_udp_bind(int32_t port);
-int32_t arca_udp_send_to(int32_t fd, const char* msg, const char* host, int32_t port);
-const char* arca_udp_recv_from(int32_t fd);
-
-// std/http extra
-int32_t arca_http_router_add(const char* method, const char* path);
-const char* arca_http_header_get(const char* headers, const char* key);
-const char* arca_http_cookie_get(const char* cookies, const char* key);
-int32_t arca_ws_upgrade(int32_t fd);
-int32_t arca_sse_send(int32_t fd, const char* data);
 int32_t arca_http_sse_begin(int32_t fd);
 int32_t arca_http_sse_send(int32_t fd, const char* event, const char* data);
 const char* arca_http_get(const char* url);
@@ -231,85 +216,18 @@ int64_t arca_deque_pop_front(int64_t handle);
 int64_t arca_deque_len(int64_t handle);
 void arca_deque_free(int64_t handle);
 
-int64_t arca_heap_new(void);
-void arca_heap_push(int64_t handle, int64_t val);
-int64_t arca_heap_pop(int64_t handle);
-int64_t arca_heap_len(int64_t handle);
-void arca_heap_free(int64_t handle);
-
 int64_t arca_list_new(void);
 void arca_list_push_back(int64_t handle, int64_t val);
 void arca_list_push_front(int64_t handle, int64_t val);
 int64_t arca_list_pop_back(int64_t handle);
 int64_t arca_list_pop_front(int64_t handle);
-// Phase 4: Iterator
-int64_t arca_iter_filter(int64_t handle, int64_t pred_fn);
-int64_t arca_iter_map(int64_t handle, int64_t map_fn);
-int64_t arca_iter_take(int64_t handle, int64_t count);
-// Phase 6: AI Standard Library (Tensor, Dataset, Tokenizer, Embedding, Inference, SIMD, AI Providers, Vector DB, RAG)
-int64_t arca_tensor_new(const char* shape);
-int64_t arca_tensor_reshape(int64_t h, const char* new_shape);
-int64_t arca_tensor_transpose(int64_t h);
-int64_t arca_tensor_slice(int64_t h, int64_t start, int64_t end);
-int64_t arca_tensor_broadcast(int64_t h, const char* shape);
-
-int64_t arca_dataset_load(const char* path, const char* format);
-int64_t arca_dataset_shuffle(int64_t h);
-int64_t arca_dataset_batch(int64_t h, int64_t batch_size);
-int64_t arca_dataset_split(int64_t h, int64_t ratio);
-
-int64_t arca_tokenizer_load(const char* kind);
-const char* arca_tokenizer_encode(int64_t h, const char* text);
-const char* arca_tokenizer_decode(int64_t h, const char* tokens);
-
-int64_t arca_embedding_cosine_similarity(int64_t a, int64_t b);
-int64_t arca_embedding_normalize(int64_t h);
-const char* arca_embedding_topk(int64_t h, int32_t k);
-
-int64_t arca_inference_load(const char* model_path, const char* format);
-int64_t arca_inference_predict(int64_t h, int64_t input);
-
-int64_t arca_simd_dot_product(int64_t a, int64_t b);
-int64_t arca_simd_matmul(int64_t a, int64_t b);
-
-// AI Provider Integrations (OpenAI, Anthropic, Custom OpenAI-Compatible)
-const char* arca_ai_chat_completion(const char* provider, const char* model, const char* prompt, const char* api_key, const char* base_url);
-const char* arca_ai_embeddings(const char* provider, const char* model, const char* input, const char* api_key);
-const char* arca_ai_request(const char* method, const char* url, const char* headers, const char* body, int32_t timeout);
-const char* arca_chat(const char* model, const char* prompt, const char* system, double temperature, int32_t max_tokens);
-const char* arca_embedding(const char* model, const char* input);
-const char* arca_image(const char* prompt, const char* model, const char* size);
-const char* arca_speech(const char* input, const char* voice);
-const char* arca_transcribe(const char* audio_data);
-const char* arca_claude(const char* prompt, int32_t max_tokens);
-void arca_set_ai_config(const char* api_key, const char* base_url, int32_t timeout);
-
-// Vector DB Integrations (Memory, PGVector, Qdrant, Chroma)
-int64_t arca_vector_db_connect(const char* db_type, const char* conn_str);
-int32_t arca_vector_db_insert(int64_t handle, const char* id, const char* vector_str, const char* metadata);
-const char* arca_vector_db_search(int64_t handle, const char* query_vec_str, int32_t top_k);
-
-// RAG Pipeline (Retrieval-Augmented Generation)
-int64_t arca_rag_create(int64_t db_handle, const char* llm_provider, const char* model);
-int32_t arca_rag_ingest_document(int64_t handle, const char* doc_text, int32_t chunk_size);
-const char* arca_rag_query(int64_t handle, const char* query_text);
 int64_t arca_future_create(void);
 void arca_future_complete(int64_t fut, int64_t val);
 int64_t arca_future_await(int64_t fut);
-int64_t arca_task_spawn(void (*func)(void*), void* arg);
 void arca_scheduler_spawn(void (*func)(void*), void* arg);
 void* arca_channel_create(size_t capacity);
 void arca_channel_send(void* channel, int64_t val);
 int64_t arca_channel_recv(void* channel);
-
-// Iterator Helpers
-int64_t arca_iter_filter(int64_t h, int64_t pred_fn);
-int64_t arca_iter_map(int64_t h, int64_t map_fn);
-int64_t arca_iter_take(int64_t h, int64_t count);
-int64_t arca_iter_skip(int64_t h, int64_t count);
-int64_t arca_iter_collect(int64_t h);
-int64_t arca_iter_reduce(int64_t h, int64_t fn, int64_t init);
-int64_t arca_iter_enumerate(int64_t h);
 
 // Error Handling Helpers
 void __arca_throw(int64_t err);
@@ -339,3 +257,68 @@ void arca_mem_free(void* ptr);
 #endif
 
 #endif // ARCA_RUNTIME_H
+
+/* String functions that return memory of their own (arca_string.c). */
+const char* arca_str_copy(const char* s);
+int64_t arca_str_find(const char* s, const char* needle);
+int64_t arca_str_find_from(const char* s, const char* needle, int64_t from);
+int64_t arca_str_rfind_str(const char* s, const char* needle);
+const char* arca_str_sub(const char* s, int64_t start, int64_t end);
+int64_t arca_str_split_count(const char* s, const char* delim);
+const char* arca_str_split_str(const char* s, const char* delim, int64_t index);
+const char* arca_str_join(const char* a, const char* sep, const char* b);
+const char* arca_str_lower_copy(const char* s);
+const char* arca_str_upper_copy(const char* s);
+const char* arca_str_left(const char* s, int64_t n);
+const char* arca_str_right(const char* s, int64_t n);
+const char* arca_str_trim_copy(const char* s);
+const char* arca_str_replace_copy(const char* s, const char* from, const char* to);
+int64_t arca_str_count(const char* s, const char* sub);
+const char* arca_str_repeat_copy(const char* s, int64_t n);
+const char* arca_i64_to_str_copy(int64_t n);
+
+/* ---- Standard library: helpers that return memory of their own ------------- */
+
+/* arca_fs.c */
+const char* arca_fs_read_file(const char* path);
+const char* arca_fs_list_dir(const char* path);
+int32_t arca_fs_is_file(const char* path);
+int32_t arca_fs_is_dir(const char* path);
+int64_t arca_fs_size(const char* path);
+int64_t arca_fs_modified_ms(const char* path);
+int32_t arca_fs_mkdir_all(const char* path);
+int32_t arca_fs_remove_dir(const char* path);
+const char* arca_path_name(const char* path);
+const char* arca_path_dir(const char* path);
+const char* arca_path_ext(const char* path);
+const char* arca_path_stem(const char* path);
+const char* arca_path_join_to(const char* a, const char* b);
+int32_t arca_path_is_abs(const char* path);
+int64_t arca_process_spawn(const char* const argv[]);
+
+/* arca_json.c */
+const char* arca_json_get(const char* json, const char* key);
+const char* arca_json_escape(const char* s);
+const char* arca_json_quote(const char* s);
+const char* arca_url_encode(const char* s);
+const char* arca_url_decode(const char* s);
+
+/* arca_system.c */
+int64_t arca_random_u64(void);
+const char* arca_random_hex(int64_t n);
+const char* arca_uuid_v4(void);
+const char* arca_os_arch(void);
+const char* arca_os_name(void);
+int32_t arca_os_cpu_count(void);
+int32_t arca_process_run(const char* cmd);
+const char* arca_process_output(const char* cmd);
+int32_t arca_net_close_fd(int32_t fd);
+
+/* arca_testing.c */
+int32_t __arca_check_eq(int64_t actual, int64_t expected);
+int32_t __arca_check_eq_str(const char* actual, const char* expected);
+int32_t __arca_check_true(int32_t cond, const char* what);
+int32_t __arca_check_contains(const char* s, const char* sub);
+int64_t __arca_test_checks(void);
+int64_t __arca_test_failures(void);
+int32_t arca_test_report(const char* name);

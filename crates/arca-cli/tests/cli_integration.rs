@@ -278,3 +278,89 @@ fn test_cli_git_dependency_fetch_and_lockfile() {
     let _ = fs::remove_dir_all(&tmp);
     let _ = fs::remove_dir_all(&pkg_cache_entry);
 }
+
+#[test]
+fn test_cli_check_json_diagnostics() {
+    let root = project_root();
+    let tmp = std::env::temp_dir().join("arca_cli_check_json_test");
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+
+    let ok_file = tmp.join("ok.arca");
+    fs::write(&ok_file, "fn main() -> i64 {\n    0\n}\n").unwrap();
+    let out_ok = Command::new(arca_bin())
+        .args(["check", "--json", ok_file.to_str().unwrap()])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(out_ok.status.success(), "stderr: {}", text(&out_ok.stderr));
+    assert_eq!(text(&out_ok.stdout).trim(), "[]");
+
+    let bad_file = tmp.join("bad.arca");
+    fs::write(&bad_file, "fn add(a: i64) -> i64 { a }\nfn main() {\n    let x: i64 = \"wrong\";\n    println(x);\n}\n").unwrap();
+    let out_bad = Command::new(arca_bin())
+        .args(["check", bad_file.to_str().unwrap(), "--json"])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(!out_bad.status.success());
+    let stdout = text(&out_bad.stdout);
+    let parsed: serde_json::Value = serde_json::from_str(&stdout).expect("valid JSON array");
+    let arr = parsed.as_array().expect("JSON array");
+    assert!(!arr.is_empty(), "expected at least one diagnostic: {}", stdout);
+    assert!(arr[0].get("file").is_some());
+    assert!(arr[0].get("line").is_some());
+    assert!(arr[0].get("col").is_some());
+    assert!(arr[0].get("code").is_some());
+    assert!(arr[0].get("message").is_some());
+    assert!(arr[0].get("hint").is_some());
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn test_cli_cross_package_import_without_extern_fn_in_app() {
+    let root = project_root();
+    let tmp = std::env::temp_dir().join("arca_cli_cross_pkg_test");
+    let _ = fs::remove_dir_all(&tmp);
+    let pkg_dir = tmp.join("counter-pkg");
+    let app_dir = tmp.join("my-app");
+    fs::create_dir_all(pkg_dir.join("src")).unwrap();
+    fs::create_dir_all(pkg_dir.join("csrc")).unwrap();
+    fs::create_dir_all(app_dir.join("src")).unwrap();
+
+    fs::write(
+        pkg_dir.join("arca.toml"),
+        "[package]\nname = \"counter-pkg\"\nversion = \"0.2026.12\"\nedition = \"2026\"\n\n[c_sources]\nfiles = [\"csrc/counter.c\"]\ninclude_dirs = [\"csrc\"]\nflags = [\"-O2\"]\n",
+    )
+    .unwrap();
+    fs::write(
+        pkg_dir.join("csrc/counter.c"),
+        "#include <stdint.h>\nint64_t arca_ext_bump(int64_t x, int64_t d) { return x + d; }\n",
+    )
+    .unwrap();
+    fs::write(
+        pkg_dir.join("src/lib.arca"),
+        "extern fn arca_ext_bump(x: i64, d: i64) -> i64\nexport struct Counter {\n    value: i64,\n}\nextend Counter {\n    export fn bump(self, delta: i64) -> i64 {\n        arca_ext_bump(self.value, delta)\n    }\n}\n",
+    )
+    .unwrap();
+
+    fs::write(
+        app_dir.join("arca.toml"),
+        "[package]\nname = \"my-app\"\nversion = \"0.2026.12\"\nedition = \"2026\"\n\n[dependencies]\ncounter-pkg = { path = \"../counter-pkg\" }\n",
+    )
+    .unwrap();
+    let main_src = "import { Counter } from \"counter-pkg\"\nfn main() {\n    let c = Counter { value: 30 }\n    println(c.bump(12))\n}\n";
+    assert!(!main_src.contains("extern fn"));
+    fs::write(app_dir.join("src/main.arca"), main_src).unwrap();
+
+    let out = Command::new(arca_bin())
+        .args(["run", app_dir.join("src/main.arca").to_str().unwrap()])
+        .current_dir(&root)
+        .output()
+        .expect("run app importing cross-package typed struct+method");
+    assert!(out.status.success(), "stderr: {}\nstdout: {}", text(&out.stderr), text(&out.stdout));
+    assert!(text(&out.stdout).lines().any(|l| l.trim() == "42"), "stdout: {}", text(&out.stdout));
+
+    let _ = fs::remove_dir_all(&tmp);
+}

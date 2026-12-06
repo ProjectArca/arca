@@ -1,0 +1,253 @@
+/* JSON and URL-encoding helpers of the standard library.
+ *
+ * `arca_json_get` reads one member of a JSON object. It is a reader for the
+ * flat JSON that services exchange (a string, number, literal, or a nested
+ * value returned as its original text), not a validator: on malformed input
+ * it returns "". Results are memory of their own and never a shared buffer.
+ */
+#include <ctype.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include "arca_runtime.h"
+
+static const char* own(const char* s) {
+    char* out = (char*)malloc(strlen(s) + 1);
+    if (!out) return "";
+    strcpy(out, s);
+    return out;
+}
+
+static const char* raw(const char* start, const char* end) {
+    size_t n = (size_t)(end - start);
+    char* out = (char*)malloc(n + 1);
+    if (!out) return "";
+    memcpy(out, start, n);
+    out[n] = '\0';
+    return out;
+}
+
+static void skip_ws(const char** p) {
+    while (**p == ' ' || **p == '\t' || **p == '\n' || **p == '\r') (*p)++;
+}
+
+static int hex4(const char* p, unsigned* cp) {
+    if (!isxdigit((unsigned char)p[0]) || !isxdigit((unsigned char)p[1])
+        || !isxdigit((unsigned char)p[2]) || !isxdigit((unsigned char)p[3])) return 0;
+    char hex[5] = { p[0], p[1], p[2], p[3], '\0' };
+    *cp = (unsigned)strtoul(hex, NULL, 16);
+    return 1;
+}
+
+/* Decodes the JSON string that starts at `"`. `out` receives up to `cap - 1`
+ * bytes. Returns 1 when the string is well formed. `*key_end` is set to the
+ * byte after the closing quote. */
+static int read_string(const char** p, char* out, size_t cap, const char** key_end) {
+    const char* s = *p;
+    if (*s != '"') return 0;
+    s++;
+    size_t i = 0;
+    while (*s && *s != '"') {
+        if (*s == '\\') {
+            s++;
+            char c = *s++;
+            if (c == 'n') out[i] = '\n';
+            else if (c == 'r') out[i] = '\r';
+            else if (c == 't') out[i] = '\t';
+            else if (c == 'b') out[i] = '\b';
+            else if (c == 'f') out[i] = '\f';
+            else if (c == 'u') {
+                unsigned cp = 0xFFFD;
+                hex4(s, &cp);
+                s += 4;
+                /* A surrogate pair is one code point outside the Basic Multilingual Plane. */
+                if (cp >= 0xD800 && cp <= 0xDBFF && s[0] == '\\' && s[1] == 'u') {
+                    unsigned lo = 0;
+                    if (hex4(s + 2, &lo) && lo >= 0xDC00 && lo <= 0xDFFF) {
+                        cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                        s += 6;
+                    }
+                }
+                if (cp < 0x80) {
+                    out[i++] = (char)cp;
+                } else if (cp < 0x800) {
+                    out[i++] = (char)(0xC0 | (cp >> 6));
+                    out[i++] = (char)(0x80 | (cp & 0x3F));
+                } else if (cp < 0x10000) {
+                    out[i++] = (char)(0xE0 | (cp >> 12));
+                    out[i++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+                    out[i++] = (char)(0x80 | (cp & 0x3F));
+                } else {
+                    out[i++] = (char)(0xF0 | (cp >> 18));
+                    out[i++] = (char)(0x80 | ((cp >> 12) & 0x3F));
+                    out[i++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+                    out[i++] = (char)(0x80 | (cp & 0x3F));
+                }
+                continue;
+            } else if (c == '\0') {
+                return 0;
+            } else out[i] = c;   /* \" \\ \/ and any other escaped byte */
+            s++;
+        } else {
+            out[i] = *s++;
+        }
+        i++;
+    }
+    if (*s != '"') return 0;
+    s++;
+    if (i >= cap) i = cap - 1;
+    out[i] = '\0';
+    *p = s;
+    if (key_end) *key_end = s;
+    return 1;
+}
+
+/* Moves `*p` past the value that starts there. `start`/`end` delimit its text. */
+static int skip_value(const char** p, const char** start, const char** end) {
+    const char* s = *p;
+    *start = s;
+    if (*s == '"') {
+        char sink[8];
+        const char* after = NULL;
+        if (!read_string(&s, sink, sizeof(sink), &after)) return 0;
+        *p = after;
+        *end = after;
+        return 1;
+    }
+    if (*s == '{' || *s == '[') {
+        char open = *s, close = (*s == '{') ? '}' : ']';
+        int depth = 0;
+        do {
+            if (*s == '"') {          /* braces inside strings do not count */
+                char sink[8];
+                const char* after = NULL;
+                if (!read_string(&s, sink, sizeof(sink), &after)) return 0;
+                s = after;
+                continue;
+            }
+            if (*s == open) depth++;
+            else if (*s == close) depth--;
+            s++;
+        } while (*s && depth > 0);
+        if (depth != 0) return 0;
+        *p = s;
+        *end = s;
+        return 1;
+    }
+    while (*s && *s != ',' && *s != '}' && *s != ']' && *s != ' ' && *s != '\n'
+           && *s != '\r' && *s != '\t') s++;
+    *p = s;
+    *end = s;
+    return s != *start;
+}
+
+const char* arca_json_get(const char* json, const char* key) {
+    if (!json || !key) return "";
+    const char* p = json;
+    skip_ws(&p);
+    if (*p != '{') return "";
+    p++;
+    for (;;) {
+        skip_ws(&p);
+        if (*p == '}') return "";
+        char name[1024];
+        const char* after = NULL;
+        if (!read_string(&p, name, sizeof(name), &after)) return "";
+        skip_ws(&p);
+        if (*p != ':') return "";
+        p++;
+        skip_ws(&p);
+        const char* start = p, *end = p;
+        if (!skip_value(&p, &start, &end)) return "";
+        if (strcmp(name, key) == 0) {
+            if (*start == '"') {
+                size_t cap = (size_t)(end - start) + 1;
+                char* out = (char*)malloc(cap);
+                if (!out) return "";
+                const char* q = start;
+                const char* done = NULL;
+                if (!read_string(&q, out, cap, &done)) { free(out); return ""; }
+                return out;
+            }
+            return raw(start, end);
+        }
+        skip_ws(&p);
+        if (*p == ',') { p++; continue; }
+        if (*p == '}') return "";
+        return "";
+    }
+}
+
+/* `s` as the inside of a JSON string: `"` and `\` are escaped, control
+ * characters become `\u00XX`. */
+const char* arca_json_escape(const char* s) {
+    if (!s) return own("");
+    size_t n = strlen(s);
+    char* out = (char*)malloc(n * 6 + 1);
+    if (!out) return "";
+    size_t j = 0;
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c == '"' || c == '\\') { out[j++] = '\\'; out[j++] = (char)c; }
+        else if (c == '\n') { out[j++] = '\\'; out[j++] = 'n'; }
+        else if (c == '\r') { out[j++] = '\\'; out[j++] = 'r'; }
+        else if (c == '\t') { out[j++] = '\\'; out[j++] = 't'; }
+        else if (c < 0x20) j += (size_t)snprintf(out + j, 7, "\\u%04x", c);
+        else out[j++] = (char)c;
+    }
+    out[j] = '\0';
+    return out;
+}
+
+/* `s` as a complete JSON string, quotes included. */
+const char* arca_json_quote(const char* s) {
+    const char* body = arca_json_escape(s);
+    char* out = (char*)malloc(strlen(body) + 3);
+    if (!out) return "\"\"";
+    out[0] = '"';
+    strcpy(out + 1, body);
+    strcat(out, "\"");
+    return out;
+}
+
+static int is_unreserved(unsigned char c) {
+    return isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~';
+}
+
+/* `s` for a query string: bytes outside the unreserved set become `%XX`
+ * and a space becomes `+`. */
+const char* arca_url_encode(const char* s) {
+    if (!s) return own("");
+    char* out = (char*)malloc(strlen(s) * 3 + 1);
+    if (!out) return "";
+    size_t j = 0;
+    for (size_t i = 0; s[i]; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (is_unreserved(c)) out[j++] = (char)c;
+        else if (c == ' ') out[j++] = '+';
+        else j += (size_t)snprintf(out + j, 4, "%%%02X", c);
+    }
+    out[j] = '\0';
+    return out;
+}
+
+/* The inverse of `arca_url_encode`. A malformed escape is copied as it is. */
+const char* arca_url_decode(const char* s) {
+    if (!s) return own("");
+    char* out = (char*)malloc(strlen(s) + 1);
+    if (!out) return "";
+    size_t j = 0;
+    for (size_t i = 0; s[i]; i++) {
+        if (s[i] == '%' && isxdigit((unsigned char)s[i + 1]) && isxdigit((unsigned char)s[i + 2])) {
+            char hex[3] = { s[i + 1], s[i + 2], '\0' };
+            out[j++] = (char)strtol(hex, NULL, 16);
+            i += 2;
+        } else if (s[i] == '+') {
+            out[j++] = ' ';
+        } else {
+            out[j++] = s[i];
+        }
+    }
+    out[j] = '\0';
+    return out;
+}

@@ -42,14 +42,36 @@ mod loader {
         errors.iter().map(|e| e.diagnostic.message.clone()).collect()
     }
 
+    /// The names in the merged program that came from `name`: `name` itself
+    /// in the entry file, and the prefixed form in an imported module.
+    fn merged_names(program: &arca_modules::LoadedProgram, name: &str) -> Vec<String> {
+        let tail = format!("_{}", name);
+        let mut names: Vec<String> = program
+            .hir
+            .functions
+            .keys()
+            .filter(|k| k.as_str() == name || (k.starts_with("arca_m") && k.ends_with(&tail)))
+            .cloned()
+            .collect();
+        names.sort();
+        names
+    }
+
     #[test]
     fn named_imports_merge_the_module_and_check_exports() {
         let dir = scratch("named");
         write(&dir, "util.arca", "export fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\nfn hidden() -> i64 {\n    1\n}\n");
         let main = write(&dir, "main.arca", "import { add } from \"./util\"\nfn main() {\n    println(add(2, 3))\n}\n");
         let program = ModuleLoader::new().load(&main).unwrap();
-        assert!(program.hir.functions.contains_key("add"));
+        // A function of an imported module keeps its name only behind the
+        // prefix of that module; the entry file keeps plain names.
+        let names = merged_names(&program, "add");
+        assert_eq!(names.len(), 1, "{:?}", names);
+        assert!(names[0].starts_with("arca_m1_add"));
         assert!(program.hir.functions.contains_key("main"));
+        // The call in the entry file names the prefixed function.
+        let main_src = format!("{:?}", program.hir.functions["main"].body);
+        assert!(main_src.contains(&format!("VarRef(\"{}\")", names[0])), "{}", main_src);
         assert_eq!(program.files.len(), 2, "dependencies and the entry point");
         assert_eq!(program.files.last().unwrap(), &main.canonicalize().unwrap());
 
@@ -101,13 +123,94 @@ mod loader {
     }
 
     #[test]
-    fn a_name_defined_in_two_modules_is_an_error() {
-        let dir = scratch("duplicate");
+    fn two_modules_can_each_define_the_same_name() {
+        let dir = scratch("same_name");
+        write(&dir, "a.arca", "export fn shared() -> i64 {\n    1\n}\n");
+        write(&dir, "b.arca", "export fn shared() -> i64 {\n    2\n}\n");
+        let main = write(
+            &dir,
+            "main.arca",
+            "import { shared } from \"./a\"\nimport \"./b\"\nfn main() {\n    println(shared())\n}\n",
+        );
+        let program = ModuleLoader::new().load(&main).unwrap();
+        // Both functions are in the program, under different names, and the
+        // call uses the one that was chosen by name.
+        let names = merged_names(&program, "shared");
+        assert_eq!(names.len(), 2, "{:?}", names);
+        let main_src = format!("{:?}", program.hir.functions["main"].body);
+        assert!(main_src.contains("arca_m1_shared"), "{}", main_src);
+        let a = &program.hir.functions["arca_m1_shared"];
+        let b = &program.hir.functions["arca_m2_shared"];
+        assert_ne!(format!("{:?}", a.body), format!("{:?}", b.body));
+    }
+
+    #[test]
+    fn the_same_name_from_two_imports_is_an_error() {
+        let dir = scratch("ambiguous");
         write(&dir, "a.arca", "fn shared() -> i64 {\n    1\n}\n");
         write(&dir, "b.arca", "fn shared() -> i64 {\n    2\n}\n");
+        // Both modules export nothing, so each brings `shared` into the entry.
         let main = write(&dir, "main.arca", "import \"./a\"\nimport \"./b\"\nfn main() {\n    println(1)\n}\n");
         let errors = ModuleLoader::new().load(&main).unwrap_err();
-        assert!(messages(&errors)[0].contains("`shared` is defined twice"), "{:?}", messages(&errors));
+        assert!(messages(&errors)[0].contains("`shared` is provided by both"), "{:?}", messages(&errors));
+
+        // Naming the one to use resolves it.
+        let chosen = write(&dir, "chosen.arca", "import { shared } from \"./a\"\nimport \"./b\"\nfn main() {\n    println(shared())\n}\n");
+        assert!(ModuleLoader::new().load(&chosen).is_ok());
+    }
+
+    #[test]
+    fn an_imported_name_cannot_also_be_declared_by_the_importer() {
+        let dir = scratch("import_and_declare");
+        write(&dir, "util.arca", "export fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n");
+        let main = write(&dir, "main.arca", "import { add } from \"./util\"\nfn add(a: i64) -> i64 {\n    a\n}\nfn main() {\n    println(1)\n}\n");
+        let errors = ModuleLoader::new().load(&main).unwrap_err();
+        assert!(messages(&errors)[0].contains("`add` is imported from"), "{:?}", messages(&errors));
+        assert!(messages(&errors)[0].contains("also declared in this file"), "{:?}", messages(&errors));
+    }
+
+    #[test]
+    fn an_import_alias_gives_the_name_another_name_in_the_importer() {
+        let dir = scratch("alias");
+        write(&dir, "a.arca", "export fn get() -> i64 {\n    1\n}\n");
+        write(&dir, "b.arca", "export fn get() -> i64 {\n    2\n}\n");
+        // Two modules export `get`; each is used here under its own name.
+        let main = write(
+            &dir,
+            "main.arca",
+            "import { get as first } from \"./a\"\nimport { get } from \"./b\"\nfn main() {\n    println(first() + get())\n}\n",
+        );
+        let program = ModuleLoader::new().load(&main).unwrap();
+        let main_src = format!("{:?}", program.hir.functions["main"].body);
+        assert!(main_src.contains("arca_m1_get"), "{}", main_src);
+        assert!(main_src.contains("arca_m2_get"), "{}", main_src);
+        assert!(!main_src.contains("first"), "the alias itself is not a function name: {}", main_src);
+    }
+
+    #[test]
+    fn an_alias_must_name_a_real_item() {
+        let dir = scratch("alias_missing");
+        write(&dir, "a.arca", "export fn get() -> i64 {\n    1\n}\n");
+        let main = write(&dir, "main.arca", "import { nope as other } from \"./a\"\nfn main() {\n    println(1)\n}\n");
+        let errors = ModuleLoader::new().load(&main).unwrap_err();
+        assert!(messages(&errors)[0].contains("does not define `nope`"), "{:?}", messages(&errors));
+    }
+
+    #[test]
+    fn a_local_that_shares_its_name_with_a_function_stays_a_local() {
+        let dir = scratch("shadowing");
+        // `sub` is a parameter of `contains` and the name of a function.
+        write(
+            &dir,
+            "str.arca",
+            "extern fn arca_str_contains(s: string, sub: string) -> i32\nexport fn contains(s: string, sub: string) -> i32 {\n    arca_str_contains(s, sub)\n}\nexport fn sub(s: string, a: i64, b: i64) -> string {\n    s\n}\n",
+        );
+        let main = write(&dir, "main.arca", "import { contains } from \"./str\"\nfn main() {\n    println(contains(\"a\", \"b\"))\n}\n");
+        let program = ModuleLoader::new().load(&main).unwrap();
+        let names = merged_names(&program, "contains");
+        let src = format!("{:?}", program.hir.functions[&names[0]].body);
+        assert!(src.contains("VarRef(\"sub\")"), "the parameter keeps its name: {}", src);
+        assert!(!src.contains("VarRef(\"arca_m1_sub\")"), "the parameter is not the function: {}", src);
     }
 
     #[test]
@@ -133,7 +236,12 @@ mod loader {
         let main = write(&dir, "main.arca", "import { pong } from \"./a\"\nfn main() {\n    println(pong())\n}\n");
         let program = ModuleLoader::new().load(&main).unwrap();
         assert_eq!(program.files.len(), 3);
-        assert!(program.hir.functions.contains_key("ping"));
+        assert_eq!(merged_names(&program, "ping").len(), 1);
+        assert_eq!(merged_names(&program, "pong").len(), 1);
+        // `pong` calls the `ping` of the module it imports.
+        let pong = &program.hir.functions[&merged_names(&program, "pong")[0]];
+        let pong_src = format!("{:?}", pong.body);
+        assert!(pong_src.contains("arca_m2_ping"), "{}", pong_src);
     }
 
     #[test]
@@ -161,8 +269,8 @@ mod loader {
             "import { token } from \"dep\"\nimport { extra } from \"dep/sub/extra\"\nfn main() {\n    println(token())\n    println(extra())\n}\n",
         );
         let program = ModuleLoader::new().load(&main).unwrap();
-        assert!(program.hir.functions.contains_key("token"));
-        assert!(program.hir.functions.contains_key("extra"));
+        assert_eq!(merged_names(&program, "token").len(), 1);
+        assert_eq!(merged_names(&program, "extra").len(), 1);
 
         // A package that is not a dependency cannot be imported.
         let unknown = write(&dir, "app/src/unknown.arca", "import { token } from \"dep\"\nimport { x } from \"elsewhere\"\nfn main() {\n    println(1)\n}\n");
@@ -187,7 +295,7 @@ mod loader {
         let std_dir = write(&dir, "std/time.arca", "export fn now_ms() -> i64 {\n    0\n}\n");
         let main = write(&dir, "app/main.arca", "import { now_ms } from \"std/time\"\nfn main() {\n    println(now_ms())\n}\n");
         let program = ModuleLoader::new().with_std_dir(std_dir.parent().unwrap().to_path_buf()).load(&main).unwrap();
-        assert!(program.hir.functions.contains_key("now_ms"));
+        assert_eq!(merged_names(&program, "now_ms").len(), 1);
 
         let no_std = write(&dir, "app/none.arca", "import { now_ms } from \"std/nope\"\nfn main() {\n    println(1)\n}\n");
         let errors = ModuleLoader::new().with_std_dir(std_dir.parent().unwrap().to_path_buf()).load(&no_std).unwrap_err();

@@ -53,12 +53,13 @@ fn parse_expected(source: &str) -> Vec<String> {
     lines
 }
 
-fn compile(path: &PathBuf) -> Result<(), String> {
+fn compile(path: &PathBuf, out_dir: &PathBuf) -> Result<(), String> {
     let root = project_root();
     let output = Command::new(env!("CARGO_BIN_EXE_arca-cli"))
         .arg("build")
         .arg(path)
         .current_dir(&root)
+        .env("ARCA_BUILD_DIR", out_dir)
         .output()
         .map_err(|e| format!("Failed to run arca-cli: {}", e))?;
 
@@ -71,17 +72,17 @@ fn compile(path: &PathBuf) -> Result<(), String> {
     Err(format!("Compile failed:\n{}", combined))
 }
 
-fn build_c_binary(_out_dir: &PathBuf) -> Result<(), String> {
-    let bin = project_root().join("build/output");
+fn build_c_binary(out_dir: &PathBuf) -> Result<(), String> {
+    let bin = out_dir.join("output");
     if bin.exists() {
         Ok(())
     } else {
-        Err("build/output not produced".to_string())
+        Err("output binary not produced".to_string())
     }
 }
 
-fn run_binary(_out_dir: &PathBuf) -> Result<String, String> {
-    let output = Command::new(project_root().join("build/output"))
+fn run_binary(out_dir: &PathBuf) -> Result<String, String> {
+    let output = Command::new(out_dir.join("output"))
         .output()
         .map_err(|e| format!("Run failed: {}", e))?;
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
@@ -100,7 +101,7 @@ fn run_test(path: &PathBuf, out_dir: &PathBuf) -> TestResult {
     let source = fs::read_to_string(path).unwrap_or_default();
     let expected_lines = parse_expected(&source);
 
-    if let Err(e) = compile(path) {
+    if let Err(e) = compile(path, out_dir) {
         return TestResult { name, status: TestStatus::BuildError, expected: String::new(), actual: e };
     }
     if let Err(e) = build_c_binary(out_dir) {

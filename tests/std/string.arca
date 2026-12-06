@@ -1,0 +1,91 @@
+// Standard library: std/string
+import { len, is_empty, eq, trim, contains, starts_with, ends_with, concat, join, find, find_from,
+         rfind, count, sub, slice, left, right, split, split_count, replace, repeat, lower, upper,
+         format, format2, to_string, parse_int, parse_i64 } from "std/string"
+import { assert_eq, assert_eq_str, assert_true, assert_false, assert_contains, report } from "std/testing"
+
+fn main() {
+  assert_eq(len("hello"), 5)
+  assert_eq(len(""), 0)
+  assert_true(is_empty(""), "the empty string is empty")
+  assert_false(is_empty("a"), "a one-byte string is not empty")
+  assert_true(eq("a", "a"), "equal strings are equal")
+  assert_false(eq("a", "b"), "different strings differ")
+  assert_eq_str(trim("  \t Hi \n"), "Hi")
+  assert_true(contains("hello world", "lo w"), "a middle piece is found")
+  assert_false(contains("hello", "xyz"), "a missing piece is not found")
+  assert_true(starts_with("hello", "he"), "a prefix is recognised")
+  assert_false(starts_with("hello", "lo"), "a suffix is not a prefix")
+  assert_true(ends_with("hello", "lo"), "a suffix is recognised")
+  assert_eq_str(concat("a", "b"), "ab")
+  assert_eq_str(join("a", "/", "b"), "a/b")
+  assert_eq_str(join("", "/", "b"), "/b")
+
+  assert_eq(find("a/b/c", "/"), 1)
+  assert_eq(find_from("a/b/c", "/", 2), 3)
+  assert_eq(rfind("a/b/c", "/"), 3)
+  assert_eq(find("abc", "z"), -1)
+  assert_eq(find("abc", ""), 0)
+  assert_eq(count("aXbXcX", "X"), 3)
+  assert_eq(count("aaa", "aa"), 1)
+  assert_eq(count("abc", ""), 0)
+
+  assert_eq_str(sub("abcdef", 1, 4), "bcd")
+  assert_eq_str(sub("abc", 2, 2), "")
+  assert_eq_str(sub("abc", -5, 99), "abc")
+  assert_eq_str(sub("abc", 9, 12), "")
+  assert_eq_str(slice("a/b/c", 2), "b/c")
+  assert_eq_str(slice("abc", 9), "")
+  assert_eq_str(left("abcdef", 3), "abc")
+  assert_eq_str(left("abc", 10), "abc")
+  assert_eq_str(right("abcdef", 2), "ef")
+  assert_eq_str(right("abc", 10), "abc")
+
+  assert_eq(split_count("a,b,c", ","), 3)
+  assert_eq(split_count("a", ","), 1)
+  assert_eq_str(split("a,b,,c", ",", 2), "")
+  assert_eq_str(split("a,b,,c", ",", 3), "c")
+  assert_eq_str(split("a,b", ",", 9), "")
+  // The delimiter is a whole string, not a set of characters.
+  assert_eq(split_count("a, b, c", ", "), 3)
+  assert_eq_str(split("a, b, c", ", ", 1), "b")
+
+  assert_eq_str(replace("a-b-c", "-", "+"), "a+b+c")
+  assert_eq_str(replace("abc", "x", "y"), "abc")
+  assert_eq_str(replace("aaa", "", "y"), "aaa")
+  assert_eq_str(replace("", "a", "bb"), "")
+  assert_eq_str(repeat("ab", 3), "ababab")
+  assert_eq_str(repeat("ab", 0), "")
+  assert_eq_str(lower("AbC 9"), "abc 9")
+  assert_eq_str(upper("AbC 9"), "ABC 9")
+
+  assert_eq_str(format("Hello {}!", "Arca"), "Hello Arca!")
+  assert_eq_str(format("{}", "only"), "only")
+  assert_eq_str(format("no placeholder", "x"), "no placeholder")
+  assert_eq_str(format("{{}} and 100% {}", "ok"), "{} and 100% ok")
+  // A user string in the format is plain text: it is never read as a printf format.
+  assert_eq_str(format("%s %n %d", "x"), "%s %n %d")
+  assert_eq_str(format2("{}/{}", "a", "b"), "a/b")
+  assert_eq_str(format2("{} {} {}", "a", "b"), "a b b")
+
+  assert_eq_str(to_string(42), "42")
+  assert_eq_str(to_string(-7), "-7")
+  assert_eq_str(to_string(0), "0")
+  assert_eq(parse_i64("123abc"), 123)
+  assert_eq(parse_i64("-7"), -7)
+  assert_eq(parse_i64("x"), 0)
+  assert_eq(parse_int("42"), 42)
+
+  // Two results held at the same time keep their own values.
+  let first = to_string(1)
+  let second = to_string(2)
+  assert_eq_str(first + "," + second, "1,2")
+  let p = format("x{}", "1")
+  let q = format("y{}", "2")
+  assert_eq_str(p + q, "x1y2")
+  let trimmed = trim("  a  ")
+  let replaced = replace("b-c", "-", "+")
+  assert_eq_str(trimmed + replaced, "ab+c")
+  assert_contains("a module of its own", "module")
+  report("std/string")
+}

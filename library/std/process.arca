@@ -1,30 +1,25 @@
 // Arca Standard Process (std/process)
+//
+// `run` and `output` pass the command to a shell, so the usual quoting,
+// pipes and redirection work in it. A status of 128 + N means the command
+// was killed by signal N.
 
-struct Process {}
-
-struct Command {
-  program: string
-}
-
+extern fn arca_process_run(cmd: string) -> i32
+extern fn arca_process_output(cmd: string) -> string
 extern fn arca_exit(code: i64)
-extern fn arca_process_command(cmd: string) -> i64
-extern fn arca_process_spawn(cmd: string) -> i64
-extern fn arca_process_wait(pid: i64) -> i32
 
-extend Process {
-  fn exit(code: i32) {
-    arca_exit(code)
-  }
+// Runs `cmd`, waits for it, and returns its exit status. 127 when it could not be started.
+export fn run(cmd: string) -> i32 {
+  arca_process_run(cmd)
 }
 
-fn exit(code: i64) {
+// Runs `cmd` and returns what it printed on its standard output. The exit
+// status is not reported; use `run` when it matters.
+export fn output(cmd: string) -> string {
+  arca_process_output(cmd)
+}
+
+// Ends the process with `code`.
+export fn exit(code: i32) {
   arca_exit(code)
-}
-
-fn spawn(cmd: string) -> i64 {
-  arca_process_spawn(cmd)
-}
-
-fn wait(pid: i64) -> i32 {
-  arca_process_wait(pid)
 }

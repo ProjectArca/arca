@@ -1,37 +1,177 @@
 // Arca Standard String Helpers (std/string)
+//
+// A string is an immutable sequence of bytes. Indices and lengths count bytes,
+// so cut a string at a character boundary of a UTF-8 text.
+//
+// A function that builds a string returns memory of its own: two results can
+// be held and compared at the same time.
 
-extern fn arca_str_trim(s: string) -> string
+extern fn arca_str_len(s: string) -> i64
+extern fn arca_str_trim_copy(s: string) -> string
 extern fn arca_str_contains(s: string, sub: string) -> i32
 extern fn arca_starts_with(s: string, prefix: string) -> i32
 extern fn arca_ends_with(s: string, suffix: string) -> i32
-extern fn arca_str_split(s: string, delim: string, index: i32) -> string
-extern fn arca_str_replace(s: string, from: string, to: string) -> string
+extern fn arca_str_replace_copy(s: string, from: string, to: string) -> string
 extern fn arca_str_format(fmt: string, arg: string) -> string
+extern fn arca_str_format2(fmt: string, a: string, b: string) -> string
+extern fn arca_strcmp(a: string, b: string) -> i32
+extern fn arca_parse_int(s: string) -> i32
+extern fn arca_parse_i64(s: string) -> i64
+extern fn arca_str_find(s: string, needle: string) -> i64
+extern fn arca_str_find_from(s: string, needle: string, from: i64) -> i64
+extern fn arca_str_rfind_str(s: string, needle: string) -> i64
+extern fn arca_str_sub(s: string, start: i64, end: i64) -> string
+extern fn arca_str_split_count(s: string, delim: string) -> i64
+extern fn arca_str_split_str(s: string, delim: string, index: i64) -> string
+extern fn arca_str_join(a: string, sep: string, b: string) -> string
+extern fn arca_str_lower_copy(s: string) -> string
+extern fn arca_str_upper_copy(s: string) -> string
+extern fn arca_str_left(s: string, n: i64) -> string
+extern fn arca_str_right(s: string, n: i64) -> string
+extern fn arca_str_count(s: string, sub: string) -> i64
+extern fn arca_str_repeat_copy(s: string, n: i64) -> string
+extern fn arca_i64_to_str_copy(n: i64) -> string
 
-fn trim(s: string) -> string {
-  arca_str_trim(s)
+// Number of bytes in `s`.
+export fn len(s: string) -> i64 {
+  arca_str_len(s)
 }
 
-fn contains(s: string, sub: string) -> i32 {
+// True when `s` has no bytes.
+export fn is_empty(s: string) -> bool {
+  if arca_str_len(s) == 0 { true } else { false }
+}
+
+// True when `a` and `b` hold the same bytes.
+export fn eq(a: string, b: string) -> bool {
+  if arca_strcmp(a, b) == 0 { true } else { false }
+}
+
+// `s` without leading and trailing spaces, tabs and newlines.
+export fn trim(s: string) -> string {
+  arca_str_trim_copy(s)
+}
+
+// True when `sub` occurs in `s`.
+export fn contains(s: string, sub: string) -> bool {
   arca_str_contains(s, sub)
 }
 
-fn starts_with(s: string, prefix: string) -> i32 {
+// True when `s` begins with `prefix`.
+export fn starts_with(s: string, prefix: string) -> bool {
   arca_starts_with(s, prefix)
 }
 
-fn ends_with(s: string, suffix: string) -> i32 {
+// True when `s` ends with `suffix`.
+export fn ends_with(s: string, suffix: string) -> bool {
   arca_ends_with(s, suffix)
 }
 
-fn split(s: string, delim: string, index: i32) -> string {
-  arca_str_split(s, delim, index)
+// `a` followed by `b`.
+export fn concat(a: string, b: string) -> string {
+  a + b
 }
 
-fn replace(s: string, from: string, to: string) -> string {
-  arca_str_replace(s, from, to)
+// `a`, `sep` and `b` in that order.
+export fn join(a: string, sep: string, b: string) -> string {
+  arca_str_join(a, sep, b)
 }
 
-fn format(fmt: string, arg: string) -> string {
+// Byte index of the first `needle` in `s`, or -1.
+export fn find(s: string, needle: string) -> i64 {
+  arca_str_find(s, needle)
+}
+
+// Byte index of the first `needle` in `s` at or after `from`, or -1.
+export fn find_from(s: string, needle: string, from: i64) -> i64 {
+  arca_str_find_from(s, needle, from)
+}
+
+// Byte index of the last `needle` in `s`, or -1.
+export fn rfind(s: string, needle: string) -> i64 {
+  arca_str_rfind_str(s, needle)
+}
+
+// Number of non-overlapping occurrences of `sub` in `s`.
+export fn count(s: string, sub: string) -> i64 {
+  arca_str_count(s, sub)
+}
+
+// The bytes of `s` from `start` inclusive to `end` exclusive. Both are
+// clamped to the string; the result is "" when nothing is left.
+export fn sub(s: string, start: i64, end: i64) -> string {
+  arca_str_sub(s, start, end)
+}
+
+// The bytes of `s` from `start` to the end.
+export fn slice(s: string, start: i64) -> string {
+  arca_str_sub(s, start, arca_str_len(s))
+}
+
+// The first `n` bytes of `s`, or all of it when it is shorter.
+export fn left(s: string, n: i64) -> string {
+  arca_str_left(s, n)
+}
+
+// The last `n` bytes of `s`, or all of it when it is shorter.
+export fn right(s: string, n: i64) -> string {
+  arca_str_right(s, n)
+}
+
+// Piece `index` of `s` cut on the whole string `delim`; "" when `index` is
+// out of range. `delim` is a string, not a set of characters.
+export fn split(s: string, delim: string, index: i64) -> string {
+  arca_str_split_str(s, delim, index)
+}
+
+// Number of pieces `delim` cuts `s` into: at least 1.
+export fn split_count(s: string, delim: string) -> i64 {
+  arca_str_split_count(s, delim)
+}
+
+// `s` with every occurrence of `from` replaced by `to`. An empty `from`
+// leaves `s` unchanged.
+export fn replace(s: string, from: string, to: string) -> string {
+  arca_str_replace_copy(s, from, to)
+}
+
+// `s` repeated `n` times.
+export fn repeat(s: string, n: i64) -> string {
+  arca_str_repeat_copy(s, n)
+}
+
+// `s` with ASCII letters in lower case.
+export fn lower(s: string) -> string {
+  arca_str_lower_copy(s)
+}
+
+// `s` with ASCII letters in upper case.
+export fn upper(s: string) -> string {
+  arca_str_upper_copy(s)
+}
+
+// `fmt` with each `{}` replaced by `arg`. `{{` and `}}` are literal braces.
+// `fmt` is plain text: a `%` in it has no effect.
+export fn format(fmt: string, arg: string) -> string {
   arca_str_format(fmt, arg)
+}
+
+// `fmt` with its placeholders replaced by `a` then `b`, in order.
+export fn format2(fmt: string, a: string, b: string) -> string {
+  arca_str_format2(fmt, a, b)
+}
+
+// `n` written in decimal.
+export fn to_string(n: i64) -> string {
+  arca_i64_to_str_copy(n)
+}
+
+// The integer at the start of `s` as a 32-bit value, or 0 when there is none.
+export fn parse_int(s: string) -> i32 {
+  arca_parse_int(s)
+}
+
+// The integer at the start of `s`, or 0 when there is none.
+export fn parse_i64(s: string) -> i64 {
+  arca_parse_i64(s)
 }

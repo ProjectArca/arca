@@ -1,24 +1,21 @@
 // Arca Standard I/O (std/io)
 
-capability Reader {
-  fn read(&mut self, buf: &mut string) -> i64
-}
-
-capability Writer {
-  fn write(&mut self, buf: string) -> i64
-}
-
-struct BufReader {}
-struct BufWriter {}
-struct Cursor {}
-struct Pipe {}
-
-struct Stdin {}
-struct Stdout {}
-struct Stderr {}
-
 extern fn arca_stdin_read_line() -> string
+extern fn arca_str_copy(s: string) -> string
 extern fn arca_stdout_write(s: string)
 extern fn arca_stderr_write(s: string)
-extern fn println(s: string)
-extern fn print(s: string)
+
+// One line from standard input without its newline, or "" at end of input.
+export fn read_line() -> string {
+  arca_str_copy(arca_stdin_read_line())
+}
+
+// Writes `s` to standard output without adding a newline.
+export fn stdout_write(s: string) {
+  arca_stdout_write(s)
+}
+
+// Writes `s` to standard error without adding a newline.
+export fn stderr_write(s: string) {
+  arca_stderr_write(s)
+}

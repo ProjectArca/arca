@@ -1,0 +1,181 @@
+//! Pratt parser and recursive descent parser for Arca.
+
+mod control;
+mod decl_fn;
+mod decl_mod;
+mod decl_types;
+mod expr;
+mod prefix;
+mod prefix_blocks;
+mod stmt;
+mod stmt_var;
+mod struct_lit;
+mod types;
+
+use arca_ast::*;
+use arca_diagnostics::Diagnostic;
+use arca_lexer::{Lexer, Token, TokenKind};
+
+pub struct Parser<'a> {
+    pub(crate) lexer: Lexer<'a>,
+    pub(crate) current_token: Token,
+    pub(crate) peek_token: Token,
+    pub(crate) diagnostics: Vec<Diagnostic>,
+    pub(crate) file_path: Option<String>,
+}
+
+impl<'a> Parser<'a> {
+    pub fn new(mut lexer: Lexer<'a>) -> Self {
+        let current_token = lexer.next_token();
+        let peek_token = lexer.next_token();
+        Self {
+            lexer,
+            current_token,
+            peek_token,
+            diagnostics: Vec::new(),
+            file_path: None,
+        }
+    }
+
+    pub fn with_file<S: Into<String>>(mut self, file_path: S) -> Self {
+        self.file_path = Some(file_path.into());
+        self
+    }
+
+    pub fn diagnostics(&self) -> &[Diagnostic] {
+        &self.diagnostics
+    }
+
+    pub(crate) fn advance(&mut self) {
+        self.current_token = std::mem::replace(&mut self.peek_token, self.lexer.next_token());
+    }
+
+    pub(crate) fn expect(&mut self, kind: TokenKind) -> bool {
+        if self.current_token.kind == kind {
+            self.advance();
+            true
+        } else {
+            let diag = Diagnostic::error(format!(
+                "Expected token '{}', found '{}'",
+                kind, self.current_token.kind
+            ))
+            .with_code("E0101")
+            .with_hint(format!("Insert or replace with '{}'", kind))
+            .with_span(self.current_token.span);
+            self.diagnostics.push(diag);
+            false
+        }
+    }
+
+    pub fn parse_program(&mut self) -> Program {
+        let mut declarations = Vec::new();
+        while self.current_token.kind != TokenKind::Eof {
+            let stalled_at = self.current_token.span.start;
+            if let Some(decl) = self.parse_declaration() {
+                declarations.push(decl);
+            } else {
+                self.recover();
+            }
+            if self.current_token.kind != TokenKind::Eof
+                && self.current_token.span.start == stalled_at
+            {
+                self.advance();
+            }
+        }
+        Program { declarations }
+    }
+
+    fn parse_declaration(&mut self) -> Option<Decl> {
+        match &self.current_token.kind {
+            TokenKind::Struct | TokenKind::Actor => self.parse_struct_decl(),
+            TokenKind::Impl => self.parse_impl_decl(),
+            TokenKind::Extend => self.parse_extend_decl(),
+            TokenKind::Enum | TokenKind::ErrorKw => self.parse_enum_decl(),
+            TokenKind::Capability | TokenKind::Interface => self.parse_capability_decl(),
+            TokenKind::Fn => self.parse_fn_decl().map(Decl::Fn),
+            TokenKind::Test | TokenKind::Bench => self.parse_test_decl(),
+            TokenKind::Extern => self.parse_extern_decl(),
+            TokenKind::Import => self.parse_import_decl(),
+            TokenKind::Let | TokenKind::Const => self.parse_top_var_decl(),
+            TokenKind::Export => {
+                let start_span = self.current_token.span;
+                self.advance();
+                let inner = self.parse_declaration()?;
+                let end_span = inner_decl_span(&inner);
+                Some(Decl::Export {
+                    decl: Box::new(inner),
+                    span: Span::new(
+                        start_span.start,
+                        end_span.end,
+                        start_span.start_loc,
+                        end_span.end_loc,
+                    ),
+                })
+            }
+            _ => {
+                let diag = Diagnostic::error(format!(
+                    "Unexpected top-level token '{}'",
+                    self.current_token.kind
+                ))
+                .with_code("E0102")
+                .with_span(self.current_token.span);
+                self.diagnostics.push(diag);
+                None
+            }
+        }
+    }
+
+    fn recover(&mut self) {
+        while self.current_token.kind != TokenKind::Eof {
+            match self.current_token.kind {
+                TokenKind::Semicolon | TokenKind::CloseBrace => {
+                    self.advance();
+                    break;
+                }
+                TokenKind::Struct
+                | TokenKind::Extend
+                | TokenKind::Enum
+                | TokenKind::ErrorKw
+                | TokenKind::Actor
+                | TokenKind::Fn
+                | TokenKind::Import
+                | TokenKind::Export
+                | TokenKind::Spawn
+                | TokenKind::Group => break,
+                _ => self.advance(),
+            }
+        }
+    }
+}
+
+fn inner_decl_span(decl: &Decl) -> Span {
+    match decl {
+        Decl::Struct { span, .. }
+        | Decl::Extend { span, .. }
+        | Decl::Enum { span, .. }
+        | Decl::Capability { span, .. }
+        | Decl::Import { span, .. }
+        | Decl::Export { span, .. }
+        | Decl::Extern { span, .. } => *span,
+        Decl::Fn(f) => f.span,
+    }
+}
+
+pub(crate) fn binary_operator_text(kind: &TokenKind) -> Option<&'static str> {
+    Some(match kind {
+        TokenKind::Plus => "+",
+        TokenKind::Minus => "-",
+        TokenKind::Star => "*",
+        TokenKind::Slash => "/",
+        TokenKind::Percent => "%",
+        TokenKind::Equal => "==",
+        TokenKind::NotEqual => "!=",
+        TokenKind::Less => "<",
+        TokenKind::LessEqual => "<=",
+        TokenKind::Greater => ">",
+        TokenKind::GreaterEqual => ">=",
+        TokenKind::And => "&&",
+        TokenKind::Or => "||",
+        _ => return None,
+    })
+}

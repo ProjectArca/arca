@@ -35,7 +35,9 @@ impl std::fmt::Display for Severity {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Diagnostic {
     pub severity: Severity,
+    pub code: Option<String>,
     pub message: String,
+    pub hint: Option<String>,
     pub span: Option<Span>,
     pub file_path: Option<String>,
     pub labels: Vec<(Option<Span>, String)>,
@@ -45,7 +47,9 @@ impl Diagnostic {
     pub fn error<S: Into<String>>(message: S) -> Self {
         Self {
             severity: Severity::Error,
+            code: None,
             message: message.into(),
+            hint: None,
             span: None,
             file_path: None,
             labels: Vec::new(),
@@ -55,11 +59,23 @@ impl Diagnostic {
     pub fn warning<S: Into<String>>(message: S) -> Self {
         Self {
             severity: Severity::Warning,
+            code: None,
             message: message.into(),
+            hint: None,
             span: None,
             file_path: None,
             labels: Vec::new(),
         }
+    }
+
+    pub fn with_code<S: Into<String>>(mut self, code: S) -> Self {
+        self.code = Some(code.into());
+        self
+    }
+
+    pub fn with_hint<S: Into<String>>(mut self, hint: S) -> Self {
+        self.hint = Some(hint.into());
+        self
     }
 
     pub fn with_span(mut self, span: Span) -> Self {
@@ -172,4 +188,48 @@ impl Diagnostic {
 
         out
     }
+
+    pub fn to_json_object(&self, default_file: &str) -> String {
+        let file = self.file_path.as_deref().unwrap_or(default_file);
+        let (line, col) = match self.span {
+            Some(s) => (s.start_loc.line, s.start_loc.column),
+            None => (1, 1),
+        };
+        let code = self.code.as_deref().unwrap_or_else(|| {
+            if self.severity == Severity::Warning { "W0001" } else { "E0001" }
+        });
+        let hint = self.hint.as_deref().unwrap_or("");
+        format!(
+            "{{\"file\":{},\"line\":{},\"col\":{},\"code\":{},\"message\":{},\"hint\":{}}}",
+            json_quote(file),
+            line,
+            col,
+            json_quote(code),
+            json_quote(&self.message),
+            json_quote(hint),
+        )
+    }
+}
+
+pub fn render_json_array(diags: &[Diagnostic], default_file: &str) -> String {
+    let items: Vec<String> = diags.iter().map(|d| d.to_json_object(default_file)).collect();
+    format!("[{}]", items.join(","))
+}
+
+fn json_quote(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }

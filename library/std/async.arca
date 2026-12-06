@@ -1,25 +1,29 @@
-// Arca Standard Async Runtime (std/async)
+// Arca Standard Async (std/async)
+//
+// A Future is a value that another thread fills in later. `wait` blocks the
+// calling thread until the value is there.
 
-struct Future {
-  handle: i64
-}
-
-struct Task {
-  id: i64
-}
-
-extern fn arca_task_spawn(func: i64, arg: i64) -> i64
 extern fn arca_future_create() -> i64
 extern fn arca_future_complete(fut: i64, val: i64)
 extern fn arca_future_await(fut: i64) -> i64
-extern fn arca_select(futures: i64, count: i32) -> i32
 
-extend Future {
-  fn await(self) -> i64 {
-    arca_future_await(self.handle)
-  }
+export struct Future {
+  handle: i64
 }
 
-fn spawn(func: i64, arg: i64) -> Task {
-  Task { id: arca_task_spawn(func, arg) }
+extend Future {
+  // A new, empty future.
+  fn create() -> Future {
+    Future { handle: arca_future_create() }
+  }
+
+  // Stores `val` in the future and wakes every thread waiting for it.
+  fn complete(self, val: i64) {
+    arca_future_complete(self.handle, val)
+  }
+
+  // Returns the value, waiting until `complete` was called.
+  fn wait(self) -> i64 {
+    arca_future_await(self.handle)
+  }
 }

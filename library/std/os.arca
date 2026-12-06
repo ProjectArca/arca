@@ -1,13 +1,22 @@
-// Arca Standard Library: System OS Queries module (std/os)
+// Arca Standard System Queries (std/os)
+//
+// The answers describe the machine the program runs on.
 
+extern fn arca_os_arch() -> string
+extern fn arca_os_name() -> string
+extern fn arca_os_cpu_count() -> i32
+
+// The instruction set of the machine, as the system names it ("arm64", "x86_64").
 export fn arch() -> string {
-  "arm64"
+  arca_os_arch()
 }
 
+// The kernel of the machine ("Darwin", "Linux").
+export fn name() -> string {
+  arca_os_name()
+}
+
+// The number of processors the process can use.
 export fn cpu_count() -> i32 {
-  8
-}
-
-export fn env(name: string) -> string? {
-  none
+  arca_os_cpu_count()
 }

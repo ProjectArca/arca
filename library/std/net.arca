@@ -1,34 +1,57 @@
-// Arca Standard Library - Networking (std/net)
+// Arca Standard Networking (std/net)
+//
+// Sockets are blocking. A function that returns a socket returns -1 when it
+// fails; check that before using the number.
 
-extern fn arca_std_http_serve(port: i32) -> i32
+extern fn tcp_listen(port: i32) -> i32
+extern fn tcp_accept(fd: i32) -> i32
+extern fn tcp_recv(fd: i32) -> string
 extern fn arca_tcp_connect(host: string, port: i32) -> i32
-extern fn arca_udp_bind(port: i32) -> i32
-extern fn arca_udp_send_to(fd: i32, msg: string, host: string, port: i32) -> i32
-extern fn arca_udp_recv_from(fd: i32) -> string
+extern fn arca_net_write(fd: i32, buf: string, count: i32) -> i32
+extern fn arca_net_close(fd: i32) -> i32
+extern fn arca_str_copy(s: string) -> string
+extern fn arca_str_len(s: string) -> i64
 
-struct TcpListener {
-  port: i32
-}
-
-struct TcpStream {
+// A TCP socket that accepts connections on a port of this machine.
+export struct TcpListener {
   fd: i32
-}
-
-struct UdpSocket {
-  fd: i32
-}
-
-struct SocketAddr {
-  ip: string
-  port: i32
 }
 
 extend TcpListener {
+  // Starts listening on `port`. `fd` is -1 when the port cannot be bound.
   fn bind(port: i32) -> TcpListener {
-    TcpListener { port: port }
+    TcpListener { fd: tcp_listen(port) }
   }
 
-  fn listen(self) -> i32 {
-    arca_std_http_serve(self.port)
+  // Waits for the next connection and returns its socket, or -1 on failure.
+  fn accept(self) -> i32 {
+    tcp_accept(self.fd)
   }
+
+  // Releases the listening socket. 0 on success, -1 on failure.
+  fn close(self) -> i32 {
+    arca_net_close(self.fd)
+  }
+}
+
+// Connects to `host`:`port` and returns the socket, or -1. Both names such as
+// "example.com" and addresses such as "127.0.0.1" are accepted.
+export fn connect(host: string, port: i32) -> i32 {
+  arca_tcp_connect(host, port)
+}
+
+// Waits for data on `fd` and returns what arrived (up to one read, not
+// necessarily one message), or "" when the peer closed the connection.
+export fn recv(fd: i32) -> string {
+  arca_str_copy(tcp_recv(fd))
+}
+
+// Sends `data` on `fd`. Returns the number of bytes sent, or -1 on failure.
+export fn send(fd: i32, data: string) -> i32 {
+  arca_net_write(fd, data, arca_str_len(data))
+}
+
+// Closes a socket. 0 on success, -1 on failure.
+export fn close(fd: i32) -> i32 {
+  arca_net_close(fd)
 }

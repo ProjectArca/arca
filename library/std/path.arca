@@ -1,27 +1,52 @@
 // Arca Standard Path (std/path)
+//
+// Path helpers work on the text of the path with '/' as the separator; they
+// do not touch the file system. Every function returns memory of its own.
 
-extern fn arca_path_join(a: string, b: string) -> string
-extern fn arca_path_extension(path: string) -> string
-extern fn arca_path_filename(path: string) -> string
+extern fn arca_path_name(path: string) -> string
+extern fn arca_path_dir(path: string) -> string
+extern fn arca_path_ext(path: string) -> string
+extern fn arca_path_stem(path: string) -> string
+extern fn arca_path_join_to(a: string, b: string) -> string
 extern fn arca_path_normalize(path: string) -> string
-extern fn arca_path_parent(path: string) -> string
+extern fn arca_str_copy(s: string) -> string
+extern fn arca_path_is_abs(path: string) -> i32
 
-fn join(a: string, b: string) -> string {
-  arca_path_join(a, b)
+// `a` and `b` joined with one '/' between them, unless `a` is empty or
+// already ends with one.
+export fn join(a: string, b: string) -> string {
+  arca_path_join_to(a, b)
 }
 
-fn extension(path: string) -> string {
-  arca_path_extension(path)
+// The name part of `path`: the text after the last '/'.
+export fn filename(path: string) -> string {
+  arca_path_name(path)
 }
 
-fn filename(path: string) -> string {
-  arca_path_filename(path)
+// The directory part of `path`: "." when `path` is a bare name, "" when it
+// is "/" or empty.
+export fn parent(path: string) -> string {
+  arca_path_dir(path)
 }
 
-fn normalize(path: string) -> string {
-  arca_path_normalize(path)
+// The extension of the name part of `path` with its dot (".txt"), or "" when
+// the name has none. A name that starts with a dot (".gitignore") has none.
+export fn extension(path: string) -> string {
+  arca_path_ext(path)
 }
 
-fn parent(path: string) -> string {
-  arca_path_parent(path)
+// The name part of `path` without its extension.
+export fn stem(path: string) -> string {
+  arca_path_stem(path)
+}
+
+// `path` with every "." segment removed and every ".." resolved against the
+// segment before it.
+export fn normalize(path: string) -> string {
+  arca_str_copy(arca_path_normalize(path))
+}
+
+// True when `path` starts with '/'.
+export fn is_absolute(path: string) -> bool {
+  arca_path_is_abs(path)
 }

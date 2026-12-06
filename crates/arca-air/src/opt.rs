@@ -29,6 +29,8 @@ impl AirOptimizer {
                                 _ => continue,
                             };
                             *left = AirValue::ConstInt(res);
+                            *op = arca_ast::BinaryOp::Add;
+                            *right = AirValue::ConstInt(0);
                         }
                     }
                 }

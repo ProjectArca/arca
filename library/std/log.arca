@@ -1,17 +1,32 @@
-// Arca Standard Library: Structured Logging module (std/log)
+// Arca Standard Log (std/log)
+//
+// Every function prints one line to standard output, prefixed with its level.
 
+extern fn arca_print_string(s: string)
+extern fn arca_unix_ms() -> i64
+extern fn arca_i64_to_str_copy(n: i64) -> string
+extern fn arca_stdout_write(s: string)
+
+fn stamp() -> string {
+  "[" + arca_i64_to_str_copy(arca_unix_ms()) + "]"
+}
+
+// Reports something that happened as expected.
 export fn info(msg: string) {
-  println(msg)
+  arca_stdout_write(stamp() + " INFO  " + msg + "\n")
 }
 
+// Reports something unusual that the program can handle.
 export fn warn(msg: string) {
-  println(msg)
+  arca_stdout_write(stamp() + " WARN  " + msg + "\n")
 }
 
-export fn error(msg: string) {
-  println(msg)
+// Reports a failure.
+export fn failure(msg: string) {
+  arca_stdout_write(stamp() + " ERROR " + msg + "\n")
 }
 
+// Reports a detail that helps while developing.
 export fn debug(msg: string) {
-  println(msg)
+  arca_stdout_write(stamp() + " DEBUG " + msg + "\n")
 }

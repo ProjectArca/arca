@@ -1,50 +1,99 @@
 // Arca Standard Filesystem (std/fs)
+//
+// Functions that report success return 0 on success and -1 on failure, except
+// where the comment says otherwise. `read` returns "" for a missing file, so
+// ask `exists` first when the difference matters.
 
-struct File {
-  handle: i64
-}
-
-struct Directory {
-  path: string
-}
-
-extern fn arca_fs_open(path: string, mode: string) -> i64
-extern fn arca_fs_close(handle: i64) -> i32
 extern fn arca_fs_exists(path: string) -> i32
+extern fn arca_fs_is_file(path: string) -> i32
+extern fn arca_fs_is_dir(path: string) -> i32
+extern fn arca_fs_size(path: string) -> i64
+extern fn arca_fs_modified_ms(path: string) -> i64
+extern fn arca_fs_read_file(path: string) -> string
+extern fn file_write(path: string, data: string) -> i32
+extern fn file_append(path: string, data: string) -> i32
 extern fn arca_fs_remove(path: string) -> i32
-extern fn arca_fs_rename(old_path: string, new_path: string) -> i32
+extern fn arca_fs_remove_dir(path: string) -> i32
+extern fn file_mkdir(path: string) -> i32
+extern fn arca_fs_mkdir_all(path: string) -> i32
+extern fn arca_fs_rename(from_path: string, to_path: string) -> i32
 extern fn arca_fs_copy(src: string, dst: string) -> i32
-extern fn arca_fs_metadata(path: string) -> i64
-extern fn arca_fs_mkdir(path: string) -> i32
-extern fn arca_fs_rmdir(path: string) -> i32
-extern fn arca_fs_read_dir(path: string) -> string
+extern fn arca_fs_list_dir(path: string) -> string
 
-extend File {
-  fn open(path: string, mode: string) -> File {
-    File { handle: arca_fs_open(path, mode) }
-  }
-
-  fn close(self) -> i32 {
-    arca_fs_close(self.handle)
-  }
-}
-
-fn copy(src: string, dst: string) -> i32 {
-  arca_fs_copy(src, dst)
-}
-
-fn rename(old_path: string, new_path: string) -> i32 {
-  arca_fs_rename(old_path, new_path)
-}
-
-fn exists(path: string) -> i32 {
+// True when `path` exists.
+export fn exists(path: string) -> bool {
   arca_fs_exists(path)
 }
 
-fn remove(path: string) -> i32 {
+// True when `path` exists and is a regular file.
+export fn is_file(path: string) -> bool {
+  arca_fs_is_file(path)
+}
+
+// True when `path` exists and is a directory.
+export fn is_dir(path: string) -> bool {
+  arca_fs_is_dir(path)
+}
+
+// Size of `path` in bytes, or -1 when it cannot be read.
+export fn size(path: string) -> i64 {
+  arca_fs_size(path)
+}
+
+// The time `path` was last modified, in milliseconds since the epoch, or -1.
+export fn modified_ms(path: string) -> i64 {
+  arca_fs_modified_ms(path)
+}
+
+// The whole file `path`, or "" when it cannot be read.
+export fn read(path: string) -> string {
+  arca_fs_read_file(path)
+}
+
+// Replaces the content of `path` with `data`. Returns the number of bytes
+// written, or -1 when the file cannot be written.
+export fn write(path: string, data: string) -> i32 {
+  file_write(path, data)
+}
+
+// Adds `data` at the end of `path`, creating it when needed. Returns the
+// number of bytes written, or -1.
+export fn append(path: string, data: string) -> i32 {
+  file_append(path, data)
+}
+
+// Deletes the file (or empty directory) `path`. 0 on success, -1 on failure.
+export fn remove(path: string) -> i32 {
   arca_fs_remove(path)
 }
 
-fn metadata(path: string) -> i64 {
-  arca_fs_metadata(path)
+// Deletes the empty directory `path`. 0 on success, -1 on failure.
+export fn remove_dir(path: string) -> i32 {
+  arca_fs_remove_dir(path)
+}
+
+// Creates the directory `path`. The parent must exist. 0 on success, -1 on failure.
+export fn mkdir(path: string) -> i32 {
+  file_mkdir(path)
+}
+
+// Creates the directory `path` and every missing parent. 0 on success, -1 on failure.
+export fn mkdir_all(path: string) -> i32 {
+  arca_fs_mkdir_all(path)
+}
+
+// Renames or moves `from_path` to `to_path`. 0 on success, -1 on failure.
+export fn rename(from_path: string, to_path: string) -> i32 {
+  arca_fs_rename(from_path, to_path)
+}
+
+// Copies the file `src` to `dst`. 0 on success, -1 on failure.
+export fn copy(src: string, dst: string) -> i32 {
+  arca_fs_copy(src, dst)
+}
+
+// The entries of the directory `path`, one per line, sorted, without "." and
+// "..". "" when the directory cannot be read.
+export fn list_dir(path: string) -> string {
+  arca_fs_list_dir(path)
 }

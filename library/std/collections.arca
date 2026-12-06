@@ -1,4 +1,14 @@
 // Arca Standard Collections (std/collections)
+//
+// Collections hold integers (i64). They live on the heap until `free` is
+// called; a handle that was freed must not be used again.
+//
+//   Vec      ordered, appends at the end
+//   List     ordered, adds and removes at both ends
+//   Queue    first in, first out
+//   Deque    double-ended queue
+//   HashMap  text key to integer
+//   HashSet  text keys
 
 extern fn arca_vec_new() -> i64
 extern fn arca_vec_len(h: i64) -> i64
@@ -7,6 +17,28 @@ extern fn arca_vec_get(h: i64, index: i64) -> i64
 extern fn arca_vec_pop(h: i64) -> i64
 extern fn arca_vec_free(h: i64)
 
+extern fn arca_list_new() -> i64
+extern fn arca_list_push_back(h: i64, val: i64)
+extern fn arca_list_push_front(h: i64, val: i64)
+extern fn arca_list_pop_back(h: i64) -> i64
+extern fn arca_list_pop_front(h: i64) -> i64
+extern fn arca_list_len(h: i64) -> i64
+extern fn arca_list_free(h: i64)
+
+extern fn arca_queue_new() -> i64
+extern fn arca_queue_push(h: i64, val: i64)
+extern fn arca_queue_pop(h: i64) -> i64
+extern fn arca_queue_len(h: i64) -> i64
+extern fn arca_queue_free(h: i64)
+
+extern fn arca_deque_new() -> i64
+extern fn arca_deque_push_back(h: i64, val: i64)
+extern fn arca_deque_push_front(h: i64, val: i64)
+extern fn arca_deque_pop_back(h: i64) -> i64
+extern fn arca_deque_pop_front(h: i64) -> i64
+extern fn arca_deque_len(h: i64) -> i64
+extern fn arca_deque_free(h: i64)
+
 extern fn arca_map_new() -> i64
 extern fn arca_map_insert(h: i64, key: string, val: i64)
 extern fn arca_map_get(h: i64, key: string) -> i64
@@ -14,35 +46,73 @@ extern fn arca_map_contains(h: i64, key: string) -> i32
 extern fn arca_map_len(h: i64) -> i64
 extern fn arca_map_free(h: i64)
 
+export struct Vec { handle: i64 }
+export struct List { handle: i64 }
+export struct Queue { handle: i64 }
+export struct Deque { handle: i64 }
+export struct HashMap { handle: i64 }
+export struct HashSet { handle: i64 }
+
+extend Vec {
+  fn new() -> Vec { Vec { handle: arca_vec_new() } }
+  fn push(self, val: i64) { arca_vec_push(self.handle, val) }
+  fn len(self) -> i64 { arca_vec_len(self.handle) }
+  // The element at `index`, or 0 when `index` is out of range.
+  fn get(self, index: i64) -> i64 { arca_vec_get(self.handle, index) }
+  // Removes and returns the last element, or 0 when there is none.
+  fn pop(self) -> i64 { arca_vec_pop(self.handle) }
+  fn free(self) { arca_vec_free(self.handle) }
+}
+
+extend List {
+  fn new() -> List { List { handle: arca_list_new() } }
+  fn push_back(self, val: i64) { arca_list_push_back(self.handle, val) }
+  fn push_front(self, val: i64) { arca_list_push_front(self.handle, val) }
+  fn pop_back(self) -> i64 { arca_list_pop_back(self.handle) }
+  fn pop_front(self) -> i64 { arca_list_pop_front(self.handle) }
+  fn len(self) -> i64 { arca_list_len(self.handle) }
+  fn free(self) { arca_list_free(self.handle) }
+}
+
+extend Queue {
+  fn new() -> Queue { Queue { handle: arca_queue_new() } }
+  fn push(self, val: i64) { arca_queue_push(self.handle, val) }
+  // Removes and returns the oldest element, or 0 when the queue is empty.
+  fn pop(self) -> i64 { arca_queue_pop(self.handle) }
+  fn len(self) -> i64 { arca_queue_len(self.handle) }
+  fn free(self) { arca_queue_free(self.handle) }
+}
+
+extend Deque {
+  fn new() -> Deque { Deque { handle: arca_deque_new() } }
+  fn push_back(self, val: i64) { arca_deque_push_back(self.handle, val) }
+  fn push_front(self, val: i64) { arca_deque_push_front(self.handle, val) }
+  fn pop_back(self) -> i64 { arca_deque_pop_back(self.handle) }
+  fn pop_front(self) -> i64 { arca_deque_pop_front(self.handle) }
+  fn len(self) -> i64 { arca_deque_len(self.handle) }
+  fn free(self) { arca_deque_free(self.handle) }
+}
+
+extend HashMap {
+  fn new() -> HashMap { HashMap { handle: arca_map_new() } }
+  // Sets `key` to `val`, replacing an earlier value.
+  fn insert(self, key: string, val: i64) { arca_map_insert(self.handle, key, val) }
+  fn get(self, key: string) -> i64 { arca_map_get(self.handle, key) }
+  fn contains(self, key: string) -> bool { arca_map_contains(self.handle, key) }
+  fn len(self) -> i64 { arca_map_len(self.handle) }
+  fn free(self) { arca_map_free(self.handle) }
+}
+
 extern fn arca_set_new() -> i64
 extern fn arca_set_add(h: i64, key: string)
 extern fn arca_set_contains(h: i64, key: string) -> i32
 extern fn arca_set_len(h: i64) -> i64
 extern fn arca_set_free(h: i64)
 
-extern fn arca_queue_new() -> i64
-extern fn arca_queue_push(h: i64, val: i64)
-extern fn arca_queue_pop(h: i64) -> i64
-extern fn arca_queue_len(h: i64) -> i64
-
-extern fn arca_deque_new() -> i64
-extern fn arca_deque_push_back(h: i64, val: i64)
-extern fn arca_deque_push_front(h: i64, val: i64)
-extern fn arca_deque_pop_back(h: i64) -> i64
-extern fn arca_deque_pop_front(h: i64) -> i64
-
-extern fn arca_heap_new() -> i64
-extern fn arca_heap_push(h: i64, val: i64)
-extern fn arca_heap_pop(h: i64) -> i64
-
-extern fn arca_list_new() -> i64
-extern fn arca_list_push_back(h: i64, val: i64)
-extern fn arca_list_pop_back(h: i64) -> i64
-
-struct Vec { handle: i64 }
-struct HashMap { handle: i64 }
-struct HashSet { handle: i64 }
-struct Queue { handle: i64 }
-struct Deque { handle: i64 }
-struct BinaryHeap { handle: i64 }
-struct LinkedList { handle: i64 }
+extend HashSet {
+  fn new() -> HashSet { HashSet { handle: arca_set_new() } }
+  fn add(self, key: string) { arca_set_add(self.handle, key) }
+  fn contains(self, key: string) -> bool { arca_set_contains(self.handle, key) }
+  fn len(self) -> i64 { arca_set_len(self.handle) }
+  fn free(self) { arca_set_free(self.handle) }
+}

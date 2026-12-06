@@ -1,42 +1,47 @@
-// Arca Standard Library - Time (std/time)
+// Arca Standard Time (std/time)
+//
+// `now_ms` and `now_ns` measure time that only moves forward: use them to
+// measure how long something took. `unix_ms` is the wall-clock time shared
+// with the rest of the world.
 
-struct Instant {
-  start: i64
-}
-
-struct Duration {
-  ms: i64
-}
-
-struct Timer {
-  start_time: i64
-}
-
+extern fn arca_time_ms() -> i64
 extern fn arca_time_ns() -> i64
 extern fn arca_unix_ms() -> i64
 extern fn arca_sleep_ms(ms: i64)
-extern fn arca_duration_ms(ms: i64) -> i64
-extern fn arca_timer_start() -> i64
-extern fn arca_timer_stop(timer: i64) -> i64
 
-extend Instant {
-  fn now() -> i64 {
-    arca_time_ns()
-  }
-
-  fn elapsed_ms(self) -> i64 {
-    (arca_time_ns() - self.start) / 1000000
-  }
-
-  fn elapsed_ns(self) -> i64 {
-    arca_time_ns() - self.start
-  }
+// Milliseconds since an unspecified fixed point; never decreases.
+export fn now_ms() -> i64 {
+  arca_time_ms()
 }
 
-fn unix_ms() -> i64 {
+// Nanoseconds since the same point as `now_ms`; never decreases.
+export fn now_ns() -> i64 {
+  arca_time_ns()
+}
+
+// Milliseconds since 1 January 1970 UTC (the wall clock).
+export fn unix_ms() -> i64 {
   arca_unix_ms()
 }
 
-fn sleep(ms: i64) {
+// Pauses the current thread for at least `ms` milliseconds.
+export fn sleep(ms: i64) {
   arca_sleep_ms(ms)
+}
+
+// A point in time, to measure how long something takes.
+export struct Instant {
+  start: i64
+}
+
+extend Instant {
+  // The current time.
+  fn now() -> Instant {
+    Instant { start: arca_time_ms() }
+  }
+
+  // Milliseconds passed since this instant.
+  fn elapsed_ms(self) -> i64 {
+    arca_time_ms() - self.start
+  }
 }

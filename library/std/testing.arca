@@ -1,11 +1,55 @@
-// Arca Built-in Testing (std/testing)
+// Arca Standard Testing (std/testing)
+//
+// An assertion that holds prints nothing. One that fails prints the values
+// that differed and is counted, so one run reports every failure. End the test program with `report`: it prints the totals and
+// exits with status 1 when any assertion failed or none was made, which is
+// what `arca run` and `arca test` look at.
 
-struct TestRunner {}
+extern fn __arca_check_eq(actual: i64, expected: i64) -> i32
+extern fn __arca_check_eq_str(actual: string, expected: string) -> i32
+extern fn __arca_check_true(cond: i32, what: string) -> i32
+extern fn __arca_check_contains(s: string, sub: string) -> i32
+extern fn __arca_test_checks() -> i64
+extern fn __arca_test_failures() -> i64
+extern fn arca_test_report(name: string) -> i32
 
-extend TestRunner {
-  fn assert_eq(a: i64, b: i64) {
-    if a != b {
-      println("Assertion failed!")
-    }
-  }
+// Fails when the integers differ.
+export fn assert_eq(actual: i64, expected: i64) {
+  __arca_check_eq(actual, expected)
+}
+
+// Fails when the strings differ.
+export fn assert_eq_str(actual: string, expected: string) {
+  __arca_check_eq_str(actual, expected)
+}
+
+// Fails when `cond` is false. `what` names the claim for the failure message.
+export fn assert_true(cond: bool, what: string) {
+  __arca_check_true(cond, what)
+}
+
+// Fails when `cond` is true.
+export fn assert_false(cond: bool, what: string) {
+  __arca_check_true(cond == false, what)
+}
+
+// Fails when `sub` does not occur in `s`.
+export fn assert_contains(s: string, sub: string) {
+  __arca_check_contains(s, sub)
+}
+
+// Number of assertions made so far in this thread.
+export fn checks() -> i64 {
+  __arca_test_checks()
+}
+
+// Number of assertions that failed so far in this thread.
+export fn failures() -> i64 {
+  __arca_test_failures()
+}
+
+// Prints "<name>: N checks, M failed" and ends the process with status 1
+// when an assertion failed or none was made.
+export fn report(name: string) {
+  arca_test_report(name)
 }

@@ -1,0 +1,79 @@
+// Standard library: std/path and std/fs
+import { join, filename, parent, extension, stem, normalize, is_absolute } from "std/path"
+import { exists, is_file, is_dir, size, modified_ms, read, write, append, remove, remove_dir,
+         mkdir, mkdir_all, rename, copy, list_dir } from "std/fs"
+import { assert_eq, assert_eq_str, assert_true, assert_false, assert_contains, report } from "std/testing"
+import { len, split_count, to_string } from "std/string"
+import { unix_ms } from "std/time"
+
+fn main() {
+  assert_eq_str(join("a", "b"), "a/b")
+  assert_eq_str(join("a/", "b"), "a/b")
+  assert_eq_str(join("", "b"), "b")
+  assert_eq_str(join("/x/y", "z/w"), "/x/y/z/w")
+  assert_eq_str(filename("/a/b/c.txt"), "c.txt")
+  assert_eq_str(filename("c.txt"), "c.txt")
+  assert_eq_str(parent("/a/b/c.txt"), "/a/b")
+  assert_eq_str(parent("c.txt"), ".")
+  assert_eq_str(parent("/a/b/"), "/a")
+  assert_eq_str(extension("/a/b/c.txt"), ".txt")
+  assert_eq_str(extension("archive.tar.gz"), ".gz")
+  assert_eq_str(extension("/a.b/c"), "")
+  assert_eq_str(extension(".gitignore"), "")
+  assert_eq_str(stem("/a/b/c.txt"), "/a/b/c")
+  assert_eq_str(stem(".gitignore"), ".gitignore")
+  assert_true(is_absolute("/usr"), "a path from the root is absolute")
+  assert_false(is_absolute("usr/bin"), "a path without the root is relative")
+  assert_eq_str(normalize("/a/./b/../c"), "/a/c")
+
+  let dir = "/tmp/arca_std_fs_" + to_string(unix_ms())
+  assert_false(exists(dir), "the test directory does not exist yet")
+  assert_eq(mkdir_all(dir + "/inner"), 0)
+  assert_true(is_dir(dir), "mkdir_all created the directory")
+  assert_true(is_dir(dir + "/inner"), "mkdir_all created the parent chain")
+  assert_false(is_file(dir), "a directory is not a file")
+  assert_eq(mkdir_all(dir + "/inner"), 0)
+
+  let file = join(dir, "note.txt")
+  assert_eq(write(file, "hello"), 5)
+  assert_true(exists(file), "the file exists after write")
+  assert_true(is_file(file), "it is a regular file")
+  assert_false(is_dir(file), "it is not a directory")
+  assert_eq(size(file), 5)
+  assert_eq_str(read(file), "hello")
+  assert_true(modified_ms(file) > 1500000000000, "the modification time is a real date")
+  assert_eq(append(file, " there"), 6)
+  assert_eq_str(read(file), "hello there")
+  assert_eq(size(file), 11)
+  assert_eq(write(file, "x"), 1)
+  assert_eq_str(read(file), "x")
+
+  let copy_path = join(dir, "copy.txt")
+  assert_eq(copy(file, copy_path), 0)
+  assert_eq_str(read(copy_path), "x")
+  let moved = join(dir, "inner")
+  let moved_file = join(moved, "moved.txt")
+  assert_eq(rename(copy_path, moved_file), 0)
+  assert_false(exists(copy_path), "the old name is gone after rename")
+  assert_eq_str(read(moved_file), "x")
+
+  assert_eq(write(join(dir, "2.txt"), "22"), 2)
+  assert_eq(write(join(dir, "1.txt"), "1"), 1)
+  let entries = list_dir(dir)
+  assert_eq(split_count(entries, "\n") - 1, 4)
+  assert_eq_str(entries, "1.txt\n2.txt\ninner\nnote.txt\n")
+
+  assert_eq_str(read(join(dir, "missing.txt")), "")
+  assert_eq(size(join(dir, "missing.txt")), -1)
+  assert_eq(write(dir + "/nope/file.txt", "x"), -1)
+  assert_eq(remove_dir(dir), -1)
+  assert_eq(remove(moved_file), 0)
+  assert_eq(remove_dir(moved), 0)
+  assert_eq(remove(join(dir, "1.txt")), 0)
+  assert_eq(remove(join(dir, "2.txt")), 0)
+  assert_eq(remove(file), 0)
+  assert_eq(remove_dir(dir), 0)
+  assert_false(exists(dir), "everything was removed")
+  assert_eq(remove(join(dir, "gone.txt")), -1)
+  report("std/path, std/fs")
+}

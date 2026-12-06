@@ -1,13 +1,23 @@
-// Arca Standard Random & Identifiers (std/random)
+// Arca Standard Random (std/random)
+//
+// Values come from the operating system's random source, which is suitable
+// for identifiers and tokens. Each call returns a new value.
 
-struct Random {}
+extern fn arca_random_u64() -> i64
+extern fn arca_random_hex(n: i64) -> string
+extern fn arca_uuid_v4() -> string
 
-extend Random {
-  fn next_i64() -> i64 {
-    42
-  }
+// A random integer; every 64-bit pattern is equally likely.
+export fn next_u64() -> i64 {
+  arca_random_u64()
+}
 
-  fn uuid_v4() -> string {
-    "f79b2338-5ef6-4326-9b52-7c48b3348087"
-  }
+// `n` random bytes as `2n` lower-case hex digits (n at most 32768).
+export fn hex(n: i64) -> string {
+  arca_random_hex(n)
+}
+
+// A version 4 UUID such as "3f2504e0-4f89-41d3-9a0c-0305e82c3301".
+export fn uuid_v4() -> string {
+  arca_uuid_v4()
 }
