@@ -507,7 +507,7 @@ impl TypeChecker {
 
                 if let Some(else_expr) = else_branch {
                     let else_ty = self.infer_expr(else_expr);
-                    if !then_ty.is_assignable_to(&else_ty) {
+                    if !then_ty.is_assignable_to(&else_ty) && !else_ty.is_assignable_to(&then_ty) {
                         self.diagnostics.push(Diagnostic::error(format!(
                             "If/else branch type mismatch: 'then' has type '{}', 'else' has type '{}'",
                             then_ty, else_ty

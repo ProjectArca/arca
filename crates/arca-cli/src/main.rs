@@ -122,18 +122,31 @@ fn collect_manifest_c_objects(cc_bin: &str, cc_args: &[String], target_file: &st
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let manifest = PackageManifest::load_from_dir(dir)
-        .or_else(|_| PackageManifest::load_from_dir("."))
-        .ok();
-    let Some(m) = manifest else { return Vec::new(); };
+    let mut candidates = vec![dir.to_path_buf()];
+    if let Some(parent) = dir.parent() {
+        if !parent.as_os_str().is_empty() {
+            candidates.push(parent.to_path_buf());
+        }
+    }
+    candidates.push(PathBuf::from("."));
+
+    let mut found: Option<(PathBuf, PackageManifest)> = None;
+    for cand in candidates {
+        if let Ok(m) = PackageManifest::load_from_dir(&cand) {
+            found = Some((cand, m));
+            break;
+        }
+    }
+    let Some((manifest_dir, m)) = found else { return Vec::new(); };
     let Some(cs) = m.c_sources else { return Vec::new(); };
 
     let mut hasher = DefaultHasher::new();
     cc_bin.hash(&mut hasher);
     cs.flags.hash(&mut hasher);
     for f in &cs.files {
+        let fp = manifest_dir.join(f);
         f.hash(&mut hasher);
-        if let Ok(b) = fs::read(f) {
+        if let Ok(b) = fs::read(&fp) {
             b.hash(&mut hasher);
         }
     }
@@ -144,15 +157,16 @@ fn collect_manifest_c_objects(cc_bin: &str, cc_args: &[String], target_file: &st
     for (idx, f) in cs.files.iter().enumerate() {
         let obj = cache_dir.join(format!("c_{}.o", idx));
         if !obj.exists() {
+            let fp = manifest_dir.join(f);
             let mut cmd = process::Command::new(cc_bin);
             cmd.args(cc_args).args(SAFE_C_FLAGS);
             for inc in &cs.include_dirs {
-                cmd.args(&["-I", inc]);
+                cmd.arg("-I").arg(manifest_dir.join(inc));
             }
             for flag in &cs.flags {
                 cmd.arg(flag);
             }
-            cmd.args(&["-c", f, "-o"]).arg(&obj);
+            cmd.arg("-c").arg(&fp).arg("-o").arg(&obj);
             let _ = cmd.status();
         }
         if obj.exists() {

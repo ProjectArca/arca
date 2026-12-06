@@ -15,9 +15,9 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Run core crate unit tests
+      - name: Run full workspace tests
         run: |
-          cargo test --workspace --exclude arca-cli --exclude arca-fmt
+          cargo test --workspace
 
       - name: Run 2-way AIR differential oracle with ASan + UBSan
         run: |

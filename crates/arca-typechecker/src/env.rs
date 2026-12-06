@@ -93,6 +93,13 @@ impl TypeEnv {
         };
         self.functions.insert("Ok".into(), i64_to_i64.clone());
         self.functions.insert("Err".into(), i64_to_i64.clone());
+
+        let str_to_i64 = FnType {
+            params: vec![Type::Primitive(PrimitiveType::String)],
+            return_type: Box::new(Type::Primitive(PrimitiveType::I64)),
+        };
+        self.functions.insert("__arca_parse_int".into(), str_to_i64.clone());
+        self.functions.insert("parse_int".into(), str_to_i64);
         self.functions.insert("Some".into(), i64_to_i64.clone());
         self.functions.insert("arca_result_ok".into(), i64_to_i64.clone());
         self.functions.insert("arca_result_err".into(), i64_to_i64.clone());

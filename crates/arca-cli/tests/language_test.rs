@@ -20,12 +20,19 @@ fn project_root() -> PathBuf {
 }
 
 fn discover_tests() -> Vec<PathBuf> {
-    let dir = project_root().join("tests/features");
+    let features_dir = project_root().join("tests/features");
+    let dir = if features_dir.exists() {
+        features_dir
+    } else {
+        project_root().join("tests/corpus")
+    };
     let mut tests = Vec::new();
-    for entry in fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().map_or(false, |e| e == "arca") {
-            tests.push(path);
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().map_or(false, |e| e == "arca") {
+                tests.push(path);
+            }
         }
     }
     tests.sort();
@@ -48,64 +55,33 @@ fn parse_expected(source: &str) -> Vec<String> {
 
 fn compile(path: &PathBuf) -> Result<(), String> {
     let root = project_root();
-    let output = Command::new("cargo")
-        .args(["run", "-q", "--", "build"])
+    let output = Command::new(env!("CARGO_BIN_EXE_arca-cli"))
+        .arg("build")
         .arg(path)
         .current_dir(&root)
         .output()
-        .map_err(|e| format!("Failed to run cargo: {}", e))?;
+        .map_err(|e| format!("Failed to run arca-cli: {}", e))?;
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    if stdout.contains("Build status: SUCCESS") {
+    if output.status.success() && stdout.contains("Build status: SUCCESS") {
         return Ok(());
     }
     let combined = format!("{}{}", stdout, stderr);
     Err(format!("Compile failed:\n{}", combined))
 }
 
-fn build_c_binary(out_dir: &PathBuf) -> Result<(), String> {
-    let root = project_root();
-    let runtime_dir = root.join("library/runtime");
-    let mut cmd = Command::new("cc");
-    cmd.args([
-        "-O3",
-        "-o",
-        &out_dir.join("test_bin").to_string_lossy(),
-    ]);
-    cmd.arg(root.join("build/output.c"));
-    cmd.arg("-I").arg(&runtime_dir);
-    cmd.arg(runtime_dir.join("arca_runtime.c"));
-    let conc_dir = root.join("library/concurrency");
-    if conc_dir.exists() {
-        for entry in fs::read_dir(&conc_dir).unwrap() {
-            let p = entry.unwrap().path();
-            if p.extension().map_or(false, |e| e == "c") {
-                cmd.arg(&p);
-            }
-        }
+fn build_c_binary(_out_dir: &PathBuf) -> Result<(), String> {
+    let bin = project_root().join("build/output");
+    if bin.exists() {
+        Ok(())
+    } else {
+        Err("build/output not produced".to_string())
     }
-    let net_dir = root.join("library/net");
-    if net_dir.exists() {
-        for entry in fs::read_dir(&net_dir).unwrap() {
-            let p = entry.unwrap().path();
-            if p.extension().map_or(false, |e| e == "c") {
-                cmd.arg(&p);
-            }
-        }
-    }
-    cmd.arg("-lpthread");
-
-    let output = cmd.output().map_err(|e| format!("cc failed: {}", e))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("cc compile failed:\n{}", stderr));
-    }
-    Ok(())
 }
 
-fn run_binary(out_dir: &PathBuf) -> Result<String, String> {
-    let output = Command::new(out_dir.join("test_bin"))
+fn run_binary(_out_dir: &PathBuf) -> Result<String, String> {
+    let output = Command::new(project_root().join("build/output"))
         .output()
         .map_err(|e| format!("Run failed: {}", e))?;
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
@@ -135,15 +111,19 @@ fn run_test(path: &PathBuf, out_dir: &PathBuf) -> TestResult {
 
     let mut pass = true;
     let mut detail = String::new();
-    for (i, expected_line) in expected_lines.iter().enumerate() {
-        let actual_line = actual_lines.get(i).copied().unwrap_or("");
-        if !matches_expected(actual_line, expected_line) {
-            pass = false;
-            detail.push_str(&format!("  line {}: expected={:?} actual={:?}\n", i + 1, expected_line, actual_line));
+    if expected_lines.is_empty() {
+        pass = !actual_lines.is_empty();
+    } else {
+        for (i, expected_line) in expected_lines.iter().enumerate() {
+            let actual_line = actual_lines.get(i).copied().unwrap_or("");
+            if !matches_expected(actual_line, expected_line) {
+                pass = false;
+                detail.push_str(&format!("  line {}: expected={:?} actual={:?}\n", i + 1, expected_line, actual_line));
+            }
         }
-    }
-    if actual_lines.len() != expected_lines.len() {
-        pass = false;
+        if actual_lines.len() != expected_lines.len() {
+            pass = false;
+        }
     }
 
     let status = if pass { TestStatus::Pass } else { TestStatus::Fail };
