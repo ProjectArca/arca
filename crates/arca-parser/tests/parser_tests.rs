@@ -92,3 +92,111 @@ fn check(ok: bool) -> i32 {
     assert!(parser.diagnostics().is_empty());
     assert_eq!(program.declarations.len(), 1);
 }
+
+/// Regression: a declaration that fails on a recovery sync token (the keyword
+/// `spawn` used as a fn name) used to loop forever in `parse_program`.
+#[test]
+fn test_parse_recovers_from_keyword_used_as_fn_name() {
+    let src = r#"
+fn spawn(x: i64) -> i64 {
+    x
+}
+
+fn main() {
+    println(1)
+}
+"#;
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let src = src.to_string();
+    std::thread::spawn(move || {
+        let lexer = Lexer::new(&src);
+        let mut parser = Parser::new(lexer);
+        let program = parser.parse_program();
+        let diags = parser.diagnostics().to_vec();
+        tx.send((program, diags)).ok();
+    });
+
+    let (program, diags) = rx
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("parser did not terminate: parse_program made no progress");
+
+    assert!(
+        diags.iter().any(|d| d.message.contains("Expected function name identifier")),
+        "expected a parse error, got {:?}",
+        diags.iter().map(|d| &d.message).collect::<Vec<_>>()
+    );
+    let names: Vec<&str> = program
+        .declarations
+        .iter()
+        .filter_map(|d| match d {
+            Decl::Fn(f) => Some(f.name.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(names, vec!["main"], "recovery must resume at the next declaration");
+}
+
+/// Regression: the lexer re-based offsets on `restore`, so a second parenthesised
+/// (non-closure) group made the parser read tokens from a wrong source offset.
+#[test]
+fn test_multiple_parenthesised_groups_parse_correctly() {
+    let src = r#"
+fn main() {
+    let a = (1 + 2) * (3 + 4)
+    let b = (5 + 6) * (7 + 8)
+    println(a + b)
+}
+"#;
+    let mut parser = Parser::new(Lexer::new(src));
+    let program = parser.parse_program();
+    assert!(parser.diagnostics().is_empty(), "{:?}", parser.diagnostics());
+
+    let mut products = Vec::new();
+    if let Decl::Fn(f) = &program.declarations[0] {
+        for stmt in &f.body.statements {
+            if let Stmt::VarDecl { init: Some(expr), .. } = stmt {
+                if let Expr::Binary { op: BinaryOp::Mul, .. } = expr {
+                    products.push(format!("{:?}", expr));
+                }
+            }
+        }
+    }
+    assert_eq!(products.len(), 2, "both products must parse as multiplications");
+    assert!(products[0].contains("1") && products[0].contains("2") && products[0].contains("3") && products[0].contains("4"));
+    assert!(products[1].contains("5") && products[1].contains("6") && products[1].contains("7") && products[1].contains("8"),
+        "second group was read from a wrong offset: {}", products[1]);
+}
+
+/// Regression: `let mut x = 0;` failed to parse as a declaration and the parser
+/// recovered into a bare assignment, so `x` was never declared.
+#[test]
+fn test_let_mut_binds_a_variable_instead_of_an_assignment() {
+    let src = r#"
+fn main() {
+    let mut total = 0
+    total = total + 1
+}
+"#;
+    let mut parser = Parser::new(Lexer::new(src));
+    let program = parser.parse_program();
+    assert!(
+        parser.diagnostics().is_empty(),
+        "`let mut` must parse without diagnostics, got {:?}",
+        parser.diagnostics()
+    );
+    let body = program
+        .declarations
+        .iter()
+        .find_map(|d| match d {
+            Decl::Fn(f) if f.name == "main" => Some(&f.body.statements),
+            _ => None,
+        })
+        .expect("main");
+    assert!(
+        matches!(&body[0], Stmt::VarDecl { name, init: Some(_), .. } if name == "total"),
+        "`let mut total = 0` must declare `total`, got {:?}",
+        body[0]
+    );
+    assert!(matches!(&body[1], Stmt::Assign { target, .. } if target == "total"));
+}

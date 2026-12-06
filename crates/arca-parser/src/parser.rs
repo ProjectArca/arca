@@ -59,10 +59,20 @@ impl<'a> Parser<'a> {
         let mut declarations = Vec::new();
 
         while self.current_token.kind != TokenKind::Eof {
+            // A failed declaration may stop on a recovery sync token (e.g. the
+            // keyword `spawn` used as a fn name) that `recover` refuses to
+            // consume. If a full round consumed nothing, skip one token so the
+            // loop always makes progress.
+            let stalled_at = self.current_token.span.start;
             if let Some(decl) = self.parse_declaration() {
                 declarations.push(decl);
             } else {
                 self.recover();
+            }
+            if self.current_token.kind != TokenKind::Eof
+                && self.current_token.span.start == stalled_at
+            {
+                self.advance();
             }
         }
 
@@ -759,6 +769,9 @@ impl<'a> Parser<'a> {
         let is_const = self.current_token.kind == TokenKind::Const;
         let start_span = self.current_token.span;
         self.advance(); // let / const
+        if !is_const && self.current_token.kind == TokenKind::Mut {
+            self.advance();
+        }
 
         let name = match &self.current_token.kind {
             TokenKind::Identifier(id) => id.clone(),
@@ -2181,6 +2194,13 @@ impl<'a> Parser<'a> {
                 let is_const = self.current_token.kind == TokenKind::Const;
                 let start_span = self.current_token.span;
                 self.advance();
+
+                // `let mut name`: every `let` binding is assignable, `mut` is
+                // accepted for familiarity. Without this the `mut` token made the
+                // declaration fail and `name = init;` parsed as a bare assignment.
+                if !is_const && self.current_token.kind == TokenKind::Mut {
+                    self.advance();
+                }
 
                 let name = match &self.current_token.kind {
                     TokenKind::Identifier(id) => id.clone(),
