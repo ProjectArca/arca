@@ -34,11 +34,10 @@ static int system_random(void* out, size_t n) {
     arc4random_buf(out, n);
     return 0;
 #else
-    ssize_t got = -1;
-#if defined(ARCA_HAVE_GETRANDOM)
     size_t done = 0;
+#if defined(ARCA_HAVE_GETRANDOM)
     while (done < n) {
-        got = getrandom((char*)out + done, n - done, 0);
+        ssize_t got = getrandom((char*)out + done, n - done, 0);
         if (got <= 0) { if (got < 0 && errno == EINTR) continue; break; }
         done += (size_t)got;
     }
@@ -46,7 +45,6 @@ static int system_random(void* out, size_t n) {
 #endif
     int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
     if (fd < 0) return -1;
-    size_t done = 0;
     while (done < n) {
         ssize_t r = read(fd, (char*)out + done, n - done);
         if (r <= 0) { if (r < 0 && errno == EINTR) continue; close(fd); return -1; }
