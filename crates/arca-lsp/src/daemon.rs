@@ -2,7 +2,7 @@
 
 use arca_lsp::LspServer;
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -43,18 +43,40 @@ impl LspDaemon {
         let mut reader = BufReader::new(stdin.lock());
         let mut writer = stdout.lock();
 
-        for line in reader.by_ref().lines() {
-            if let Ok(line) = line {
-                if line.trim().is_empty() {
-                    continue;
-                }
+        loop {
+            let mut header_line = String::new();
+            let Ok(n) = reader.read_line(&mut header_line) else { break; };
+            if n == 0 { break; }
+            let trimmed = header_line.trim();
+            if trimmed.is_empty() { continue; }
 
-                if let Ok(req) = serde_json::from_str::<JsonRpcRequest>(&line) {
-                    let resp = self.handle(req);
+            let payload = if let Some(len_str) = trimmed.strip_prefix("Content-Length:") {
+                let len: usize = len_str.trim().parse().unwrap_or(0);
+                // Consume remaining headers until blank line
+                loop {
+                    let mut h = String::new();
+                    if reader.read_line(&mut h).unwrap_or(0) == 0 || h.trim().is_empty() {
+                        break;
+                    }
+                }
+                let mut buf = vec![0u8; len];
+                if reader.read_exact(&mut buf).is_err() { break; }
+                String::from_utf8_lossy(&buf).to_string()
+            } else {
+                trimmed.to_string()
+            };
+
+            if let Ok(req) = serde_json::from_str::<JsonRpcRequest>(&payload) {
+                let is_lsp_framed = trimmed.starts_with("Content-Length:");
+                let resp = self.handle(req);
+                if is_lsp_framed {
+                    let frame = format!("Content-Length: {}\r\n\r\n{}", resp.len(), resp);
+                    let _ = writer.write_all(frame.as_bytes());
+                } else {
                     let _ = writer.write_all(resp.as_bytes());
                     let _ = writer.write_all(b"\n");
-                    let _ = writer.flush();
                 }
+                let _ = writer.flush();
             }
         }
     }
@@ -66,6 +88,7 @@ impl LspDaemon {
                     "textDocumentSync": 1,
                     "completionProvider": { "triggerCharacters": ["."] },
                     "hoverProvider": true,
+                    "definitionProvider": true,
                     "formattingProvider": true
                 }
             })),
