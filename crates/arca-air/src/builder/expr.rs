@@ -132,6 +132,13 @@ impl AirBuilder {
                 };
                 let target = self.fresh_reg();
                 ctx.current.push(AirInstruction::FieldLoad { target, object: obj_reg, field: property.clone() });
+                if property == "err" {
+                    ctx.reg_types.insert(target, Type::Primitive(PrimitiveType::String));
+                } else if let Some(os) = &obj_struct {
+                    if let Some(fty) = self.struct_field_types.get(&(os.clone(), property.clone())) {
+                        ctx.reg_types.insert(target, fty.clone());
+                    }
+                }
                 let result_struct = if property == "ok" {
                     eu_struct
                 } else {

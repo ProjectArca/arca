@@ -3,6 +3,7 @@
 mod cmd;
 mod deps;
 mod toolchain;
+mod toolchain_exec;
 
 use cmd::{bench, build, check, project, test_runner};
 use std::env;

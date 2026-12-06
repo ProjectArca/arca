@@ -7,7 +7,9 @@ use std::collections::{HashMap, HashSet};
 
 mod c_codegen;
 mod cranelift_codegen;
+mod cranelift_lower;
 mod ctype;
+mod ctype_emit;
 mod targets;
 
 /// The error-union representation shared by every signature whose payloads fit

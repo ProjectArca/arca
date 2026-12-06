@@ -36,6 +36,7 @@ pub struct AirBuilder {
     pub(crate) extern_sigs: HashMap<String, Option<TypeAnnotation>>,
     pub(crate) struct_names: HashSet<String>,
     pub(crate) struct_fields: HashMap<(String, String), String>,
+    pub(crate) struct_field_types: HashMap<(String, String), Type>,
     pub(crate) param_structs: HashMap<String, String>,
     pub(crate) current_struct: Option<String>,
     pub(crate) current_ret_ann: Option<TypeAnnotation>,
@@ -48,7 +49,8 @@ impl AirBuilder {
             known_struct_vars: HashMap::new(), enum_map: HashMap::new(), enum_payloads: HashMap::new(),
             extra_functions: HashMap::new(), spawn_counter: 0,
             fn_sigs: HashMap::new(), extern_sigs: HashMap::new(),
-            struct_names: HashSet::new(), struct_fields: HashMap::new(), param_structs: HashMap::new(),
+            struct_names: HashSet::new(), struct_fields: HashMap::new(),
+            struct_field_types: HashMap::new(), param_structs: HashMap::new(),
             current_struct: None, current_ret_ann: None,
         }
     }
@@ -69,6 +71,7 @@ impl AirBuilder {
         self.fn_sigs.clear();
         self.struct_names.clear();
         self.struct_fields.clear();
+        self.struct_field_types.clear();
         for (name, f) in &hir.functions {
             let params = f.params.iter().map(|p| p.type_ann.clone()).collect();
             self.fn_sigs.insert(name.clone(), FnSig { params, ret: f.return_type.clone() });
@@ -78,6 +81,10 @@ impl AirBuilder {
         }
         for (sname, s) in &hir.structs {
             for f in &s.fields {
+                self.struct_field_types.insert(
+                    (sname.clone(), f.name.clone()),
+                    hir_type_to_air_type(&f.type_ann),
+                );
                 if let TypeAnnotation::Named(ft) = &f.type_ann {
                     if self.struct_names.contains(ft) {
                         self.struct_fields.insert((sname.clone(), f.name.clone()), ft.clone());
