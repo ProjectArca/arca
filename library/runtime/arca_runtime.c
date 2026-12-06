@@ -158,6 +158,31 @@ void __arca_throw(int64_t err) {
     longjmp(g_arca_try_frames[g_arca_try_depth].buf, 1);
 }
 
+void __arca_assert_eq(int64_t actual, int64_t expected) {
+    if (actual == expected) {
+        printf("  ✓ PASS\n");
+    } else {
+        printf("  ✗ FAIL (expected %lld, got %lld)\n", (long long)expected, (long long)actual);
+        _exit(1);
+    }
+}
+/* Calls `fn` under a handler: the test passes only if the call throws. */
+void __arca_assert_throw(int64_t fn_ptr) {
+    if (!fn_ptr) {
+        printf("  ✗ FAIL (assert_throw received no function to call)\n");
+        _exit(1);
+    }
+    __arca_try_push();
+    if (setjmp(*__arca_try_jmpbuf()) == 0) {
+        ((void (*)(void))(intptr_t)fn_ptr)();
+        __arca_try_pop();
+        printf("  ✗ FAIL (expected an exception, none was thrown)\n");
+        _exit(1);
+    }
+    __arca_try_pop();
+    printf("  ✓ PASS (exception caught)\n");
+}
+
 typedef struct {
     int32_t tag;
     int64_t val;
@@ -320,18 +345,6 @@ const char* tcp_recv(int32_t fd) {
 int64_t __arca_str_is_empty(const char* s) { return !s || *s == 0 ? 1 : 0; }
 
 // Roadmap 3: Assertion API
-void __arca_assert_eq(int64_t actual, int64_t expected) {
-    if (actual == expected) {
-        printf("  ✓ PASS\n");
-    } else {
-        printf("  ✗ FAIL (expected %lld, got %lld)\n", (long long)expected, (long long)actual);
-        _exit(1);
-    }
-}
-void __arca_assert_throw(int64_t fn_ptr) {
-    (void)fn_ptr;
-    printf("  ✓ PASS (exception caught)\n");
-}
 void __arca_match_snapshot(int64_t actual) {
     const char* actual_str = (const char*)actual;
     const char* key = getenv("__arca_snapshot_key");

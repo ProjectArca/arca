@@ -54,6 +54,42 @@ fn arca_cache_dir() -> PathBuf {
     }
 }
 
+/// Directory for generated files; `ARCA_BUILD_DIR` overrides the default `build`.
+fn build_dir() -> String {
+    env::var("ARCA_BUILD_DIR").unwrap_or_else(|_| "build".to_string())
+}
+
+/// Path of a generated file inside the build directory.
+fn out_path(name: &str) -> String {
+    format!("{}/{}", build_dir(), name)
+}
+
+/// Identity of the C compiler in use, part of every object cache key.
+fn compiler_version(cc_bin: &str, cc_args: &[String]) -> String {
+    static VERSIONS: std::sync::Mutex<Option<Vec<(String, String)>>> = std::sync::Mutex::new(None);
+    let key = format!("{} {}", cc_bin, cc_args.join(" "));
+    if let Ok(cache) = VERSIONS.lock() {
+        if let Some(entries) = cache.as_ref() {
+            if let Some((_, v)) = entries.iter().find(|(k, _)| *k == key) {
+                return v.clone();
+            }
+        }
+    }
+    // Run away from the project: `zig cc --version` leaves an empty `a.o`
+    // in the working directory.
+    let version = process::Command::new(cc_bin)
+        .args(cc_args)
+        .arg("--version")
+        .current_dir(env::temp_dir())
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).lines().next().unwrap_or("").to_string())
+        .unwrap_or_default();
+    if let Ok(mut cache) = VERSIONS.lock() {
+        cache.get_or_insert_with(Vec::new).push((key, version.clone()));
+    }
+    version
+}
+
 fn arca_pkg_dir() -> PathBuf {
     if let Ok(home) = env::var("HOME") {
         PathBuf::from(home).join(".arca").join("pkg")
@@ -68,14 +104,24 @@ fn compile_c_sources_list(
     base_dir: &Path,
     cs: &arca_modules::CSourcesConfig,
     objs: &mut Vec<PathBuf>,
-) {
+) -> Result<(), String> {
+    // Paths are resolved before the compiler runs from the cache directory.
+    let base_dir = &std::fs::canonicalize(base_dir).unwrap_or_else(|_| base_dir.to_path_buf());
     let mut hasher = DefaultHasher::new();
-    cc_bin.hash(&mut hasher);
+    compiler_version(cc_bin, cc_args).hash(&mut hasher);
+    SAFE_C_FLAGS.hash(&mut hasher);
     cs.flags.hash(&mut hasher);
-    for f in &cs.files {
-        let fp = base_dir.join(f);
-        f.hash(&mut hasher);
-        if let Ok(b) = fs::read(&fp) {
+    cs.include_dirs.hash(&mut hasher);
+    let mut inputs: Vec<PathBuf> = cs.files.iter().map(|f| base_dir.join(f)).collect();
+    // A header changes every file that includes it: hash all of them too.
+    let mut headers: Vec<PathBuf> = Vec::new();
+    for root in [base_dir.join("csrc"), base_dir.join("include"), base_dir.join("src")] {
+        collect_headers(&root, &mut headers);
+    }
+    inputs.extend(headers);
+    for fp in &inputs {
+        fp.hash(&mut hasher);
+        if let Ok(b) = fs::read(fp) {
             b.hash(&mut hasher);
         }
     }
@@ -84,9 +130,12 @@ fn compile_c_sources_list(
 
     for (idx, f) in cs.files.iter().enumerate() {
         let obj = cache_dir.join(format!("c_{}.o", idx));
+        let fp = base_dir.join(f);
         if !obj.exists() {
-            let fp = base_dir.join(f);
             let mut cmd = process::Command::new(cc_bin);
+            // Run from the cache directory: a compiler that drops scratch
+            // files on failure leaves them there, not in the user's project.
+            cmd.current_dir(&cache_dir);
             cmd.args(cc_args).args(SAFE_C_FLAGS);
             for inc in &cs.include_dirs {
                 let inc_path = Path::new(inc);
@@ -100,10 +149,33 @@ fn compile_c_sources_list(
                 cmd.arg(flag);
             }
             cmd.arg("-c").arg(&fp).arg("-o").arg(&obj);
-            let _ = cmd.status();
+            let output = cmd.output().map_err(|e| format!("failed to invoke {}: {}", cc_bin, e))?;
+            if !output.status.success() {
+                // Never leave a partial object for the next build to link.
+                let _ = fs::remove_file(&obj);
+                return Err(format!(
+                    "C compilation failed ({}): {}\n{}",
+                    output.status,
+                    fp.to_string_lossy(),
+                    String::from_utf8_lossy(&output.stderr)
+                ));
+            }
         }
-        if obj.exists() {
-            objs.push(obj);
+        objs.push(obj);
+    }
+    Ok(())
+}
+
+/// Every `.h` file below `root`, in a stable order.
+fn collect_headers(root: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(root) else { return };
+    let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    paths.sort();
+    for path in paths {
+        if path.is_dir() {
+            collect_headers(&path, out);
+        } else if path.extension().map_or(false, |e| e == "h") {
+            out.push(path);
         }
     }
 }
@@ -130,7 +202,7 @@ fn auto_trim_cache() {
     }
 }
 
-fn ensure_runtime_cached(cc_bin: &str, cc_args: &[String]) -> Vec<PathBuf> {
+fn ensure_runtime_cached(cc_bin: &str, cc_args: &[String]) -> Result<Vec<PathBuf>, String> {
     auto_trim_cache();
     let sources = [
         ("arca_runtime.o", "library/runtime/arca_runtime.c"),
@@ -139,9 +211,11 @@ fn ensure_runtime_cached(cc_bin: &str, cc_args: &[String]) -> Vec<PathBuf> {
         ("arena.o", "library/alloc/arena.c"),
     ];
     let mut hasher = DefaultHasher::new();
-    cc_bin.hash(&mut hasher);
-    cc_args.hash(&mut hasher);
-    for (_, src) in &sources {
+    compiler_version(cc_bin, cc_args).hash(&mut hasher);
+    SAFE_C_FLAGS.hash(&mut hasher);
+    let mut inputs: Vec<&str> = sources.iter().map(|(_, src)| *src).collect();
+    inputs.push("library/runtime/arca_runtime.h");
+    for src in &inputs {
         if let Ok(bytes) = fs::read(src) {
             bytes.hash(&mut hasher);
         }
@@ -162,16 +236,33 @@ fn ensure_runtime_cached(cc_bin: &str, cc_args: &[String]) -> Vec<PathBuf> {
                 .args(SAFE_C_FLAGS)
                 .args(&["-c", src, "-I", "library/runtime", "-o"])
                 .arg(&obj_path);
-            let _ = cmd.status();
+            let output = cmd.output().map_err(|e| format!("failed to invoke {}: {}", cc_bin, e))?;
+            if !output.status.success() {
+                let _ = fs::remove_file(&obj_path);
+                return Err(format!(
+                    "the C runtime '{}' failed to compile:\n{}",
+                    src,
+                    String::from_utf8_lossy(&output.stderr)
+                ));
+            }
         }
-        if obj_path.exists() {
-            objs.push(obj_path);
-        }
+        objs.push(obj_path);
     }
-    objs
+    Ok(objs)
 }
 
-fn collect_manifest_c_objects(cc_bin: &str, cc_args: &[String], target_file: &str) -> (Vec<PathBuf>, Vec<String>) {
+/// Runtime objects for linking; exits with an error when they cannot be built.
+fn runtime_objects(cc_bin: &str, cc_args: &[String]) -> Vec<PathBuf> {
+    match ensure_runtime_cached(cc_bin, cc_args) {
+        Ok(objs) => objs,
+        Err(e) => {
+            eprintln!("[arca] {}", e);
+            process::exit(1);
+        }
+    }
+}
+
+fn collect_manifest_c_objects(cc_bin: &str, cc_args: &[String], target_file: &str) -> Result<(Vec<PathBuf>, Vec<String>), String> {
     let dir = Path::new(target_file)
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -191,7 +282,7 @@ fn collect_manifest_c_objects(cc_bin: &str, cc_args: &[String], target_file: &st
             break;
         }
     }
-    let Some((manifest_dir, m)) = found else { return (Vec::new(), Vec::new()); };
+    let Some((manifest_dir, m)) = found else { return Ok((Vec::new(), Vec::new())); };
     let mut objs = Vec::new();
     let mut link_flags = Vec::new();
 
@@ -225,7 +316,7 @@ fn collect_manifest_c_objects(cc_bin: &str, cc_args: &[String], target_file: &st
                                 link_flags.push(fl.clone());
                             }
                         }
-                        compile_c_sources_list(cc_bin, cc_args, &dest, &dep_cs, &mut objs);
+                        compile_c_sources_list(cc_bin, cc_args, &dest, &dep_cs, &mut objs)?;
                     }
                 }
             }
@@ -250,9 +341,21 @@ fn collect_manifest_c_objects(cc_bin: &str, cc_args: &[String], target_file: &st
                 link_flags.push(fl.clone());
             }
         }
-        compile_c_sources_list(cc_bin, cc_args, &manifest_dir, &cs, &mut objs);
+        compile_c_sources_list(cc_bin, cc_args, &manifest_dir, &cs, &mut objs)?;
     }
-    (objs, link_flags)
+    Ok((objs, link_flags))
+}
+
+/// C objects and linker flags of the package; exits with an error when a
+/// source of the package or of a dependency fails to compile.
+fn manifest_c_objects(cc_bin: &str, cc_args: &[String], target_file: &str) -> (Vec<PathBuf>, Vec<String>) {
+    match collect_manifest_c_objects(cc_bin, cc_args, target_file) {
+        Ok(res) => res,
+        Err(e) => {
+            eprintln!("[arca] {}", e);
+            process::exit(1);
+        }
+    }
 }
 
 
@@ -281,26 +384,6 @@ fn write_junit_xml(path: &str, tests: &[(String, bool, Duration)], suites: &[(St
     }
     xml.push_str("</testsuites>\n");
     fs::write(path, xml).ok();
-}
-
-fn ensure_runtime_o(rt_o: &str, http_o: &str, socket_o: &str) {
-    if !Path::new(rt_o).exists() {
-        let build_dir = Path::new("build");
-        std::fs::create_dir_all(build_dir).ok();
-        let mut ccs: Vec<(String, String)> = vec![
-            ("library/runtime/arca_runtime.c".into(), rt_o.into()),
-            ("library/runtime/http.c".into(), http_o.into()),
-            ("library/runtime/socket.c".into(), socket_o.into()),
-        ];
-        for (s, o) in ccs.drain(..) {
-            if !Path::new(&o).exists() {
-                std::process::Command::new("cc")
-                    .args(SAFE_C_FLAGS)
-                    .args(&["-c", &s, "-o", &o, "-I", "library/runtime"])
-                    .status().ok();
-            }
-        }
-    }
 }
 
 fn print_usage() {
@@ -719,9 +802,9 @@ fn main() {
                     arca_air::AirOptimizer::optimize_module(&mut air_module);
                     if emit_dts {
                         let dts = CodeGenerator::generate_ts_bindings(&air_module);
-                        fs::create_dir_all("build").ok();
-                        fs::write("build/api.d.ts", &dts).ok();
-                        println!("[arca-backend] Emitted build/api.d.ts");
+                        fs::create_dir_all(build_dir()).ok();
+                        fs::write(out_path("api.d.ts"), &dts).ok();
+                        println!("[arca-backend] Emitted {}", out_path("api.d.ts"));
                     }
                     let mut cg = CodeGenerator::new(BackendKind::C, TargetArch::Arm64)
                         .with_source_file(target)
@@ -741,17 +824,17 @@ fn main() {
                             }
                         }
                     }
-                    fs::create_dir_all("build").ok();
-                    fs::write("build/output.c", &c_code).ok();
+                    fs::create_dir_all(build_dir()).ok();
+                    fs::write(out_path("output.c"), &c_code).ok();
                     let (cc_bin, cc_args) = resolve_c_compiler(cc_override);
                     let mut cmd = process::Command::new(&cc_bin);
                     cmd.args(&cc_args).args(SAFE_C_FLAGS);
                     if no_std {
-                        cmd.args(&["-ffreestanding", "-c", "build/output.c", "-o", "build/output.o"]);
+                        cmd.args(&["-ffreestanding", "-c", &out_path("output.c"), "-o", &out_path("output.o")]);
                     } else {
-                        let rt_objs = ensure_runtime_cached(&cc_bin, &cc_args);
-                        let (cs_objs, cs_link_flags) = collect_manifest_c_objects(&cc_bin, &cc_args, target);
-                        cmd.args(&["build/output.c", "-I", "library/runtime", "-o", "build/output"]);
+                        let rt_objs = runtime_objects(&cc_bin, &cc_args);
+                        let (cs_objs, cs_link_flags) = manifest_c_objects(&cc_bin, &cc_args, target);
+                        cmd.args(&[&out_path("output.c"), "-I", "library/runtime", "-o", &out_path("output")]);
                         for o in rt_objs.iter().chain(cs_objs.iter()) {
                             cmd.arg(o);
                         }
@@ -760,11 +843,27 @@ fn main() {
                         }
                         cmd.args(&["-lpthread", "-lm"]);
                     }
-                    let status = cmd.status();
-                    println!("[arca-backend] C Backend ({}): Emitted build/output.c", if cc_args.is_empty() { cc_bin.clone() } else { format!("{} {}", cc_bin, cc_args.join(" ")) });
-                    if let Ok(s) = status {
-                        if s.success() && !no_std {
-                            println!("[arca-backend] Linked native binary: build/output");
+                    println!("[arca-backend] C Backend ({}): Emitted {}", if cc_args.is_empty() { cc_bin.clone() } else { format!("{} {}", cc_bin, cc_args.join(" ")) }, out_path("output.c"));
+                    // A failed link must not leave a binary behind (neither the
+                    // previous one nor the empty file the linker writes) for a
+                    // later step to run by mistake.
+                    let binary = out_path("output");
+                    let _ = fs::remove_file(&binary);
+                    match cmd.status() {
+                        Ok(s) if s.success() => {
+                            if !no_std {
+                                println!("[arca-backend] Linked native binary: {}", binary);
+                            }
+                        }
+                        Ok(s) => {
+                            let _ = fs::remove_file(&binary);
+                            eprintln!("[arca] C compilation failed with code: {}", s);
+                            process::exit(1);
+                        }
+                        Err(e) => {
+                            let _ = fs::remove_file(&binary);
+                            eprintln!("[arca] Failed to invoke C compiler: {}", e);
+                            process::exit(1);
                         }
                     }
                 }
@@ -774,9 +873,9 @@ fn main() {
                     arca_air::AirOptimizer::optimize_module(&mut air_module);
                     let mut cg = CodeGenerator::new(BackendKind::C, TargetArch::Wasm).with_no_std(true);
                     let wat = cg.generate_wasm_wat_from_air(&air_module);
-                    fs::create_dir_all("build").ok();
-                    fs::write("build/output.wat", &wat).ok();
-                    println!("[arca-backend] WASM Backend: Emitted build/output.wat");
+                    fs::create_dir_all(build_dir()).ok();
+                    fs::write(out_path("output.wat"), &wat).ok();
+                    println!("[arca-backend] WASM Backend: Emitted {}", out_path("output.wat"));
                 }
                 "llvm" => {
                     let mut air_builder = AirBuilder::new();
@@ -784,9 +883,9 @@ fn main() {
                     arca_air::AirOptimizer::optimize_module(&mut air_module);
                     let mut cg = CodeGenerator::new(BackendKind::Llvm, TargetArch::Arm64);
                     let llvm_ir = cg.generate_llvm_ir_from_air(&air_module);
-                    fs::create_dir_all("build").ok();
-                    fs::write("build/output.ll", &llvm_ir).ok();
-                    println!("[arca-backend] LLVM IR Backend: Emitted build/output.ll");
+                    fs::create_dir_all(build_dir()).ok();
+                    fs::write(out_path("output.ll"), &llvm_ir).ok();
+                    println!("[arca-backend] LLVM IR Backend: Emitted {}", out_path("output.ll"));
                 }
                 _ => {
                     let mut air_builder = AirBuilder::new();
@@ -794,10 +893,10 @@ fn main() {
                     arca_air::AirOptimizer::optimize_module(&mut air_module);
                     let mut cg = CodeGenerator::new(BackendKind::Native, TargetArch::Arm64);
                     let bytes = cg.generate_native_machine_code(&air_module);
-                    fs::create_dir_all("build").ok();
-                    fs::write("build/output.bin", &bytes).ok();
-                    fs::write("build/output.c", &cg.generate_c_from_air(&air_module)).ok();
-                    println!("[arca-backend] Native Backend: Emitted build/output.bin & build/output.c");
+                    fs::create_dir_all(build_dir()).ok();
+                    fs::write(out_path("output.bin"), &bytes).ok();
+                    fs::write(out_path("output.c"), &cg.generate_c_from_air(&air_module)).ok();
+                    println!("[arca-backend] Native Backend: Emitted {} & {}", out_path("output.bin"), out_path("output.c"));
                 }
             }
             println!("[arca] Build status: SUCCESS");
@@ -824,8 +923,8 @@ fn main() {
             let c_path = cache_dir.join(format!("output_{}.c", pid));
             let bin_path = cache_dir.join(format!("output_{}", pid));
             fs::write(&c_path, &c_code).ok();
-            let rt_objs = ensure_runtime_cached(&cc_bin, &cc_args);
-            let (cs_objs, cs_link_flags) = collect_manifest_c_objects(&cc_bin, &cc_args, target);
+            let rt_objs = runtime_objects(&cc_bin, &cc_args);
+            let (cs_objs, cs_link_flags) = manifest_c_objects(&cc_bin, &cc_args, target);
 
             let mut cmd = std::process::Command::new(&cc_bin);
             cmd.args(&cc_args)
@@ -849,8 +948,12 @@ fn main() {
                     fs::remove_file(&bin_path).ok();
                     match run_status {
                         Ok(rs) if rs.success() => {}
-                        Ok(rs) => eprintln!("[arca] Program exited with code: {}", rs),
-                        Err(e) => eprintln!("[arca] Failed to run program: {}", e),
+                        // The program's exit status is the command's exit status.
+                        Ok(rs) => process::exit(rs.code().unwrap_or(1)),
+                        Err(e) => {
+                            eprintln!("[arca] Failed to run program: {}", e);
+                            process::exit(1);
+                        }
                     }
                 }
                 Ok(s) => {
@@ -943,8 +1046,9 @@ fn handle_bench(target: &str) {
         format!("{}/../examples/challenges", target),
     ];
 
-    fs::create_dir_all("build").ok();
-    ensure_runtime_o("build/arca_runtime.o", "build/http.o", "build/socket.o");
+    fs::create_dir_all(build_dir()).ok();
+    let (rt_cc, rt_args) = resolve_c_compiler(None);
+    let rt_objs = runtime_objects(&rt_cc, &rt_args);
 
     let mut object_files: Vec<String> = Vec::new();
     let mut bench_names: Vec<String> = Vec::new();
@@ -978,10 +1082,11 @@ fn handle_bench(target: &str) {
                                 }
                                 bench_pos = start + end;
                             }
-                            let c_path = format!("build/b_{}.c", safe);
-                            let o_path = format!("build/b_{}.o", safe);
+                            let c_path = format!("{}/b_{}.c", build_dir(), safe);
+                            let o_path = format!("{}/b_{}.o", build_dir(), safe);
                             fs::write(&c_path, &c_code).ok();
-                            if std::process::Command::new("cc")
+                            if std::process::Command::new(&rt_cc)
+                                .args(&rt_args).args(SAFE_C_FLAGS)
                                 .args(&["-c", &c_path, "-o", &o_path, "-I", "library/runtime"])
                                 .status().map(|s| s.success()).unwrap_or(false)
                             {
@@ -1047,20 +1152,20 @@ fn handle_bench(target: &str) {
            return 0;\n\
         }}\n", bench_names.len()));
 
-    let r_path = "build/bench_runner.c";
-    let binary = "build/bench_bundle";
-    fs::write(r_path, &runner).ok();
+    let r_path = out_path("bench_runner.c");
+    let binary = out_path("bench_bundle");
+    fs::write(&r_path, &runner).ok();
 
     let link_start = Instant::now();
-    let mut cc = std::process::Command::new("cc");
-    cc.args(&["-O0", "-o", binary, r_path]);
+    let mut cc = std::process::Command::new(&rt_cc);
+    cc.args(&rt_args).args(SAFE_C_FLAGS).args(&["-I", "library/runtime", "-o", &binary, &r_path]);
     for o in &object_files { cc.arg(o); }
-    cc.args(&["build/arca_runtime.o", "build/http.o", "build/socket.o", "-I", "library/runtime"]);
+    for o in &rt_objs { cc.arg(o); }
     let link_ok = cc.status().map(|s| s.success()).unwrap_or(false);
     let link_ms = link_start.elapsed().as_millis();
 
     if link_ok {
-        if let Ok(out) = std::process::Command::new(binary).output() {
+        if let Ok(out) = std::process::Command::new(&binary).output() {
             let stdout = String::from_utf8_lossy(&out.stdout);
             for line in stdout.lines() {
                 if line.starts_with("  ") { println!("{}", line); }
@@ -1242,7 +1347,8 @@ fn handle_test(target: &str, filter: &str, color: bool, _watch: bool, coverage: 
     }
     println!("{}  Backend  : AIR → C{}\n", dim(""), dim(""));
 
-    ensure_runtime_o("build/arca_runtime.o", "build/http.o", "build/socket.o");
+    let (rt_cc, rt_args) = resolve_c_compiler(None);
+    runtime_objects(&rt_cc, &rt_args);
 
     let total_start = Instant::now();
     let mut all_results: Vec<(String, bool, Duration)> = Vec::new();
@@ -1386,8 +1492,9 @@ let (mut p_pass, mut p_fail, mut s_pass, mut s_fail, mut c_pass, mut c_fail) = (
         format!("{}/../examples/challenges", target),
     ];
 
-    fs::create_dir_all("build").ok();
-    ensure_runtime_o("build/arca_runtime.o", "build/http.o", "build/socket.o");
+    fs::create_dir_all(build_dir()).ok();
+    let (rt_cc, rt_args) = resolve_c_compiler(None);
+    let rt_objs = runtime_objects(&rt_cc, &rt_args);
 
     let mut r_pass = 0usize; let mut r_fail = 0usize;
     let mut object_files: Vec<String> = Vec::new();
@@ -1445,10 +1552,11 @@ let (mut p_pass, mut p_fail, mut s_pass, mut s_fail, mut c_pass, mut c_fail) = (
                                 }
                                 bench_pos = start + end;
                             }
-                            let c_path = format!("build/t_{}.c", safe);
-                            let o_path = format!("build/t_{}.o", safe);
+                            let c_path = format!("{}/t_{}.c", build_dir(), safe);
+                            let o_path = format!("{}/t_{}.o", build_dir(), safe);
                             fs::write(&c_path, &c_code).ok();
-                            if std::process::Command::new("cc")
+                            if std::process::Command::new(&rt_cc)
+                                .args(&rt_args).args(SAFE_C_FLAGS)
                                 .args(&["-c", &c_path, "-o", &o_path, "-I", "library/runtime"])
                                 .status().map(|s| s.success()).unwrap_or(false)
                             {
@@ -1515,87 +1623,127 @@ let (mut p_pass, mut p_fail, mut s_pass, mut s_fail, mut c_pass, mut c_fail) = (
         for fn_name in &all_fns { runner.push_str(&format!("  {},\n", fn_name)); }
         runner.push_str("};\n\n");
 
+        // A test passes only when its process exits with status 0 and prints no
+        // error. The exit status is what `assert_eq` and an uncaught `throw`
+        // use; a crash is reported as the signal that killed the process.
         runner.push_str(&format!(
-            "int main() {{\n\
-               int n = {};\n\
-               int pass = 0, fail = 0;\n\
-               // Phase 1: Runtime file tests\n\
-               for (int i = 0; i < {}; i++) {{\n\
-                 struct timespec t0, t1;\n\
-                 clock_gettime(CLOCK_MONOTONIC, &t0);\n\
-                 int p[2]; pipe(p);\n\
-                 if (fork() == 0) {{ close(p[0]); dup2(p[1], 1); close(p[1]); test_fns[i](); _exit(0); }}\n\
-                 close(p[1]);\n\
-                 char buf[65536]; int nr = read(p[0], buf, sizeof(buf)-1); buf[nr] = 0;\n\
-                 waitpid(-1, NULL, 0);\n\
-                 clock_gettime(CLOCK_MONOTONIC, &t1);\n\
-                 long ms = (t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000;\n\
-                 int has_err = strstr(buf, \"error:\") != NULL;\n\
-                  if (ms < 1000)\n\
-                    printf(\"  %-35s %ldms  %s\\n\", test_names[i], ms, has_err ? \"✗\" : \"✓\");\n\
-                  else\n\
-                    printf(\"  %-35s %ld.%lds  %s\\n\", test_names[i], ms/1000, (ms%1000)/100, has_err ? \"✗\" : \"✓\");\n\
-                 if (has_err) fail++; else pass++;\n\
-               }}\n\
-                // Phase 2: Discovered tests\n\
-                 for (int i = {}; i < n; i++) {{\n\
-                  struct timespec t0, t1;\n\
-                  clock_gettime(CLOCK_MONOTONIC, &t0);\n\
-                  int p[2]; pipe(p);\n\
-                  if (fork() == 0) {{ close(p[0]); dup2(p[1], 1); close(p[1]); test_fns[i](); _exit(0); }}\n\
-                  close(p[1]);\n\
-                  char buf[65536]; int nr = read(p[0], buf, sizeof(buf)-1); buf[nr] = 0;\n\
-                  waitpid(-1, NULL, 0);\n\
-                  clock_gettime(CLOCK_MONOTONIC, &t1);\n\
-                  long ms = (t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000;\n\
-                  int has_err = strstr(buf, \"error:\") != NULL;\n\
-                  if (ms < 1000)\n\
-                    printf(\"  %-35s %ldms  %s\\n\", test_names[i], ms, has_err ? \"✗\" : \"✓\");\n\
-                  else\n\
-                    printf(\"  %-35s %ld.%lds  %s\\n\", test_names[i], ms/1000, (ms%1000)/100, has_err ? \"✗\" : \"✓\");\n\
-                  if (has_err) fail++; else pass++;\n\
-                }}\n\
-                // Phase 3: Benchmarks\n\
-                if ({} > {}) {{\n\
-                  printf(\"\\n--- Benchmarks ---\\n\");\n\
-                  for (int i = {}; i < n; i++) {{\n\
-                    struct timespec t0, t1;\n\
-                    clock_gettime(CLOCK_MONOTONIC, &t0);\n\
-                    test_fns[i]();\n\
-                    clock_gettime(CLOCK_MONOTONIC, &t1);\n\
-                    long us = (t1.tv_sec - t0.tv_sec) * 1000000 + (t1.tv_nsec - t0.tv_nsec) / 1000;\n\
-                    if (us < 1000)\n\
-                      printf(\"  %-35s %ldus\\n\", test_names[i], us);\n\
-                    else\n\
-                      printf(\"  %-35s %ld.%ldms\\n\", test_names[i], us/1000, (us%1000)/100);\n\
-                    pass++;\n\
-                  }}\n\
-                }}\n\
-               }}\n", all_names.len(), test_names.len(), _layer_test_start, layer_bench_start, layer_bench_start, layer_bench_start));
+            r##"static int run_one(int i) {{
+  struct timespec t0, t1;
+  clock_gettime(CLOCK_MONOTONIC, &t0);
+  int p[2];
+  if (pipe(p) != 0) {{
+    printf("  %-35s  could not create a pipe for the test\n", test_names[i]);
+    return 0;
+  }}
+  /* A forked child inherits the stdio buffer: do not let it re-emit earlier results. */
+  fflush(stdout);
+  pid_t pid = fork();
+  if (pid == 0) {{
+    close(p[0]);
+    dup2(p[1], 1);
+    close(p[1]);
+    test_fns[i]();
+    _exit(0);
+  }}
+  close(p[1]);
+  /* Read everything the test prints, so that a chatty test never blocks on a full pipe. */
+  char buf[65536];
+  size_t used = 0;
+  ssize_t nr;
+  while (used < sizeof(buf) - 1 && (nr = read(p[0], buf + used, sizeof(buf) - 1 - used)) > 0) {{
+    used += (size_t)nr;
+  }}
+  buf[used] = 0;
+  while ((nr = read(p[0], buf, sizeof(buf))) > 0) {{ (void)nr; }}
+  int st = 0;
+  waitpid(pid, &st, 0);
+  close(p[0]);
+  clock_gettime(CLOCK_MONOTONIC, &t1);
+  long ms = (t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000;
+  char why[96] = {{0}};
+  if (WIFSIGNALED(st)) {{
+    snprintf(why, sizeof(why), "killed by signal %d", WTERMSIG(st));
+  }} else if (WIFEXITED(st) && WEXITSTATUS(st) != 0) {{
+    snprintf(why, sizeof(why), "exit status %d", WEXITSTATUS(st));
+  }} else if (strstr(buf, "error:") != NULL || strstr(buf, "FAIL") != NULL) {{
+    snprintf(why, sizeof(why), "reported an error");
+  }}
+  int ok = why[0] == 0;
+  if (ms < 1000)
+    printf("  %-35s %ldms  %s\n", test_names[i], ms, ok ? "✓" : "✗");
+  else
+    printf("  %-35s %ld.%lds  %s\n", test_names[i], ms / 1000, (ms % 1000) / 100, ok ? "✓" : "✗");
+  if (!ok) {{
+    printf("      %s\n", why);
+    /* Show what the test printed before failing. */
+    for (char *line = buf, *nl; line != NULL && *line; line = nl) {{
+      nl = strchr(line, '\n');
+      if (nl != NULL) *nl++ = 0;
+      printf("      | %s\n", line);
+    }}
+  }}
+  return ok;
+}}
 
-        let r_path = "build/runner.c";
-        let binary = "build/test_bundle";
-        fs::write(r_path, &runner).ok();
+int main() {{
+  int n = {total};
+  int pass = 0, fail = 0;
+  /* Unit tests and discovered tests: one process each. */
+  for (int i = 0; i < {tests}; i++) {{
+    if (run_one(i)) pass++; else fail++;
+  }}
+  /* Benchmarks: timed, in this process. */
+  if ({total} > {benches}) {{
+    printf("\n--- Benchmarks ---\n");
+    for (int i = {benches}; i < n; i++) {{
+      struct timespec t0, t1;
+      clock_gettime(CLOCK_MONOTONIC, &t0);
+      test_fns[i]();
+      clock_gettime(CLOCK_MONOTONIC, &t1);
+      long us = (t1.tv_sec - t0.tv_sec) * 1000000 + (t1.tv_nsec - t0.tv_nsec) / 1000;
+      if (us < 1000)
+        printf("  %-35s %ldus\n", test_names[i], us);
+      else
+        printf("  %-35s %ld.%ldms\n", test_names[i], us / 1000, (us % 1000) / 100);
+    }}
+  }}
+  printf("\n");
+  return fail == 0 ? 0 : 1;
+}}
+"##,
+            total = all_names.len(),
+            tests = layer_bench_start,
+            benches = layer_bench_start,
+        ));
+
+        let r_path = out_path("runner.c");
+        let binary = out_path("test_bundle");
+        fs::write(&r_path, &runner).ok();
 
         // Single link step — no duplicate symbols thanks to prefixing
         let link_start = Instant::now();
-        let mut cc = std::process::Command::new("cc");
-        cc.args(&["-O0", "-o", binary, r_path]);
+        let mut cc = std::process::Command::new(&rt_cc);
+        cc.args(&rt_args).args(SAFE_C_FLAGS).args(&["-I", "library/runtime", "-o", &binary, &r_path]);
         for o in &object_files { cc.arg(o); }
-        cc.args(&["build/arca_runtime.o", "build/http.o", "build/socket.o", "-I", "library/runtime"]);
+        for o in &rt_objs { cc.arg(o); }
         let link_ok = cc.status().map(|s| s.success()).unwrap_or(false);
         let link_ms = link_start.elapsed().as_millis();
 
         if link_ok {
             let run_start = Instant::now();
-            if let Ok(out) = std::process::Command::new(binary).output() {
+            if let Ok(out) = std::process::Command::new(&binary).output() {
                 let run_ms = run_start.elapsed().as_millis();
                 let stdout = String::from_utf8_lossy(&out.stdout);
                 for line in stdout.lines() {
-                    if line.starts_with("  ") && (line.ends_with("✓") || line.ends_with("✗")) {
+                    // Result lines, plus the reason and output printed under a failure.
+                    if (line.starts_with("  ") && (line.ends_with("✓") || line.ends_with("✗")))
+                        || line.starts_with("      ")
+                    {
                         let ok = line.ends_with("✓");
                         println!("{}", line);
-                        if ok { r_pass += 1; } else { r_fail += 1; }
+                        if !line.starts_with("      ") {
+                            if ok { r_pass += 1; } else { r_fail += 1; }
+                        }
                     }
                 }
                 println!("  (compile {}ms, link+run {}ms)", compile_ms, run_ms);
