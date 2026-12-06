@@ -39,6 +39,10 @@ static int hex4(const char* p, unsigned* cp) {
     return 1;
 }
 
+static void emit_json_byte(char* out, size_t cap, size_t* i, char b) {
+    if (out && cap > 0 && *i + 1 < cap) out[(*i)++] = b;
+}
+
 /* Decodes the JSON string that starts at `"`. `out` receives up to `cap - 1`
  * bytes. Returns 1 when the string is well formed. `*key_end` is set to the
  * byte after the closing quote. */
@@ -51,11 +55,12 @@ static int read_string(const char** p, char* out, size_t cap, const char** key_e
         if (*s == '\\') {
             s++;
             char c = *s++;
-            if (c == 'n') out[i] = '\n';
-            else if (c == 'r') out[i] = '\r';
-            else if (c == 't') out[i] = '\t';
-            else if (c == 'b') out[i] = '\b';
-            else if (c == 'f') out[i] = '\f';
+            if (c == '\0') return 0;
+            if (c == 'n') emit_json_byte(out, cap, &i, '\n');
+            else if (c == 'r') emit_json_byte(out, cap, &i, '\r');
+            else if (c == 't') emit_json_byte(out, cap, &i, '\t');
+            else if (c == 'b') emit_json_byte(out, cap, &i, '\b');
+            else if (c == 'f') emit_json_byte(out, cap, &i, '\f');
             else if (c == 'u') {
                 unsigned cp = 0xFFFD;
                 hex4(s, &cp);
@@ -69,34 +74,33 @@ static int read_string(const char** p, char* out, size_t cap, const char** key_e
                     }
                 }
                 if (cp < 0x80) {
-                    out[i++] = (char)cp;
+                    emit_json_byte(out, cap, &i, (char)cp);
                 } else if (cp < 0x800) {
-                    out[i++] = (char)(0xC0 | (cp >> 6));
-                    out[i++] = (char)(0x80 | (cp & 0x3F));
+                    emit_json_byte(out, cap, &i, (char)(0xC0 | (cp >> 6)));
+                    emit_json_byte(out, cap, &i, (char)(0x80 | (cp & 0x3F)));
                 } else if (cp < 0x10000) {
-                    out[i++] = (char)(0xE0 | (cp >> 12));
-                    out[i++] = (char)(0x80 | ((cp >> 6) & 0x3F));
-                    out[i++] = (char)(0x80 | (cp & 0x3F));
+                    emit_json_byte(out, cap, &i, (char)(0xE0 | (cp >> 12)));
+                    emit_json_byte(out, cap, &i, (char)(0x80 | ((cp >> 6) & 0x3F)));
+                    emit_json_byte(out, cap, &i, (char)(0x80 | (cp & 0x3F)));
                 } else {
-                    out[i++] = (char)(0xF0 | (cp >> 18));
-                    out[i++] = (char)(0x80 | ((cp >> 12) & 0x3F));
-                    out[i++] = (char)(0x80 | ((cp >> 6) & 0x3F));
-                    out[i++] = (char)(0x80 | (cp & 0x3F));
+                    emit_json_byte(out, cap, &i, (char)(0xF0 | (cp >> 18)));
+                    emit_json_byte(out, cap, &i, (char)(0x80 | ((cp >> 12) & 0x3F)));
+                    emit_json_byte(out, cap, &i, (char)(0x80 | ((cp >> 6) & 0x3F)));
+                    emit_json_byte(out, cap, &i, (char)(0x80 | (cp & 0x3F)));
                 }
-                continue;
-            } else if (c == '\0') {
-                return 0;
-            } else out[i] = c;   /* \" \\ \/ and any other escaped byte */
-            s++;
+            } else {
+                emit_json_byte(out, cap, &i, c); /* \" \\ \/ and any other escaped byte */
+            }
         } else {
-            out[i] = *s++;
+            emit_json_byte(out, cap, &i, *s++);
         }
-        i++;
     }
     if (*s != '"') return 0;
     s++;
-    if (i >= cap) i = cap - 1;
-    out[i] = '\0';
+    if (out && cap > 0) {
+        if (i >= cap) i = cap - 1;
+        out[i] = '\0';
+    }
     *p = s;
     if (key_end) *key_end = s;
     return 1;

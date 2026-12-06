@@ -121,10 +121,13 @@ impl AirBuilder {
             HirExpr::Match { value, arms } => self.lower_match(value, arms, ctx, var_map),
             HirExpr::Loop(body) => self.lower_loop(body, ctx, var_map),
             HirExpr::Block(b) => {
+                let defer_base = ctx.defer_stack.len();
                 for stmt in &b.statements { self.lower_stmt(stmt, ctx, var_map); }
-                b.final_expr.as_ref().map(|fe| self.lower_expr(fe, ctx, var_map))
+                let res = b.final_expr.as_ref().map(|fe| self.lower_expr(fe, ctx, var_map))
                     .or_else(|| ctx.last_expr_value.take())
-                    .unwrap_or(AirValue::ConstInt(0))
+                    .unwrap_or(AirValue::ConstInt(0));
+                self.drain_scope_defers(defer_base, ctx, var_map);
+                res
             }
             HirExpr::Borrow(inner) => {
                 let inner_reg = if let HirExpr::VarRef(name) = &**inner {

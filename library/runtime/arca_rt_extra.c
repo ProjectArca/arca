@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <ctype.h>
+#include <signal.h>
 #include <unistd.h>
 #include <sys/stat.h>
 #include <dirent.h>
@@ -168,17 +169,24 @@ const char* urldecode(const char* data) {
 }
 
 int32_t tcp_listen(int32_t port) {
-    int fd = arca_net_socket(2, 1, 0);
+    signal(SIGPIPE, SIG_IGN);
+    int fd = arca_net_socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
-    addr.sin_family = 2;
+    addr.sin_family = AF_INET;
     addr.sin_port = arca_net_htons((int16_t)port);
     addr.sin_addr.s_addr = 0;
     int opt = 1;
-    arca_net_setsockopt(fd, 1, 2, &opt, sizeof(opt));
-    if (arca_net_bind(fd, &addr, sizeof(addr)) < 0) return -1;
-    if (arca_net_listen(fd, 5) < 0) return -1;
+    arca_net_setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+    if (arca_net_bind(fd, &addr, sizeof(addr)) < 0) {
+        arca_net_close(fd);
+        return -1;
+    }
+    if (arca_net_listen(fd, 64) < 0) {
+        arca_net_close(fd);
+        return -1;
+    }
     return fd;
 }
 int32_t tcp_accept(int32_t fd) {

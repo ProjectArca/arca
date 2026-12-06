@@ -161,37 +161,56 @@ impl AirBuilder {
                  ctx: &mut LoweringCtx, var_map: &mut HashMap<String, RegisterId>) -> AirValue {
         let cond_val = self.lower_expr(cond, ctx, var_map);
         let result_slot = self.fresh_reg();
+        let alloca_block_idx = ctx.blocks.len();
+        let alloca_instr_idx = ctx.current.instrs.len();
         ctx.current.push(AirInstruction::Alloca { target: result_slot, ty: Type::Primitive(PrimitiveType::I64) });
         let then_block = self.fresh_block();
         let else_block = self.fresh_block();
         let merge_block = self.fresh_block();
         ctx.set_terminator_and_switch(AirTerminator::CondBr { cond: cond_val, then_block, else_block }, then_block);
 
-        let then_var_map = var_map.clone();
+        let pre_if_vars = var_map.clone();
+        let then_defer_base = ctx.defer_stack.len();
         for stmt in &then_branch.statements { self.lower_stmt(stmt, ctx, var_map); }
         let then_val = then_branch.final_expr.as_ref().map(|fe| self.lower_expr(fe, ctx, var_map)).unwrap_or(AirValue::ConstInt(0));
+        let (mut branch_ty, mut branch_struct) = self.value_type_and_struct(&then_val, ctx);
+        self.drain_scope_defers(then_defer_base, ctx, var_map);
         ctx.current.push(AirInstruction::Store { ptr: result_slot, val: then_val });
         ctx.set_terminator_and_switch(AirTerminator::Br(merge_block), else_block);
 
-        *var_map = then_var_map;
+        *var_map = pre_if_vars.clone();
         if let Some(eb) = else_branch {
-            match eb {
+            let else_defer_base = ctx.defer_stack.len();
+            let else_val = match eb {
                 HirExpr::Block(b) => {
                     for stmt in &b.statements { self.lower_stmt(stmt, ctx, var_map); }
-                    let else_val = b.final_expr.as_ref().map(|fe| self.lower_expr(fe, ctx, var_map)).unwrap_or(AirValue::ConstInt(0));
-                    ctx.current.push(AirInstruction::Store { ptr: result_slot, val: else_val });
+                    b.final_expr.as_ref().map(|fe| self.lower_expr(fe, ctx, var_map)).unwrap_or(AirValue::ConstInt(0))
                 }
-                _ => {
-                    let else_val = self.lower_expr(eb, ctx, var_map);
-                    ctx.current.push(AirInstruction::Store { ptr: result_slot, val: else_val });
-                }
-            }
+                _ => self.lower_expr(eb, ctx, var_map),
+            };
+            let (e_ty, e_struct) = self.value_type_and_struct(&else_val, ctx);
+            if branch_ty.is_none() { branch_ty = e_ty; }
+            if branch_struct.is_none() { branch_struct = e_struct; }
+            self.drain_scope_defers(else_defer_base, ctx, var_map);
+            ctx.current.push(AirInstruction::Store { ptr: result_slot, val: else_val });
         } else {
             ctx.current.push(AirInstruction::Store { ptr: result_slot, val: AirValue::ConstInt(0) });
         }
+        *var_map = pre_if_vars;
         ctx.set_terminator_and_switch(AirTerminator::Br(merge_block), merge_block);
+        let load_ty = branch_ty.unwrap_or(Type::Primitive(PrimitiveType::I64));
+        if let Some(blk) = ctx.blocks.get_mut(alloca_block_idx) {
+            if let Some(AirInstruction::Alloca { ty: aty, .. }) = blk.instructions.get_mut(alloca_instr_idx) {
+                *aty = load_ty.clone();
+            }
+        }
+        ctx.slot_types.insert(result_slot, load_ty.clone());
         let loaded = self.fresh_reg();
-        ctx.current.push(AirInstruction::Load { target: loaded, ptr: result_slot, ty: Type::Primitive(PrimitiveType::I64) });
+        ctx.current.push(AirInstruction::Load { target: loaded, ptr: result_slot, ty: load_ty.clone() });
+        ctx.reg_types.insert(loaded, load_ty);
+        if let Some(sname) = branch_struct {
+            ctx.reg_structs.insert(loaded, sname);
+        }
         AirValue::Register(loaded)
     }
 
@@ -287,8 +306,10 @@ impl AirBuilder {
 
         ctx.push_loop(update_block, exit_block);
         let body_var_map = var_map.clone();
+        let defer_base = ctx.defer_stack.len();
         for stmt in &body.statements { self.lower_stmt(stmt, ctx, var_map); }
         if let Some(ref fe) = body.final_expr { self.lower_expr(fe, ctx, var_map); }
+        self.drain_scope_defers(defer_base, ctx, var_map);
         ctx.set_terminator_and_switch(AirTerminator::Br(update_block), update_block);
         if let Some(u) = update { self.lower_stmt(u, ctx, var_map); }
         ctx.set_terminator_and_switch(AirTerminator::Br(header_block), exit_block);
@@ -327,11 +348,43 @@ impl AirBuilder {
         ctx.set_terminator_and_switch(AirTerminator::CondBr { cond: AirValue::ConstBool(true), then_block: body_block, else_block: exit_block }, body_block);
 
         let body_var_map = var_map.clone();
+        let defer_base = ctx.defer_stack.len();
         for stmt in &body.statements { self.lower_stmt(stmt, ctx, var_map); }
         if let Some(ref fe) = body.final_expr { self.lower_expr(fe, ctx, var_map); }
+        self.drain_scope_defers(defer_base, ctx, var_map);
         ctx.set_terminator_and_switch(AirTerminator::Br(header_block), exit_block);
         ctx.pop_loop();
         *var_map = body_var_map;
         AirValue::ConstInt(0)
+    }
+
+    pub(crate) fn drain_scope_defers(
+        &mut self,
+        base: usize,
+        ctx: &mut LoweringCtx,
+        var_map: &mut HashMap<String, RegisterId>,
+    ) {
+        if ctx.defer_stack.len() > base {
+            let scoped: Vec<HirExpr> = ctx.defer_stack.drain(base..).collect();
+            for d in scoped.into_iter().rev() {
+                self.lower_expr(&d, ctx, var_map);
+            }
+        }
+    }
+
+    fn value_type_and_struct(&self, val: &AirValue, ctx: &LoweringCtx) -> (Option<Type>, Option<String>) {
+        match val {
+            AirValue::ConstString(_) => (Some(Type::Primitive(PrimitiveType::String)), None),
+            AirValue::ConstFloat(_) => (Some(Type::Primitive(PrimitiveType::F64)), None),
+            AirValue::ConstBool(_) => (Some(Type::Primitive(PrimitiveType::Bool)), None),
+            AirValue::Register(r) => {
+                let sname = ctx.reg_structs.get(r).cloned();
+                let ty = ctx.reg_types.get(r).cloned().or_else(|| {
+                    sname.as_ref().map(|s| Type::Struct { name: s.clone(), fields: HashMap::new(), methods: HashMap::new() })
+                });
+                (ty, sname)
+            }
+            _ => (None, None),
+        }
     }
 }

@@ -92,6 +92,19 @@ int32_t arca_map_contains(int64_t handle, const char* key) {
     return 0;
 }
 
+int32_t arca_map_remove(int64_t handle, const char* key) {
+    if (!handle || !key) return 0;
+    ArcaMap* m = (ArcaMap*)handle;
+    for (int64_t i = 0; i < m->len; i++) {
+        if (strcmp(m->entries[i].key, key) == 0) {
+            free(m->entries[i].key);
+            m->entries[i] = m->entries[--m->len];
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int64_t arca_map_len(int64_t handle) {
     if (!handle) return 0;
     return ((ArcaMap*)handle)->len;
@@ -101,6 +114,108 @@ void arca_map_free(int64_t handle) {
     if (!handle) return;
     ArcaMap* m = (ArcaMap*)handle;
     for (int64_t i = 0; i < m->len; i++) free(m->entries[i].key);
+    free(m->entries);
+    free(m);
+}
+
+typedef struct { char* key; char* val; } StrMapEntry;
+typedef struct { StrMapEntry* entries; int64_t len; int64_t cap; } ArcaStrMap;
+
+static const char* smap_tls_dup(const char* s) {
+    if (!s) return "";
+    static _Thread_local char slots[16][4096];
+    static _Thread_local int idx = 0;
+    char* b = slots[idx];
+    idx = (idx + 1) & 15;
+    size_t n = strlen(s);
+    if (n > 4095) n = 4095;
+    memcpy(b, s, n);
+    b[n] = '\0';
+    return b;
+}
+
+int64_t arca_smap_new(void) {
+    ArcaStrMap* m = (ArcaStrMap*)calloc(1, sizeof(ArcaStrMap));
+    return (int64_t)m;
+}
+
+void arca_smap_set(int64_t handle, const char* key, const char* val) {
+    if (!handle || !key) return;
+    const char* v = val ? val : "";
+    ArcaStrMap* m = (ArcaStrMap*)handle;
+    for (int64_t i = 0; i < m->len; i++) {
+        if (strcmp(m->entries[i].key, key) == 0) {
+            free(m->entries[i].val);
+            m->entries[i].val = strdup(v);
+            return;
+        }
+    }
+    if (m->len >= m->cap) {
+        m->cap = m->cap ? m->cap * 2 : 16;
+        m->entries = (StrMapEntry*)realloc(m->entries, (size_t)m->cap * sizeof(StrMapEntry));
+    }
+    m->entries[m->len].key = strdup(key);
+    m->entries[m->len].val = strdup(v);
+    m->len++;
+}
+
+const char* arca_smap_get(int64_t handle, const char* key) {
+    if (!handle || !key) return "";
+    ArcaStrMap* m = (ArcaStrMap*)handle;
+    for (int64_t i = 0; i < m->len; i++) {
+        if (strcmp(m->entries[i].key, key) == 0) return smap_tls_dup(m->entries[i].val);
+    }
+    return "";
+}
+
+int32_t arca_smap_contains(int64_t handle, const char* key) {
+    if (!handle || !key) return 0;
+    ArcaStrMap* m = (ArcaStrMap*)handle;
+    for (int64_t i = 0; i < m->len; i++) {
+        if (strcmp(m->entries[i].key, key) == 0) return 1;
+    }
+    return 0;
+}
+
+int32_t arca_smap_remove(int64_t handle, const char* key) {
+    if (!handle || !key) return 0;
+    ArcaStrMap* m = (ArcaStrMap*)handle;
+    for (int64_t i = 0; i < m->len; i++) {
+        if (strcmp(m->entries[i].key, key) == 0) {
+            free(m->entries[i].key);
+            free(m->entries[i].val);
+            m->entries[i] = m->entries[--m->len];
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int64_t arca_smap_len(int64_t handle) {
+    return handle ? ((ArcaStrMap*)handle)->len : 0;
+}
+
+const char* arca_smap_key_at(int64_t handle, int64_t idx) {
+    if (!handle) return "";
+    ArcaStrMap* m = (ArcaStrMap*)handle;
+    if (idx < 0 || idx >= m->len) return "";
+    return smap_tls_dup(m->entries[idx].key);
+}
+
+const char* arca_smap_val_at(int64_t handle, int64_t idx) {
+    if (!handle) return "";
+    ArcaStrMap* m = (ArcaStrMap*)handle;
+    if (idx < 0 || idx >= m->len) return "";
+    return smap_tls_dup(m->entries[idx].val);
+}
+
+void arca_smap_free(int64_t handle) {
+    if (!handle) return;
+    ArcaStrMap* m = (ArcaStrMap*)handle;
+    for (int64_t i = 0; i < m->len; i++) {
+        free(m->entries[i].key);
+        free(m->entries[i].val);
+    }
     free(m->entries);
     free(m);
 }

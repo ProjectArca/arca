@@ -195,8 +195,19 @@ int64_t arca_map_new(void);
 void arca_map_insert(int64_t handle, const char* key, int64_t val);
 int64_t arca_map_get(int64_t handle, const char* key);
 int32_t arca_map_contains(int64_t handle, const char* key);
+int32_t arca_map_remove(int64_t handle, const char* key);
 int64_t arca_map_len(int64_t handle);
 void arca_map_free(int64_t handle);
+
+int64_t arca_smap_new(void);
+void arca_smap_set(int64_t handle, const char* key, const char* val);
+const char* arca_smap_get(int64_t handle, const char* key);
+int32_t arca_smap_contains(int64_t handle, const char* key);
+int32_t arca_smap_remove(int64_t handle, const char* key);
+int64_t arca_smap_len(int64_t handle);
+const char* arca_smap_key_at(int64_t handle, int64_t idx);
+const char* arca_smap_val_at(int64_t handle, int64_t idx);
+void arca_smap_free(int64_t handle);
 
 int64_t arca_set_new(void);
 void arca_set_add(int64_t handle, const char* key);
