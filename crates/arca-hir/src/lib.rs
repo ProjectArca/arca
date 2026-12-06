@@ -137,6 +137,15 @@ pub struct HirProgram {
     pub externs: Vec<HirExternFn>,
 }
 
+/// `export` only changes visibility; lowering treats the wrapped declaration
+/// as if it were written without the keyword.
+fn unwrap_export(decl: &Decl) -> &Decl {
+    match decl {
+        Decl::Export { decl, .. } => decl,
+        other => other,
+    }
+}
+
 pub struct Lowerer {
     structs: HashMap<String, HirStruct>,
     enums: HashMap<String, HashMap<String, i64>>,
@@ -157,7 +166,7 @@ impl Lowerer {
     pub fn lower_program(mut self, program: &Program) -> HirProgram {
         // Collect enums
         for decl in &program.declarations {
-            if let Decl::Enum { name, variants, .. } = decl {
+            if let Decl::Enum { name, variants, .. } = unwrap_export(decl) {
                 let mut vmap = HashMap::new();
                 for (idx, v) in variants.iter().enumerate() {
                     vmap.insert(v.name.clone(), idx as i64);
@@ -168,7 +177,7 @@ impl Lowerer {
 
         // First pass: collect struct definitions
         for decl in &program.declarations {
-            if let Decl::Struct { name, fields, methods, .. } = decl {
+            if let Decl::Struct { name, fields, methods, .. } = unwrap_export(decl) {
                 let mut method_map = HashMap::new();
                 for m in methods {
                     let hir_m = self.lower_fn(m);
@@ -188,7 +197,7 @@ impl Lowerer {
         // Second pass: lower extend blocks by merging into target structs
         let mut extensions: HashMap<String, Vec<HirFn>> = HashMap::new();
         for decl in &program.declarations {
-            if let Decl::Extend { target_name, methods, .. } = decl {
+            if let Decl::Extend { target_name, methods, .. } = unwrap_export(decl) {
                 let mut hir_methods = Vec::new();
                 for m in methods {
                     hir_methods.push(self.lower_fn(m));
@@ -210,7 +219,7 @@ impl Lowerer {
 
         // Third pass: lower top-level functions
         for decl in &program.declarations {
-            if let Decl::Fn(fndecl) = decl {
+            if let Decl::Fn(fndecl) = unwrap_export(decl) {
                 let hir_fn = self.lower_fn(fndecl);
                 self.functions.insert(fndecl.name.clone(), hir_fn);
             }
@@ -218,7 +227,7 @@ impl Lowerer {
 
         // Fourth pass: collect extern declarations
         for decl in &program.declarations {
-            if let Decl::Extern { name, params, return_type, body, .. } = decl {
+            if let Decl::Extern { name, params, return_type, body, .. } = unwrap_export(decl) {
                 self.externs.push(HirExternFn {
                     name: name.clone(),
                     params: params.clone(),

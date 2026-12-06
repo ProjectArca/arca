@@ -77,3 +77,42 @@ fn process_user(user: User) {
         panic!("Expected HirExpr::Move for move(user)");
     }
 }
+
+/// Regression: `export` used to make the Lowerer skip the declaration entirely,
+/// so every exported fn/struct/enum vanished from the program.
+#[test]
+fn test_exported_declarations_are_lowered() {
+    let src = r#"
+export struct Box {
+    v: i64
+}
+
+export enum Color {
+    Red,
+    Green
+}
+
+export fn make(v: i64) -> Box {
+    Box { v: v }
+}
+
+export extern fn arca_exported_extern(v: i64) -> i64
+
+fn main() {
+    let b = make(1)
+}
+"#;
+    let mut parser = Parser::new(Lexer::new(src));
+    let program = parser.parse_program();
+    assert!(parser.diagnostics().is_empty(), "{:?}", parser.diagnostics());
+
+    let hir = Lowerer::new().lower_program(&program);
+
+    assert!(hir.structs.contains_key("Box"), "export struct was dropped");
+    assert!(hir.enums.contains_key("Color"), "export enum was dropped");
+    assert!(hir.functions.contains_key("make"), "export fn was dropped");
+    assert!(
+        hir.externs.iter().any(|e| e.name == "arca_exported_extern"),
+        "export extern fn was dropped"
+    );
+}
