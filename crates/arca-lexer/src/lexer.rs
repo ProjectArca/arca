@@ -7,7 +7,10 @@ use std::str::CharIndices;
 
 pub struct Lexer<'a> {
     source: &'a str,
+    /// Iterator over the remaining source. It yields offsets RELATIVE to
+    /// `chars_base`, so `current_byte` must always add the base back.
     chars: Peekable<CharIndices<'a>>,
+    chars_base: usize,
     current_byte: usize,
     line: usize,
     column: usize,
@@ -25,6 +28,7 @@ impl<'a> Lexer<'a> {
         Self {
             source: source_clean,
             chars: source_clean.char_indices().peekable(),
+            chars_base: 0,
             current_byte: 0,
             line: 1,
             column: 1,
@@ -44,6 +48,7 @@ impl<'a> Lexer<'a> {
         self.current_byte = byte;
         self.line = line;
         self.column = column;
+        self.chars_base = byte;
         self.chars = self.source[byte..].char_indices().peekable();
     }
 
@@ -53,7 +58,7 @@ impl<'a> Lexer<'a> {
 
     fn next_char(&mut self) -> Option<char> {
         if let Some((idx, c)) = self.chars.next() {
-            self.current_byte = idx + c.len_utf8();
+            self.current_byte = self.chars_base + idx + c.len_utf8();
             if c == '\n' {
                 self.line += 1;
                 self.column = 1;

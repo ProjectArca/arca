@@ -65,3 +65,41 @@ fn test_operators_and_delimiters() {
     assert_eq!(tokens[23].kind, TokenKind::ColonColon);
     assert_eq!(tokens[24].kind, TokenKind::Eof);
 }
+
+/// Regression: `restore` re-based the iterator without an absolute base, so after
+/// the second backtracked paren group `current_byte` (and every span after it)
+/// was relative to the wrong offset and the lexer read tokens from elsewhere.
+#[test]
+fn test_save_restore_keeps_absolute_offsets() {
+    let src = "fn main() {\n    let a = (1 + 2) * (3 + 4)\n    let b = (5 + 6) * (7 + 8)\n}";
+    let mut lexer = Lexer::new(src);
+
+    // Walk to the end of the source, saving and restoring at every step. The
+    // token stream must be identical to an uninterrupted scan.
+    let straight = Lexer::new(src).tokenize_all();
+    let mut walked = Vec::new();
+    loop {
+        let saved = lexer.save();
+        let tok = lexer.next_token();
+        let is_eof = tok.kind == TokenKind::Eof;
+        walked.push(tok);
+        // Second pass over the same token from the restored position.
+        lexer.restore(saved);
+        let again = lexer.next_token();
+        if let Some(last) = walked.last_mut() {
+            assert_eq!(last.kind, again.kind);
+            assert_eq!(last.span.start, again.span.start, "span start drifted after restore");
+            assert_eq!(last.span.end, again.span.end, "span end drifted after restore");
+        }
+        if is_eof {
+            break;
+        }
+    }
+    let kinds: Vec<TokenKind> = walked.iter().map(|t| t.kind.clone()).collect();
+    let straight_kinds: Vec<TokenKind> = straight.iter().map(|t| t.kind.clone()).collect();
+    assert_eq!(kinds, straight_kinds);
+    for (a, b) in walked.iter().zip(straight.iter()) {
+        assert_eq!(a.span.start, b.span.start, "absolute offsets must match a straight scan");
+        assert_eq!(a.span.end, b.span.end);
+    }
+}
