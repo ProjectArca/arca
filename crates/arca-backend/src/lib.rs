@@ -380,8 +380,16 @@ impl CodeGenerator {
                 for instr in &block.instructions {
                     if let AirInstruction::Call { fn_name, .. } = instr {
                         let safe = fn_name.replace('.', "_");
+                        let is_external_lib = fn_name.starts_with("arca_sqlite_")
+                            || fn_name.starts_with("arca_web_")
+                            || fn_name.starts_with("arca_crypto_")
+                            || fn_name.starts_with("arca_desk_")
+                            || fn_name.starts_with("arca_native_")
+                            || fn_name.starts_with("arca_simd_")
+                            || fn_name.starts_with("arca_frame_")
+                            || fn_name.starts_with("arca_csprng_");
                         if !defined_fns.contains(fn_name) && !fn_name.starts_with("__arca_")
-                            && !fn_name.starts_with("arca_")
+                            && (!fn_name.starts_with("arca_") || is_external_lib)
                             && fn_name != "println" && fn_name != "print"
                             && fn_name != "sqrt" && fn_name != "sin" && fn_name != "cos" && fn_name != "abs"
                             && fn_name != "pow" && fn_name != "rand"
@@ -417,7 +425,31 @@ impl CodeGenerator {
             }
         }
         for fn_name in &extern_fns {
-            self.emit(&format!("int64_t {}();\n", fn_name));
+            let ret = if matches!(
+                fn_name.as_str(),
+                "arca_sqlite_finalize"
+                    | "arca_sqlite_close"
+                    | "arca_sqlite_pool_release"
+                    | "arca_frame_arena_reset"
+                    | "arca_frame_arena_free"
+                    | "arca_desk_destroy"
+            ) {
+                "void"
+            } else if matches!(
+                fn_name.as_str(),
+                "arca_sqlite_errmsg"
+                    | "arca_sqlite_col_str"
+                    | "arca_web_query_get"
+                    | "arca_web_mime_type"
+                    | "arca_crypto_sha256_hex"
+                    | "arca_crypto_hmac_sha256_hex"
+                    | "arca_desk_ipc_dispatch"
+            ) {
+                "const char*"
+            } else {
+                "int64_t"
+            };
+            self.emit(&format!("{} {}();\n", ret, fn_name));
         }
         self.emit("\n");
 
@@ -523,7 +555,9 @@ impl CodeGenerator {
                             || fn_name == "arca_future_complete"
                             || fn_name == "info" || fn_name == "warn" || fn_name == "error" || fn_name == "debug"
                             || fn_name == "__arca_assert_eq" || fn_name == "__arca_assert_throw" || fn_name == "__arca_match_snapshot"
-                            || fn_name == "arca_request_arena_reset" || fn_name == "arca_arena_reset" || fn_name == "arca_arena_destroy";
+                            || fn_name == "arca_request_arena_reset" || fn_name == "arca_arena_reset" || fn_name == "arca_arena_destroy"
+                            || fn_name == "arca_sqlite_finalize" || fn_name == "arca_sqlite_close" || fn_name == "arca_sqlite_pool_release"
+                            || fn_name == "arca_frame_arena_reset" || fn_name == "arca_frame_arena_free" || fn_name == "arca_desk_destroy";
                         if is_void { None } else { *target }
                     }
                     AirInstruction::StructInit { target, struct_name, fields } => {
