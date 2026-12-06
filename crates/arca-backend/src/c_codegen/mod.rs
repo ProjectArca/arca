@@ -106,10 +106,17 @@ impl CodeGenerator {
             self.emit("\n");
         }
 
-        if module.functions.contains_key("main") {
+        if let Some(main_fn) = module.functions.get("main") {
+            let init_args = if self.no_std { "" } else { "  arca_set_args(argc, argv);\n" };
+            let ret_ctype = self.type_to_c(&main_fn.return_type);
+            let body = if Self::is_integral_ctype(&ret_ctype) {
+                format!("  return (int){}();\n", self.p("arca_main"))
+            } else {
+                format!("  {}();\n  return 0;\n", self.p("arca_main"))
+            };
             self.emit(&format!(
-                "int main(int argc, char** argv) {{\n  {}();\n  return 0;\n}}\n",
-                self.p("arca_main")
+                "int main(int argc, char** argv) {{\n{}{}}}\n",
+                init_args, body
             ));
         }
 

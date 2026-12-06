@@ -29,6 +29,13 @@ impl AirBuilder {
                         if let Some(sname) = self.known_struct_vars.get(name).or_else(|| self.param_structs.get(name)) {
                             ctx.reg_structs.insert(target, sname.clone());
                         }
+                        if let Type::ErrorUnion(v) = &ty {
+                            if let Some(Type::Struct { name: ok_s, .. }) = v.first() {
+                                if self.struct_names.contains(ok_s) {
+                                    ctx.eu_ok_structs.insert(target, ok_s.clone());
+                                }
+                            }
+                        }
                         if !matches!(ty, Type::Primitive(PrimitiveType::I64)) {
                             ctx.reg_types.insert(target, ty);
                         }
@@ -73,6 +80,17 @@ impl AirBuilder {
             }
             HirExpr::Member { object, property, .. } => {
                 let obj_val = self.lower_expr(object, ctx, var_map);
+                let obj_struct = match &**object {
+                    HirExpr::VarRef(n) => self.known_struct_vars.get(n).or_else(|| self.param_structs.get(n)).cloned(),
+                    _ => match obj_val {
+                        AirValue::Register(r) => ctx.reg_structs.get(&r).cloned(),
+                        _ => None,
+                    },
+                };
+                let eu_struct = match obj_val {
+                    AirValue::Register(r) => ctx.eu_ok_structs.get(&r).cloned(),
+                    _ => None,
+                };
                 let obj_reg = match obj_val {
                     AirValue::Register(r) => r,
                     _ => {
@@ -84,6 +102,19 @@ impl AirBuilder {
                 };
                 let target = self.fresh_reg();
                 ctx.current.push(AirInstruction::FieldLoad { target, object: obj_reg, field: property.clone() });
+                let result_struct = if property == "ok" {
+                    eu_struct
+                } else {
+                    obj_struct.and_then(|os| self.struct_fields.get(&(os, property.clone())).cloned())
+                };
+                if let Some(sname) = result_struct {
+                    ctx.reg_structs.insert(target, sname.clone());
+                    ctx.reg_types.insert(target, Type::Struct {
+                        name: sname,
+                        fields: HashMap::new(),
+                        methods: HashMap::new(),
+                    });
+                }
                 AirValue::Register(target)
             }
             HirExpr::If { cond, then_branch, else_branch } => self.lower_if(cond, then_branch, else_branch.as_deref(), ctx, var_map),
@@ -258,6 +289,10 @@ impl AirBuilder {
             ctx.reg_types.insert(propagated, hir_type_to_air_type(ret));
         }
         self.emit_try_pops(ctx, ctx.try_depth);
+        let defers = ctx.defer_stack.clone();
+        for d in defers.into_iter().rev() {
+            self.lower_expr(&d, ctx, var_map);
+        }
         ctx.set_terminator_and_switch(AirTerminator::Ret(Some(AirValue::Register(propagated))), ok_bb);
         let unwrapped = self.fresh_reg();
         if let AirValue::Register(r) = &val {

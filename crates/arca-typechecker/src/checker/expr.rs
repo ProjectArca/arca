@@ -58,10 +58,14 @@ impl TypeChecker {
             HirExpr::Member { object, property, .. } => {
                 let obj_ty = self.infer_expr(object);
                 match obj_ty {
-                    Type::Struct { fields, methods, .. } => {
-                        if let Some(fty) = fields.get(property) {
+                    Type::Struct { name, fields, methods } => {
+                        let (live_fields, live_methods) = match self.env.structs.get(&name) {
+                            Some(Type::Struct { fields: f, methods: m, .. }) => (f.clone(), m.clone()),
+                            _ => (fields, methods),
+                        };
+                        if let Some(fty) = live_fields.get(property) {
                             fty.clone()
-                        } else if let Some(mty) = methods.get(property) {
+                        } else if let Some(mty) = live_methods.get(property) {
                             Type::Fn(mty.clone())
                         } else {
                             self.diagnostics.push(

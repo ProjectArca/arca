@@ -30,23 +30,19 @@ impl TypeChecker {
     }
 
     pub fn check_program(&mut self, hir: &HirProgram) -> Vec<Diagnostic> {
+        for name in hir.structs.keys() {
+            self.env.structs.insert(
+                name.clone(),
+                Type::Struct { name: name.clone(), fields: HashMap::new(), methods: HashMap::new() },
+            );
+        }
+
         for (name, hir_struct) in &hir.structs {
             let mut field_types = HashMap::new();
             for f in &hir_struct.fields {
                 let ty = self.resolve_ast_type(&f.type_ann);
                 field_types.insert(f.name.clone(), ty);
             }
-            self.env.structs.insert(
-                name.clone(),
-                Type::Struct { name: name.clone(), fields: field_types, methods: HashMap::new() },
-            );
-        }
-
-        for (name, hir_struct) in &hir.structs {
-            let field_types = match self.env.structs.get(name) {
-                Some(Type::Struct { fields, .. }) => fields.clone(),
-                _ => HashMap::new(),
-            };
             let mut method_types = HashMap::new();
             self.env.current_struct = Some(name.clone());
             for (mname, mfn) in &hir_struct.methods {
@@ -61,6 +57,21 @@ impl TypeChecker {
                 name.clone(),
                 Type::Struct { name: name.clone(), fields: field_types, methods: method_types },
             );
+        }
+
+        // Refresh field types so nested struct fields see populated methods on other structs.
+        for (name, hir_struct) in &hir.structs {
+            let mut field_types = HashMap::new();
+            for f in &hir_struct.fields {
+                let ty = self.resolve_ast_type(&f.type_ann);
+                field_types.insert(f.name.clone(), ty);
+            }
+            if let Some(Type::Struct { methods, .. }) = self.env.structs.get(name).cloned() {
+                self.env.structs.insert(
+                    name.clone(),
+                    Type::Struct { name: name.clone(), fields: field_types, methods },
+                );
+            }
         }
 
         for (name, hir_fn) in &hir.functions {

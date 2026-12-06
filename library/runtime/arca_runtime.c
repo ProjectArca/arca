@@ -281,7 +281,18 @@ const char* arca_current_dir(void) {
     char* cwd = getcwd(NULL, 0);
     return cwd ? cwd : "";
 }
-const char* arca_env_args(int index) { (void)index; return ""; }
+static int g_arca_argc = 0;
+static char** g_arca_argv = NULL;
+
+void arca_set_args(int argc, char** argv) {
+    g_arca_argc = argc;
+    g_arca_argv = argv;
+}
+int32_t arca_env_argc(void) { return (int32_t)g_arca_argc; }
+const char* arca_env_args(int index) {
+    if (index < 0 || index >= g_arca_argc || !g_arca_argv || !g_arca_argv[index]) return "";
+    return g_arca_argv[index];
+}
 
 const char* arca_stdin_read_line(void) {
     static char buf[4096];

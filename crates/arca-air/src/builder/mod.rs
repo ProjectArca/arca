@@ -94,6 +94,7 @@ pub struct AirBuilder {
     pub(crate) fn_sigs: HashMap<String, FnSig>,
     pub(crate) extern_sigs: HashMap<String, Option<TypeAnnotation>>,
     pub(crate) struct_names: HashSet<String>,
+    pub(crate) struct_fields: HashMap<(String, String), String>,
     pub(crate) param_structs: HashMap<String, String>,
     pub(crate) current_struct: Option<String>,
     pub(crate) current_ret_ann: Option<TypeAnnotation>,
@@ -106,7 +107,7 @@ impl AirBuilder {
             known_struct_vars: HashMap::new(), enum_map: HashMap::new(),
             extra_functions: HashMap::new(), spawn_counter: 0,
             fn_sigs: HashMap::new(), extern_sigs: HashMap::new(),
-            struct_names: HashSet::new(), param_structs: HashMap::new(),
+            struct_names: HashSet::new(), struct_fields: HashMap::new(), param_structs: HashMap::new(),
             current_struct: None, current_ret_ann: None,
         }
     }
@@ -126,11 +127,21 @@ impl AirBuilder {
     fn collect_signatures(&mut self, hir: &HirProgram) {
         self.fn_sigs.clear();
         self.struct_names.clear();
+        self.struct_fields.clear();
         for (name, f) in &hir.functions {
             self.fn_sigs.insert(name.clone(), FnSig { ret: f.return_type.clone() });
         }
-        for (sname, s) in &hir.structs {
+        for sname in hir.structs.keys() {
             self.struct_names.insert(sname.clone());
+        }
+        for (sname, s) in &hir.structs {
+            for f in &s.fields {
+                if let TypeAnnotation::Named(ft) = &f.type_ann {
+                    if self.struct_names.contains(ft) {
+                        self.struct_fields.insert((sname.clone(), f.name.clone()), ft.clone());
+                    }
+                }
+            }
             for (mname, m) in &s.methods {
                 self.fn_sigs.insert(format!("{}.{}", sname, mname), FnSig { ret: m.return_type.clone() });
             }
@@ -308,7 +319,7 @@ impl AirBuilder {
             HirStmt::Return(opt_expr) => {
                 let ret_val = opt_expr.as_ref().map(|e| self.lower_expr(e, ctx, var_map));
                 self.emit_try_pops(ctx, ctx.try_depth);
-                let defers = std::mem::take(&mut ctx.defer_stack);
+                let defers = ctx.defer_stack.clone();
                 for d in defers.into_iter().rev() {
                     self.lower_expr(&d, ctx, var_map);
                 }
@@ -367,18 +378,12 @@ pub fn annotation_to_type(ann: &TypeAnnotation) -> Type {
 pub(crate) fn hir_type_to_air_type(ann: &TypeAnnotation) -> Type {
     match ann {
         TypeAnnotation::Named(name) => match name.as_str() {
-            "i8" => Type::Primitive(PrimitiveType::I8),
-            "i16" => Type::Primitive(PrimitiveType::I16),
-            "i32" => Type::Primitive(PrimitiveType::I32),
-            "i64" | "int" => Type::Primitive(PrimitiveType::I64),
-            "u8" => Type::Primitive(PrimitiveType::U8),
-            "u16" => Type::Primitive(PrimitiveType::U16),
-            "u32" => Type::Primitive(PrimitiveType::U32),
-            "u64" => Type::Primitive(PrimitiveType::U64),
-            "f32" => Type::Primitive(PrimitiveType::F32),
-            "f64" => Type::Primitive(PrimitiveType::F64),
-            "bool" => Type::Primitive(PrimitiveType::Bool),
-            "string" => Type::Primitive(PrimitiveType::String),
+            "i8" => Type::Primitive(PrimitiveType::I8), "i16" => Type::Primitive(PrimitiveType::I16),
+            "i32" => Type::Primitive(PrimitiveType::I32), "i64" | "int" => Type::Primitive(PrimitiveType::I64),
+            "u8" => Type::Primitive(PrimitiveType::U8), "u16" => Type::Primitive(PrimitiveType::U16),
+            "u32" => Type::Primitive(PrimitiveType::U32), "u64" => Type::Primitive(PrimitiveType::U64),
+            "f32" => Type::Primitive(PrimitiveType::F32), "f64" => Type::Primitive(PrimitiveType::F64),
+            "bool" => Type::Primitive(PrimitiveType::Bool), "string" => Type::Primitive(PrimitiveType::String),
             "void" => Type::Primitive(PrimitiveType::Void),
             custom => Type::Struct { name: custom.to_string(), fields: HashMap::new(), methods: HashMap::new() },
         },
