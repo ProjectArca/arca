@@ -73,3 +73,38 @@ fn test_error_union_end_to_end_codegen() {
     assert!(c_code.contains(".is_err = true"));
     assert!(c_code.contains(".is_err = false"));
 }
+
+#[test]
+fn test_wasm_wat_no_std_and_ts_bindings() {
+    use arca_air::{AirFunction, AirTerminator, AirValue, BasicBlock, BlockId, RegisterId};
+    use arca_typechecker::{PrimitiveType, Type};
+
+    let mut module = AirModule::new("wasm_mod".into());
+    module.functions.insert(
+        "add_one".into(),
+        AirFunction {
+            name: "add_one".into(),
+            params: vec![("x".into(), Type::Primitive(PrimitiveType::I64))],
+            param_registers: vec![RegisterId(0)],
+            return_type: Type::Primitive(PrimitiveType::I64),
+            blocks: vec![BasicBlock {
+                id: BlockId(0),
+                instructions: vec![],
+                terminator: AirTerminator::Ret(Some(AirValue::ConstInt(42))),
+            }],
+            entry_block: BlockId(0),
+        },
+    );
+
+    let mut cg = CodeGenerator::new(BackendKind::C, TargetArch::Wasm).with_no_std(true);
+    let c_nostd = cg.generate_c_from_air(&module);
+    assert!(!c_nostd.contains("arca_runtime.h"));
+    assert!(c_nostd.contains("<stdint.h>"));
+
+    let wat = cg.generate_wasm_wat_from_air(&module);
+    assert!(wat.contains("(module"));
+    assert!(wat.contains("(func $add_one (export \"add_one\")"));
+
+    let dts = CodeGenerator::generate_ts_bindings(&module);
+    assert!(dts.contains("export function add_one(x: number): Promise<number>;"));
+}

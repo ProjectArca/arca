@@ -590,6 +590,9 @@ fn main() {
             let target = &args[2];
             let backend_flag = args.iter().find(|a| a.starts_with("--backend=")).map(|a| &a[10..]).unwrap_or("c");
             let cc_override = args.iter().find(|a| a.starts_with("--cc=")).map(|a| &a[5..]);
+            let no_std = args.iter().any(|a| a == "--no-std");
+            let emit_dts = args.iter().any(|a| a == "--emit-dts");
+            let embed_dir = args.iter().find(|a| a.starts_with("--embed-dir=")).map(|a| &a[12..]);
 
             let source = fs::read_to_string(target).unwrap_or_else(|e| {
                 eprintln!("Error: failed to read '{}': {}", target, e);
@@ -621,28 +624,62 @@ fn main() {
                     let mut air_builder = AirBuilder::new();
                     let mut air_module = air_builder.build_module(&hir);
                     arca_air::AirOptimizer::optimize_module(&mut air_module);
-                    let mut cg = CodeGenerator::new(BackendKind::C, TargetArch::Arm64).with_source_file(target);
-                    let c_code = cg.generate_c_from_air(&air_module);
+                    if emit_dts {
+                        let dts = CodeGenerator::generate_ts_bindings(&air_module);
+                        fs::create_dir_all("build").ok();
+                        fs::write("build/api.d.ts", &dts).ok();
+                        println!("[arca-backend] Emitted build/api.d.ts");
+                    }
+                    let mut cg = CodeGenerator::new(BackendKind::C, TargetArch::Arm64)
+                        .with_source_file(target)
+                        .with_no_std(no_std);
+                    let mut c_code = cg.generate_c_from_air(&air_module);
+                    if let Some(edir) = embed_dir {
+                        match CodeGenerator::emit_embedded_dir_c(Path::new(edir)) {
+                            Ok(assets_c) => {
+                                c_code.push('\n');
+                                c_code.push_str(&assets_c);
+                                println!("[arca-backend] Embedded static assets from '{}'", edir);
+                            }
+                            Err(e) => {
+                                eprintln!("Error embedding '{}': {}", edir, e);
+                                process::exit(1);
+                            }
+                        }
+                    }
                     fs::create_dir_all("build").ok();
                     fs::write("build/output.c", &c_code).ok();
                     let (cc_bin, cc_args) = resolve_c_compiler(cc_override);
-                    let rt_objs = ensure_runtime_cached(&cc_bin, &cc_args);
-                    let cs_objs = collect_manifest_c_objects(&cc_bin, &cc_args, target);
                     let mut cmd = process::Command::new(&cc_bin);
-                    cmd.args(&cc_args)
-                        .args(SAFE_C_FLAGS)
-                        .args(&["build/output.c", "-I", "library/runtime", "-o", "build/output"]);
-                    for o in rt_objs.iter().chain(cs_objs.iter()) {
-                        cmd.arg(o);
+                    cmd.args(&cc_args).args(SAFE_C_FLAGS);
+                    if no_std {
+                        cmd.args(&["-ffreestanding", "-c", "build/output.c", "-o", "build/output.o"]);
+                    } else {
+                        let rt_objs = ensure_runtime_cached(&cc_bin, &cc_args);
+                        let cs_objs = collect_manifest_c_objects(&cc_bin, &cc_args, target);
+                        cmd.args(&["build/output.c", "-I", "library/runtime", "-o", "build/output"]);
+                        for o in rt_objs.iter().chain(cs_objs.iter()) {
+                            cmd.arg(o);
+                        }
+                        cmd.args(&["-lpthread", "-lm"]);
                     }
-                    cmd.args(&["-lpthread", "-lm"]);
                     let status = cmd.status();
                     println!("[arca-backend] C Backend ({}): Emitted build/output.c", if cc_args.is_empty() { cc_bin.clone() } else { format!("{} {}", cc_bin, cc_args.join(" ")) });
                     if let Ok(s) = status {
-                        if s.success() {
+                        if s.success() && !no_std {
                             println!("[arca-backend] Linked native binary: build/output");
                         }
                     }
+                }
+                "wasm" => {
+                    let mut air_builder = AirBuilder::new();
+                    let mut air_module = air_builder.build_module(&hir);
+                    arca_air::AirOptimizer::optimize_module(&mut air_module);
+                    let mut cg = CodeGenerator::new(BackendKind::C, TargetArch::Wasm).with_no_std(true);
+                    let wat = cg.generate_wasm_wat_from_air(&air_module);
+                    fs::create_dir_all("build").ok();
+                    fs::write("build/output.wat", &wat).ok();
+                    println!("[arca-backend] WASM Backend: Emitted build/output.wat");
                 }
                 "llvm" => {
                     let mut air_builder = AirBuilder::new();
