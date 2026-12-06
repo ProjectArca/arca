@@ -199,6 +199,9 @@ impl CodeGenerator {
                 } else if fn_name.ends_with("_to_str") || fn_name.ends_with("user_json") || fn_name.ends_with("users_json")
                     || fn_name.starts_with("build_") || fn_name == "hash" || fn_name == "list_users"
                     || fn_name == "__arca_str_trim"
+                    || fn_name == "arca_crypto_sha256_hex" || fn_name == "arca_crypto_hmac_sha256_hex"
+                    || fn_name == "arca_sqlite_errmsg" || fn_name == "arca_sqlite_col_str"
+                    || fn_name == "arca_web_query_get" || fn_name == "arca_web_mime_type" || fn_name == "arca_desk_ipc_dispatch"
                     || fn_name == "env_get" || fn_name == "arca_env_get" || fn_name == "env" || fn_name == "stdin_read_line"
                     || fn_name.starts_with("arca_path_") || fn_name.starts_with("path_")
                     || fn_name == "json_stringify" || fn_name == "compress" || fn_name == "sha256"
