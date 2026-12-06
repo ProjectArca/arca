@@ -4,8 +4,10 @@
   "scopeName": "source.arca",
   "patterns": [
     { "include": "#comments" },
+    { "include": "#template-strings" },
     { "include": "#strings" },
     { "include": "#keywords" },
+    { "include": "#operators" },
     { "include": "#types" },
     { "include": "#numbers" },
     { "include": "#functions" }
@@ -17,21 +19,45 @@
         { "name": "comment.block.arca", "begin": "/\\*", "end": "\\*/" }
       ]
     },
+    "template-strings": {
+      "name": "string.template.arca",
+      "begin": "`",
+      "end": "`",
+      "patterns": [
+        { "name": "constant.character.escape.arca", "match": "\\\\." },
+        {
+          "name": "meta.embedded.line.arca",
+          "begin": "\\$\\{",
+          "beginCaptures": { "0": { "name": "punctuation.definition.template-expression.begin.arca" } },
+          "end": "\\}",
+          "endCaptures": { "0": { "name": "punctuation.definition.template-expression.end.arca" } },
+          "patterns": [
+            { "include": "#strings" },
+            { "include": "#numbers" },
+            { "include": "#keywords" },
+            { "include": "#operators" },
+            { "include": "#functions" }
+          ]
+        }
+      ]
+    },
     "strings": {
       "name": "string.quoted.double.arca",
       "begin": "\"",
       "end": "\"",
-      "patterns": [{ "name": "constant.character.escape.arca", "match": "\\\\." }]
+      "patterns": [
+        { "name": "constant.character.escape.arca", "match": "\\\\." }
+      ]
     },
     "keywords": {
       "patterns": [
         {
           "name": "keyword.control.arca",
-          "match": "\\b(if|else|while|for|foreach|loop|match|return|break|continue|try|catch|throw|defer|spawn|async|await)\\b"
+          "match": "\\b(if|else|while|loop|match|return|break|continue|try|catch|throw|defer|spawn|fail|test)\\b"
         },
         {
           "name": "keyword.declaration.arca",
-          "match": "\\b(fn|let|const|mut|struct|enum|interface|implements|extend|impl|capability|extern|import|export|from|type|dyn|comptime|unsafe)\\b"
+          "match": "\\b(fn|let|const|mut|struct|enum|interface|implements|extend|extern|import|export|from|dyn|comptime|ref|ptr)\\b"
         },
         {
           "name": "constant.language.arca",
@@ -39,17 +65,31 @@
         }
       ]
     },
+    "operators": {
+      "patterns": [
+        { "name": "keyword.operator.error-union.arca", "match": "!" },
+        { "name": "keyword.operator.try-propagate.arca", "match": "\\?" },
+        { "name": "keyword.operator.arrow.arca", "match": "->|=>" },
+        { "name": "keyword.operator.assignment.arca", "match": "\\+=|-=|\\*=|/=|=" },
+        { "name": "keyword.operator.comparison.arca", "match": "==|!=|<=|>=|<|>" }
+      ]
+    },
     "types": {
       "patterns": [
         {
           "name": "storage.type.primitive.arca",
-          "match": "\\b(i8|i16|i32|i64|u8|u16|u32|u64|f32|f64|bool|string|char|void|Option|Result)\\b"
+          "match": "\\b(i8|i16|i32|i64|int|u8|u16|u32|u64|f32|f64|bool|string|char|void|Option)\\b"
+        },
+        {
+          "name": "entity.name.type.arca",
+          "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
         }
       ]
     },
     "numbers": {
       "patterns": [
-        { "name": "constant.numeric.arca", "match": "\\b[0-9]+(\\.[0-9]+)?\\b" }
+        { "name": "constant.numeric.hex.arca", "match": "\\b0x[0-9a-fA-F_]+\\b" },
+        { "name": "constant.numeric.arca", "match": "\\b[0-9][0-9_]*(\\.[0-9_]+)?\\b" }
       ]
     },
     "functions": {
