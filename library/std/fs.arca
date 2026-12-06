@@ -1,7 +1,7 @@
 // Arca Standard Filesystem (std/fs)
 
 struct File {
-  handle: c_void_ptr
+  handle: i64
 }
 
 struct Directory {
@@ -21,11 +21,11 @@ extern fn arca_fs_read_dir(path: string) -> string
 
 extend File {
   fn open(path: string, mode: string) -> File {
-    File { handle: 0 }
+    File { handle: arca_fs_open(path, mode) }
   }
 
   fn close(self) -> i32 {
-    0
+    arca_fs_close(self.handle)
   }
 }
 

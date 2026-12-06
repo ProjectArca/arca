@@ -39,8 +39,31 @@ fn sanitizer_flag() -> &'static str {
     }
 }
 
+/// FNV-1a hash over runtime C sources so the sanitizer archive is rebuilt
+/// whenever the runtime changes (avoids stale libarca_runtime_san.a links).
+fn runtime_sources_hash(root: &Path) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    let feed = |bytes: &[u8], hash: &mut u64| {
+        for b in bytes {
+            *hash ^= *b as u64;
+            *hash = hash.wrapping_mul(0x100000001b3);
+        }
+    };
+    let mut c_files = vec![root.join("library/runtime/arca_runtime.c")];
+    for sub in &["library/core", "library/alloc", "library/concurrency", "library/net"] {
+        collect_c_sources(&root.join(sub), &mut c_files);
+    }
+    for f in &c_files {
+        feed(f.to_string_lossy().as_bytes(), &mut hash);
+        if let Ok(data) = fs::read(f) {
+            feed(&data, &mut hash);
+        }
+    }
+    hash
+}
+
 fn build_sanitizer_runtime_archive(root: &Path, work_dir: &Path) -> Result<PathBuf, String> {
-    let archive_path = work_dir.join("libarca_runtime_san.a");
+    let archive_path = work_dir.join(format!("libarca_runtime_san_{:016x}.a", runtime_sources_hash(root)));
     if archive_path.exists() {
         return Ok(archive_path);
     }

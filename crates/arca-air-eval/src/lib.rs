@@ -374,7 +374,14 @@ impl<'a> AirEvaluator<'a> {
                 let n = args.first().map(|v| v.as_int()).transpose()?.unwrap_or(0);
                 Ok(Value::Str(n.to_string()))
             }
-            "__arca_parse_int" => {
+            "unix_ms" | "arca_unix_ms" => {
+                let ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or(0);
+                Ok(Value::Int(ms))
+            }
+            "__arca_parse_int" | "__arca_parse_i64" | "arca_parse_i64" => {
                 let s = match args.first() {
                     Some(Value::Str(s)) => s.trim().parse::<i64>().unwrap_or(0),
                     Some(v) => v.as_int().unwrap_or(0),

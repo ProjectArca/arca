@@ -12,6 +12,8 @@ struct Timer {
   start_time: i64
 }
 
+extern fn arca_time_ns() -> i64
+extern fn arca_unix_ms() -> i64
 extern fn arca_sleep_ms(ms: i64)
 extern fn arca_duration_ms(ms: i64) -> i64
 extern fn arca_timer_start() -> i64
@@ -19,16 +21,20 @@ extern fn arca_timer_stop(timer: i64) -> i64
 
 extend Instant {
   fn now() -> i64 {
-    Instant.now()
+    arca_time_ns()
   }
 
   fn elapsed_ms(self) -> i64 {
-    self.elapsed_ms()
+    (arca_time_ns() - self.start) / 1000000
   }
 
   fn elapsed_ns(self) -> i64 {
-    self.elapsed_ns()
+    arca_time_ns() - self.start
   }
+}
+
+fn unix_ms() -> i64 {
+  arca_unix_ms()
 }
 
 fn sleep(ms: i64) {

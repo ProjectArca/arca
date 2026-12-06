@@ -85,6 +85,8 @@ impl TypeEnv {
         self.functions.insert("now".into(), time_fn.clone());
         self.functions.insert("elapsed_ms".into(), time_fn.clone());
         self.functions.insert("elapsed_ns".into(), time_fn.clone());
+        self.functions.insert("unix_ms".into(), time_fn.clone());
+        self.functions.insert("arca_unix_ms".into(), time_fn.clone());
 
         // Result/Option constructors
         let i64_to_i64 = FnType {
@@ -99,7 +101,10 @@ impl TypeEnv {
             return_type: Box::new(Type::Primitive(PrimitiveType::I64)),
         };
         self.functions.insert("__arca_parse_int".into(), str_to_i64.clone());
-        self.functions.insert("parse_int".into(), str_to_i64);
+        self.functions.insert("parse_int".into(), str_to_i64.clone());
+        self.functions.insert("__arca_parse_i64".into(), str_to_i64.clone());
+        self.functions.insert("arca_parse_i64".into(), str_to_i64.clone());
+        self.functions.insert("parse_i64".into(), str_to_i64);
 
         let fail_fn = FnType {
             params: vec![Type::Primitive(PrimitiveType::String)],

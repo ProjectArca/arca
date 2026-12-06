@@ -1,0 +1,17 @@
+// LANG-04: 64-bit integer parsing + widened arca_int_to_str (Zero-Extern enabler).
+// Guards presign-style millisecond timestamps against i32 truncation.
+fn main() {
+    let big = __arca_parse_i64("9223372036854775807");
+    println(big);
+    // Millisecond timestamps overflow int32 — parse correctly as i64
+    let ts = __arca_parse_i64("1770000000000");
+    println(ts / 1000);
+    let neg = __arca_parse_i64("-42");
+    println(neg);
+    let bad = __arca_parse_i64("not-a-number");
+    println(bad);
+}
+// 9223372036854775807
+// 1770000000
+// -42
+// 0

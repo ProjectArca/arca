@@ -1,0 +1,10 @@
+// LANG-04b: realtime epoch ms (wall clock) — presign/expiry enabler.
+// Epoch-ms for any date after 2001-09 always exceeds 1e12; monotonic clocks do not.
+fn main() {
+    let t = arca_unix_ms();
+    println(t > 1000000000000);
+    let u = unix_ms();
+    println(u >= t);
+}
+// true
+// true

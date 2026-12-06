@@ -29,6 +29,9 @@ void arca_println_string(const char* s);
 int64_t arca_time_ns(void);
 int64_t arca_time_ms(void);
 
+// Realtime epoch (wall-clock) milliseconds — presign/expiry timestamps
+int64_t arca_unix_ms(void);
+
 // Net & Socket Helpers
 int32_t arca_net_socket(int32_t domain, int32_t type, int32_t protocol);
 int32_t arca_net_setsockopt(int32_t fd, int32_t level, int32_t optname, void* optval, int32_t optlen);
@@ -66,7 +69,8 @@ int32_t arca_strcmp(const char* a, const char* b);
 int32_t arca_starts_with(const char* s, const char* prefix);
 const char* arca_strcat(const char* a, const char* b);
 int32_t arca_parse_int(const char* s);
-const char* arca_int_to_str(int32_t n);
+int64_t arca_parse_i64(const char* s);
+const char* arca_int_to_str(int64_t n);
 int32_t arca_str_rfind(const char* s, char c);
 const char* arca_str_slice(const char* s, int32_t start);
 

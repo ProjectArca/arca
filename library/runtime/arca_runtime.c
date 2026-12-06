@@ -43,6 +43,12 @@ int64_t arca_time_ms(void) {
     return (int64_t)ts.tv_sec * 1000LL + ((int64_t)ts.tv_nsec / 1000000LL);
 }
 
+int64_t arca_unix_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    return (int64_t)ts.tv_sec * 1000LL + ((int64_t)ts.tv_nsec / 1000000LL);
+}
+
 // String helpers for CRUD operations
 int32_t arca_strcmp(const char* a, const char* b) {
     if (!a || !b) return a == b ? 0 : -1;
@@ -71,9 +77,14 @@ int32_t arca_parse_int(const char* s) {
     return (int32_t)atoi(s);
 }
 
-const char* arca_int_to_str(int32_t n) {
+int64_t arca_parse_i64(const char* s) {
+    if (!s) return 0;
+    return (int64_t)strtoll(s, NULL, 10);
+}
+
+const char* arca_int_to_str(int64_t n) {
     static char buf[32];
-    snprintf(buf, sizeof(buf), "%d", n);
+    snprintf(buf, sizeof(buf), "%lld", (long long)n);
     return buf;
 }
 

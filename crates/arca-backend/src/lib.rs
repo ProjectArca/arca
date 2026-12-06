@@ -194,8 +194,9 @@ impl CodeGenerator {
                     "bool".to_string()
                 } else if fn_name == "__arca_eu_unwrap" {
                     "int64_t".to_string()
-                } else if fn_name.starts_with("arca_std_") || fn_name == "arca_time_ns"
-                    || fn_name == "serve" || fn_name == "arca_parse_int"
+                } else if fn_name.starts_with("arca_std_") || fn_name == "arca_time_ns" || fn_name == "arca_unix_ms"
+                    || fn_name == "serve" || fn_name == "arca_parse_int" || fn_name == "arca_parse_i64"
+                    || fn_name == "__arca_parse_i64"
                     || fn_name == "arca_strcmp" || fn_name == "arca_starts_with"
                     || fn_name == "arca_str_rfind" || fn_name == "__arca_parse_int"
                     || fn_name == "__arca_starts_with" || fn_name == "__arca_str_rfind"
@@ -206,13 +207,19 @@ impl CodeGenerator {
                     || fn_name.starts_with("build_") || fn_name == "hash" || fn_name == "list_users"
                     || fn_name == "__arca_str_trim"
                     || fn_name == "arca_crypto_sha256_hex" || fn_name == "arca_crypto_hmac_sha256_hex"
+                    || fn_name == "arca_crypto_uuid_v4" || fn_name == "arca_crypto_random_hex"
+                    || fn_name == "arca_crypto_jwt_verify_hs256" || fn_name == "arca_crypto_b64_encode" || fn_name == "arca_crypto_b64_decode"
                     || fn_name == "arca_sqlite_errmsg" || fn_name == "arca_sqlite_col_str"
                     || fn_name == "arca_web_query_get" || fn_name == "arca_web_mime_type" || fn_name == "arca_desk_ipc_dispatch"
+                    || fn_name.starts_with("arca_web_req_method") || fn_name.starts_with("arca_web_req_path")
+                    || fn_name.starts_with("arca_web_req_query") || fn_name.starts_with("arca_web_req_header")
+                    || fn_name.starts_with("arca_web_req_body") || fn_name == "arca_web_http_call"
+                    || fn_name == "arca_web_json_get" || fn_name == "arca_web_json_escape" || fn_name == "arca_web_url_decode"
                     || fn_name == "env_get" || fn_name == "arca_env_get" || fn_name == "env" || fn_name == "stdin_read_line"
                     || fn_name.starts_with("arca_path_") || fn_name.starts_with("path_")
                     || fn_name == "json_stringify" || fn_name == "compress" || fn_name == "sha256"
                     || fn_name == "arch"
-                    || fn_name == "arca_str_slice"
+                    || fn_name == "arca_str_slice" || fn_name == "arca_strcat" || fn_name == "arca_int_to_str"
                     || fn_name == "__arca_str_at" || fn_name == "__arca_str_lower"
                     || fn_name == "__arca_str_upper" || fn_name == "__arca_str_repeat"
                     || fn_name == "__arca_str_lines"
@@ -277,7 +284,7 @@ impl CodeGenerator {
             AirValue::ConstFloat(f) => self.emit(&f.to_string()),
             AirValue::ConstBool(b) => self.emit(if *b { "1" } else { "0" }),
             AirValue::ConstString(s) => {
-                let e = s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n");
+                let e = s.replace('\\', "\\\\").replace('"', "\\\"").replace('\r', "\\r").replace('\n', "\\n");
                 self.emit(&format!("\"{}\"", e));
             }
             AirValue::Register(r) => {
@@ -293,7 +300,7 @@ impl CodeGenerator {
             AirValue::ConstFloat(f) => f.to_string(),
             AirValue::ConstBool(b) => if *b { "1".to_string() } else { "0".to_string() },
             AirValue::ConstString(str) => {
-                let e = str.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n");
+                let e = str.replace('\\', "\\\\").replace('"', "\\\"").replace('\r', "\\r").replace('\n', "\\n");
                 format!("\"{}\"", e)
             }
             AirValue::Register(r) => {
@@ -459,8 +466,22 @@ impl CodeGenerator {
                     | "arca_sqlite_col_str"
                     | "arca_web_query_get"
                     | "arca_web_mime_type"
+                    | "arca_web_req_method"
+                    | "arca_web_req_path"
+                    | "arca_web_req_query"
+                    | "arca_web_req_header"
+                    | "arca_web_req_body"
+                    | "arca_web_http_call"
+                    | "arca_web_json_get"
+                    | "arca_web_json_escape"
+                    | "arca_web_url_decode"
                     | "arca_crypto_sha256_hex"
                     | "arca_crypto_hmac_sha256_hex"
+                    | "arca_crypto_uuid_v4"
+                    | "arca_crypto_random_hex"
+                    | "arca_crypto_jwt_verify_hs256"
+                    | "arca_crypto_b64_encode"
+                    | "arca_crypto_b64_decode"
                     | "arca_desk_ipc_dispatch"
             ) {
                 "const char*"
@@ -590,8 +611,8 @@ impl CodeGenerator {
                 if let Some(r) = reg {
                     if !param_reg_names.contains_key(&r) && !reg_decls.iter().any(|(rr, _)| *rr == r) {
                         let ct = self.type_for_instr(instr).to_string();
-                        self.var_types.insert(r, ct.clone());
-                        reg_decls.push((r, ct));
+                        let final_ct = self.var_types.entry(r).or_insert_with(|| ct.clone()).clone();
+                        reg_decls.push((r, final_ct));
                     }
                 }
             }
@@ -847,6 +868,9 @@ impl CodeGenerator {
             "Instant.now" | "Instant_now" | "now" => {
                 if let Some(t) = target { let n = self.var_names.get(t).cloned().unwrap_or_default(); self.emit_ln(&format!("{} = arca_time_ns();", n)); }
             }
+            "unix_ms" | "arca_unix_ms" => {
+                if let Some(t) = target { let n = self.var_names.get(t).cloned().unwrap_or_default(); self.emit_ln(&format!("{} = arca_unix_ms();", n)); }
+            }
             "serve" => {
                 let port = if args.len() == 1 {
                     match &args[0] {
@@ -888,6 +912,11 @@ impl CodeGenerator {
                 let tn = target.and_then(|t| self.var_names.get(&t).cloned()).unwrap_or_default();
                 let s = if !args.is_empty() { self.emit_air_value_str(&args[0]) } else { "\"0\"".to_string() };
                 self.emit_ln(&format!("{} = arca_parse_int((const char*){});", tn, s));
+            }
+            "__arca_parse_i64" => {
+                let tn = target.and_then(|t| self.var_names.get(&t).cloned()).unwrap_or_default();
+                let s = if !args.is_empty() { self.emit_air_value_str(&args[0]) } else { "\"0\"".to_string() };
+                self.emit_ln(&format!("{} = arca_parse_i64((const char*){});", tn, s));
             }
             "__arca_to_string" => {
                 let tn = target.and_then(|t| self.var_names.get(&t).cloned()).unwrap_or_default();
