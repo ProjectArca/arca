@@ -1,0 +1,26 @@
+{
+  "name": "arca-lang",
+  "displayName": "Arca Language Support",
+  "description": "Syntax highlighting and LSP support for the Arca programming language",
+  "version": "0.2026.12",
+  "publisher": "project-arca",
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "arca",
+        "aliases": ["Arca", "arca"],
+        "extensions": [".arca"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "arca",
+        "scopeName": "source.arca",
+        "path": "./syntaxes/arca.tmLanguage.json"
+      }
+    ]
+  }
+}
