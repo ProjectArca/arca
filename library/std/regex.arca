@@ -1,0 +1,40 @@
+// Arca Standard Regex (std/regex)
+//
+// Linear-time regular expression matching via POSIX ERE with `\d`, `\w`, `\s`.
+
+extern fn arca_regex_compile(pattern: string) -> i64
+extern fn arca_regex_last_error() -> string
+extern fn arca_regex_is_match(handle: i64, s: string) -> i32
+extern fn arca_regex_find(handle: i64, s: string) -> string
+extern fn arca_regex_replace_all(handle: i64, s: string, repl: string) -> string
+extern fn arca_regex_free(handle: i64)
+
+export struct Regex {
+  handle: i64
+}
+
+extend Regex {
+  export fn compile(pattern: string) -> Regex ! string {
+    let h = arca_regex_compile(pattern)
+    if h == 0 {
+      return fail(arca_regex_last_error())
+    }
+    Regex { handle: h }
+  }
+
+  export fn is_match(self, s: string) -> bool {
+    arca_regex_is_match(self.handle, s) == 1
+  }
+
+  export fn find(self, s: string) -> string {
+    arca_regex_find(self.handle, s)
+  }
+
+  export fn replace_all(self, s: string, repl: string) -> string {
+    arca_regex_replace_all(self.handle, s, repl)
+  }
+
+  export fn free(self) {
+    arca_regex_free(self.handle)
+  }
+}

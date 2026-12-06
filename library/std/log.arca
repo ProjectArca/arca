@@ -6,6 +6,8 @@ extern fn arca_print_string(s: string)
 extern fn arca_unix_ms() -> i64
 extern fn arca_i64_to_str_copy(n: i64) -> string
 extern fn arca_stdout_write(s: string)
+extern fn arca_json_quote(s: string) -> string
+extern fn arca_str_len(s: string) -> i64
 
 fn stamp() -> string {
   "[" + arca_i64_to_str_copy(arca_unix_ms()) + "]"
@@ -29,4 +31,24 @@ export fn failure(msg: string) {
 // Reports a detail that helps while developing.
 export fn debug(msg: string) {
   arca_stdout_write(stamp() + " DEBUG " + msg + "\n")
+}
+
+fn emit_json_log(level: string, msg: string, fields_json: string) {
+  let ts = arca_i64_to_str_copy(arca_unix_ms())
+  let fields = if arca_str_len(fields_json) == 0 { "{}" } else { fields_json }
+  let line = "{\"ts\":" + ts + ",\"level\":\"" + level + "\",\"msg\":" + arca_json_quote(msg) + ",\"fields\":" + fields + "}\n"
+  arca_stdout_write(line)
+}
+
+// Structured JSON logger helpers.
+export fn info_json(msg: string, fields_json: string) {
+  emit_json_log("INFO", msg, fields_json)
+}
+
+export fn warn_json(msg: string, fields_json: string) {
+  emit_json_log("WARN", msg, fields_json)
+}
+
+export fn error_json(msg: string, fields_json: string) {
+  emit_json_log("ERROR", msg, fields_json)
 }

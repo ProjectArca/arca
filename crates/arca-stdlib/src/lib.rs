@@ -77,6 +77,8 @@ impl StdLibResolver {
             StdSymbol { name: "Duration".into(), module: "std/time".into(), is_intrinsic: false },
             StdSymbol { name: "Timer".into(), module: "std/time".into(), is_intrinsic: false },
             StdSymbol { name: "sleep".into(), module: "std/time".into(), is_intrinsic: true },
+            StdSymbol { name: "format_iso8601".into(), module: "std/time".into(), is_intrinsic: false },
+            StdSymbol { name: "parse_iso8601".into(), module: "std/time".into(), is_intrinsic: false },
         ];
         let std_path = vec![
             StdSymbol { name: "join".into(), module: "std/path".into(), is_intrinsic: true },
@@ -87,7 +89,9 @@ impl StdLibResolver {
         ];
         let std_env = vec![
             StdSymbol { name: "get".into(), module: "std/env".into(), is_intrinsic: true },
+            StdSymbol { name: "get_or".into(), module: "std/env".into(), is_intrinsic: false },
             StdSymbol { name: "set".into(), module: "std/env".into(), is_intrinsic: true },
+            StdSymbol { name: "load_dotenv".into(), module: "std/env".into(), is_intrinsic: false },
             StdSymbol { name: "current_dir".into(), module: "std/env".into(), is_intrinsic: true },
             StdSymbol { name: "args".into(), module: "std/env".into(), is_intrinsic: true },
         ];
@@ -117,7 +121,19 @@ impl StdLibResolver {
         ];
         let std_crypto = vec![StdSymbol { name: "crypto".into(), module: "std/crypto".into(), is_intrinsic: false }];
         let std_compress = vec![StdSymbol { name: "compress".into(), module: "std/compress".into(), is_intrinsic: false }];
-        let std_log = vec![StdSymbol { name: "log".into(), module: "std/log".into(), is_intrinsic: false }];
+        let std_log = vec![
+            StdSymbol { name: "log".into(), module: "std/log".into(), is_intrinsic: false },
+            StdSymbol { name: "info".into(), module: "std/log".into(), is_intrinsic: false },
+            StdSymbol { name: "warn".into(), module: "std/log".into(), is_intrinsic: false },
+            StdSymbol { name: "failure".into(), module: "std/log".into(), is_intrinsic: false },
+            StdSymbol { name: "debug".into(), module: "std/log".into(), is_intrinsic: false },
+            StdSymbol { name: "info_json".into(), module: "std/log".into(), is_intrinsic: false },
+            StdSymbol { name: "warn_json".into(), module: "std/log".into(), is_intrinsic: false },
+            StdSymbol { name: "error_json".into(), module: "std/log".into(), is_intrinsic: false },
+        ];
+        let std_regex = vec![
+            StdSymbol { name: "Regex".into(), module: "std/regex".into(), is_intrinsic: false },
+        ];
 
         symbols.insert("std/alloc".into(), std_alloc);
         symbols.insert("std/fs".into(), std_fs);
@@ -135,6 +151,7 @@ impl StdLibResolver {
         symbols.insert("std/crypto".into(), std_crypto);
         symbols.insert("std/compress".into(), std_compress);
         symbols.insert("std/log".into(), std_log);
+        symbols.insert("std/regex".into(), std_regex);
         let std_iterator = vec![
             StdSymbol { name: "Iterator".into(), module: "std/iterator".into(), is_intrinsic: false },
             StdSymbol { name: "filter".into(), module: "std/iterator".into(), is_intrinsic: true },

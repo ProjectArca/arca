@@ -296,6 +296,8 @@ pub fn ensure_runtime_cached(cc_bin: &str, cc_args: &[String], opt: &str) -> Res
         ("arca_json.o", "runtime/arca_json.c"),
         ("arca_fs.o", "runtime/arca_fs.c"),
         ("arca_system.o", "runtime/arca_system.c"),
+        ("arca_regex.o", "runtime/arca_regex.c"),
+        ("arca_std_ext.o", "runtime/arca_std_ext.c"),
         ("arca_testing.o", "runtime/arca_testing.c"),
         ("http.o", "net/http.c"),
         ("http_client.o", "net/http_client.c"),

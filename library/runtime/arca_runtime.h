@@ -337,3 +337,19 @@ int32_t __arca_check_contains(const char* s, const char* sub);
 int64_t __arca_test_checks(void);
 int64_t __arca_test_failures(void);
 int32_t arca_test_report(const char* name);
+
+/* arca_regex.c */
+int64_t arca_regex_compile(const char* pattern);
+const char* arca_regex_last_error(void);
+int32_t arca_regex_is_match(int64_t handle, const char* s);
+const char* arca_regex_find(int64_t handle, const char* s);
+const char* arca_regex_replace_all(int64_t handle, const char* s, const char* repl);
+void arca_regex_free(int64_t handle);
+
+/* arca_std_ext.c */
+int32_t arca_env_load_dotenv(const char* path);
+const char* arca_env_last_error(void);
+const char* arca_time_format_iso8601(int64_t ms);
+int64_t arca_time_parse_iso8601(const char* s);
+int32_t arca_time_iso_ok(void);
+const char* arca_time_iso_err(void);

@@ -1,0 +1,75 @@
+// Unit tests for CR-01 (STD-02): std/regex, std/env.load_dotenv, std/time ISO-8601, std/log JSON.
+import { Regex } from "std/regex"
+import { get, load_dotenv } from "std/env"
+import { write, remove } from "std/fs"
+import { format_iso8601, parse_iso8601 } from "std/time"
+import { info_json, warn_json, error_json } from "std/log"
+import { assert_eq, assert_eq_str, assert_true, assert_false, report } from "std/testing"
+
+fn compile_bad(pat: string) -> i32 ! string {
+  let _r = Regex.compile(pat)?
+  0
+}
+
+fn call_dotenv(path: string) -> i32 ! string {
+  load_dotenv(path)?
+  0
+}
+
+fn parse_ts(s: string) -> i64 ! string {
+  let ts = parse_iso8601(s)?
+  ts
+}
+
+fn main() -> void ! string {
+  // 1. std/regex
+  let re_num = Regex.compile("\\d+")?
+  assert_true(re_num.is_match("order-4291"), "regex matches digits")
+  assert_false(re_num.is_match("no digits here"), "regex rejects non-digits")
+  assert_eq_str(re_num.find("id=905 next=12"), "905")
+  assert_eq_str(re_num.replace_all("a1b22c3", "#"), "a#b#c#")
+  re_num.free()
+
+  let re_email = Regex.compile("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$")?
+  assert_true(re_email.is_match("dev@arca-lang.dev"), "valid email matches")
+  assert_false(re_email.is_match("not-an-email"), "invalid email rejected")
+  re_email.free()
+
+  let bad_re = compile_bad("([unclosed")
+  assert_true(bad_re.is_err, "invalid regex returns error")
+
+  // 2. std/env load_dotenv
+  let env_path = "/tmp/arca_cr01_test.env"
+  write(env_path, "# Comment\nDOTENV_PORT=9090 # inline note\nexport DOTENV_HOST=\"127.0.0.1\"\nDOTENV_TAG='edge'\n")
+  load_dotenv(env_path)?
+  assert_eq_str(get("DOTENV_PORT"), "9090")
+  assert_eq_str(get("DOTENV_HOST"), "127.0.0.1")
+  assert_eq_str(get("DOTENV_TAG"), "edge")
+  remove(env_path)
+
+  let missing_env = call_dotenv("/tmp/definitely_missing_arca_dotenv_12345.env")
+  assert_true(missing_env.is_err, "missing dotenv returns error")
+
+  // 3. std/time format_iso8601 & parse_iso8601
+  assert_eq_str(format_iso8601(0), "1970-01-01T00:00:00.000Z")
+  let parsed_epoch = parse_iso8601("1970-01-01T00:00:00.000Z")?
+  assert_eq(parsed_epoch, 0)
+
+  let sample_ms: i64 = 1796562300450
+  let iso = format_iso8601(sample_ms)
+  let roundtrip = parse_iso8601(iso)?
+  assert_eq(roundtrip, sample_ms)
+
+  let tz_ms = parse_iso8601("2026-12-06T07:00:00+07:00")?
+  assert_eq_str(format_iso8601(tz_ms), "2026-12-06T00:00:00.000Z")
+
+  let bad_ts = parse_ts("2026-02-30T10:00:00Z")
+  assert_true(bad_ts.is_err, "invalid ISO-8601 date returns error")
+
+  // 4. std/log structured JSON
+  info_json("server started", "{\"port\":8080}")
+  warn_json("cache miss", "{\"key\":\"sess\"}")
+  error_json("quote \"test\"", "")
+
+  report("std/regex, env, time, log")
+}

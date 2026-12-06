@@ -8,6 +8,10 @@ extern fn arca_time_ms() -> i64
 extern fn arca_time_ns() -> i64
 extern fn arca_unix_ms() -> i64
 extern fn arca_sleep_ms(ms: i64)
+extern fn arca_time_format_iso8601(ms: i64) -> string
+extern fn arca_time_parse_iso8601(s: string) -> i64
+extern fn arca_time_iso_ok() -> i32
+extern fn arca_time_iso_err() -> string
 
 // Milliseconds since an unspecified fixed point; never decreases.
 export fn now_ms() -> i64 {
@@ -27,6 +31,20 @@ export fn unix_ms() -> i64 {
 // Pauses the current thread for at least `ms` milliseconds.
 export fn sleep(ms: i64) {
   arca_sleep_ms(ms)
+}
+
+// Formats epoch milliseconds as UTC ISO-8601 (`YYYY-MM-DDTHH:MM:SS.mmmZ`).
+export fn format_iso8601(ms: i64) -> string {
+  arca_time_format_iso8601(ms)
+}
+
+// Parses an ISO-8601 timestamp string into Unix epoch milliseconds.
+export fn parse_iso8601(s: string) -> i64 ! string {
+  let ms = arca_time_parse_iso8601(s)
+  if arca_time_iso_ok() == 0 {
+    return fail(arca_time_iso_err())
+  }
+  ms
 }
 
 // A point in time, to measure how long something takes.
