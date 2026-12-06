@@ -126,6 +126,8 @@ impl CodeGenerator {
                         "const char*".to_string()
                     } else if is_float_value(left, &self.var_types) || is_float_value(right, &self.var_types) {
                         "double".to_string()
+                    } else if is_i32_only(left, right, &self.var_types) {
+                        "int32_t".to_string()
                     } else {
                         "int64_t".to_string()
                     }
@@ -133,6 +135,8 @@ impl CodeGenerator {
                 BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => {
                     if is_float_value(left, &self.var_types) || is_float_value(right, &self.var_types) {
                         "double".to_string()
+                    } else if is_i32_only(left, right, &self.var_types) {
+                        "int32_t".to_string()
                     } else {
                         "int64_t".to_string()
                     }
@@ -338,4 +342,16 @@ pub(crate) fn is_float_value(val: &AirValue, var_types: &HashMap<RegisterId, Str
         AirValue::Register(r) => var_types.get(r).map(|t| t == "double" || t == "float").unwrap_or(false),
         _ => false,
     }
+}
+
+pub(crate) fn is_i32_only(left: &AirValue, right: &AirValue, var_types: &HashMap<RegisterId, String>) -> bool {
+    let reg_ty = |v: &AirValue| match v {
+        AirValue::Register(r) => var_types.get(r).map(|s| s.as_str()),
+        _ => None,
+    };
+    let lt = reg_ty(left);
+    let rt = reg_ty(right);
+    (lt == Some("int32_t") || rt == Some("int32_t"))
+        && lt != Some("int64_t")
+        && rt != Some("int64_t")
 }

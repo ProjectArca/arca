@@ -2,18 +2,134 @@
 
 use crate::nodes::*;
 use arca_typechecker::Type;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 pub struct AirOptimizer;
 
 impl AirOptimizer {
     pub fn optimize_module(module: &mut AirModule) {
+        Self::mem2reg(module);
         Self::constant_folding(module);
         Self::dead_code_elimination(module);
         Self::inlining(module);
         Self::escape_analysis(module);
         Self::monomorphization(module);
         Self::loop_unrolling(module);
+    }
+
+    /// Intra-block store-to-load forwarding & copy propagation on non-escaping slots.
+    pub fn mem2reg(module: &mut AirModule) {
+        for func in module.functions.values_mut() {
+            let uses_setjmp = func.blocks.iter().any(|b| {
+                b.instructions
+                    .iter()
+                    .any(|i| matches!(i, AirInstruction::Call { fn_name, .. } if fn_name == "__arca_setjmp"))
+            });
+            if uses_setjmp {
+                continue;
+            }
+            let mut escaped: HashSet<RegisterId> = HashSet::new();
+            for block in &func.blocks {
+                for instr in &block.instructions {
+                    match instr {
+                        AirInstruction::Ref { source, .. } => { escaped.insert(*source); }
+                        AirInstruction::Deref { ptr, .. } => { escaped.insert(*ptr); }
+                        _ => {}
+                    }
+                }
+            }
+            let mut copies: HashMap<RegisterId, AirValue> = HashMap::new();
+            for block in &mut func.blocks {
+                let mut latest: HashMap<RegisterId, AirValue> = HashMap::new();
+                let mut new_instrs = Vec::with_capacity(block.instructions.len());
+                for mut instr in std::mem::take(&mut block.instructions) {
+                    Self::rewrite_instr_vals(&mut instr, &copies);
+                    match &instr {
+                        AirInstruction::Store { ptr, val } if !escaped.contains(ptr) => {
+                            latest.insert(*ptr, val.clone());
+                            new_instrs.push(instr);
+                        }
+                        AirInstruction::Load { target, ptr, .. } if !escaped.contains(ptr) => {
+                            if let Some(val) = latest.get(ptr) {
+                                copies.insert(*target, val.clone());
+                            } else {
+                                latest.insert(*ptr, AirValue::Register(*target));
+                                new_instrs.push(instr);
+                            }
+                        }
+                        _ => new_instrs.push(instr),
+                    }
+                }
+                block.instructions = new_instrs;
+                Self::rewrite_term_vals(&mut block.terminator, &copies);
+            }
+        }
+    }
+
+    fn resolve_copy(val: &AirValue, copies: &HashMap<RegisterId, AirValue>) -> AirValue {
+        let mut cur = val.clone();
+        for _ in 0..8 {
+            match &cur {
+                AirValue::Register(r) => match copies.get(r) {
+                    Some(next) => cur = next.clone(),
+                    None => break,
+                },
+                _ => break,
+            }
+        }
+        cur
+    }
+
+    fn rewrite_instr_vals(instr: &mut AirInstruction, copies: &HashMap<RegisterId, AirValue>) {
+        match instr {
+            AirInstruction::Store { val, .. } => *val = Self::resolve_copy(val, copies),
+            AirInstruction::Binary { left, right, .. } => {
+                *left = Self::resolve_copy(left, copies);
+                *right = Self::resolve_copy(right, copies);
+            }
+            AirInstruction::Call { args, .. } => {
+                for a in args { *a = Self::resolve_copy(a, copies); }
+            }
+            AirInstruction::IndirectCall { callee, args, .. } => {
+                *callee = Self::resolve_copy(callee, copies);
+                for a in args { *a = Self::resolve_copy(a, copies); }
+            }
+            AirInstruction::StructInit { fields, .. } => {
+                for (_, v) in fields {
+                    *v = Self::resolve_copy(v, copies);
+                }
+            }
+            AirInstruction::FieldLoad { object, .. } => {
+                if let AirValue::Register(new_r) =
+                    Self::resolve_copy(&AirValue::Register(*object), copies)
+                {
+                    *object = new_r;
+                }
+            }
+            AirInstruction::Ref { source, .. } => {
+                if let AirValue::Register(new_r) =
+                    Self::resolve_copy(&AirValue::Register(*source), copies)
+                {
+                    *source = new_r;
+                }
+            }
+            AirInstruction::Deref { ptr, .. } => {
+                if let AirValue::Register(new_r) =
+                    Self::resolve_copy(&AirValue::Register(*ptr), copies)
+                {
+                    *ptr = new_r;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn rewrite_term_vals(term: &mut AirTerminator, copies: &HashMap<RegisterId, AirValue>) {
+        match term {
+            AirTerminator::CondBr { cond, .. } => *cond = Self::resolve_copy(cond, copies),
+            AirTerminator::Ret(Some(v)) => *v = Self::resolve_copy(v, copies),
+            _ => {}
+        }
     }
 
     pub fn constant_folding(module: &mut AirModule) {
@@ -40,21 +156,99 @@ impl AirOptimizer {
 
     pub fn dead_code_elimination(module: &mut AirModule) {
         for func in module.functions.values_mut() {
-            let mut used_regs: HashSet<RegisterId> = HashSet::new();
-            for block in &func.blocks {
-                for instr in &block.instructions {
-                    match instr {
-                        AirInstruction::Store { ptr, val } => {
-                            used_regs.insert(*ptr);
-                            if let AirValue::Register(r) = val { used_regs.insert(*r); }
+            let uses_setjmp = func.blocks.iter().any(|b| {
+                b.instructions
+                    .iter()
+                    .any(|i| matches!(i, AirInstruction::Call { fn_name, .. } if fn_name == "__arca_setjmp"))
+            });
+            if uses_setjmp {
+                continue;
+            }
+            loop {
+                let mut loaded_or_escaped: HashSet<RegisterId> = HashSet::new();
+                let mut used_vals: HashSet<RegisterId> = HashSet::new();
+                for block in &func.blocks {
+                    for instr in &block.instructions {
+                        match instr {
+                            AirInstruction::Store { ptr, val } => {
+                                if let AirValue::Register(r) = val { used_vals.insert(*r); }
+                                let _ = ptr;
+                            }
+                            AirInstruction::Load { ptr, .. } => {
+                                loaded_or_escaped.insert(*ptr);
+                                used_vals.insert(*ptr);
+                            }
+                            AirInstruction::Binary { left, right, .. } => {
+                                if let AirValue::Register(r) = left { used_vals.insert(*r); }
+                                if let AirValue::Register(r) = right { used_vals.insert(*r); }
+                            }
+                            AirInstruction::Call { args, .. } => {
+                                for a in args {
+                                    if let AirValue::Register(r) = a {
+                                        used_vals.insert(*r);
+                                        loaded_or_escaped.insert(*r);
+                                    }
+                                }
+                            }
+                            AirInstruction::IndirectCall { callee, args, .. } => {
+                                if let AirValue::Register(r) = callee { used_vals.insert(*r); }
+                                for a in args {
+                                    if let AirValue::Register(r) = a {
+                                        used_vals.insert(*r);
+                                        loaded_or_escaped.insert(*r);
+                                    }
+                                }
+                            }
+                            AirInstruction::StructInit { fields, .. } => {
+                                for (_, v) in fields {
+                                    if let AirValue::Register(r) = v { used_vals.insert(*r); }
+                                }
+                            }
+                            AirInstruction::FieldLoad { object, .. } => {
+                                used_vals.insert(*object);
+                                loaded_or_escaped.insert(*object);
+                            }
+                            AirInstruction::Ref { source, .. } => {
+                                used_vals.insert(*source);
+                                loaded_or_escaped.insert(*source);
+                            }
+                            AirInstruction::Deref { ptr, .. } => {
+                                used_vals.insert(*ptr);
+                                loaded_or_escaped.insert(*ptr);
+                            }
+                            AirInstruction::Alloca { .. } => {}
                         }
-                        AirInstruction::Load { ptr, .. } => { used_regs.insert(*ptr); }
-                        AirInstruction::Binary { left, right, .. } => {
-                            if let AirValue::Register(r) = left { used_regs.insert(*r); }
-                            if let AirValue::Register(r) = right { used_regs.insert(*r); }
+                    }
+                    match &block.terminator {
+                        AirTerminator::CondBr { cond, .. } => {
+                            if let AirValue::Register(r) = cond { used_vals.insert(*r); }
+                        }
+                        AirTerminator::Ret(Some(AirValue::Register(r))) => {
+                            used_vals.insert(*r);
+                            loaded_or_escaped.insert(*r);
                         }
                         _ => {}
                     }
+                }
+                let mut changed = false;
+                for block in &mut func.blocks {
+                    let before = block.instructions.len();
+                    block.instructions.retain(|instr| match instr {
+                        AirInstruction::Store { ptr, .. } => loaded_or_escaped.contains(ptr),
+                        AirInstruction::Alloca { target, .. } => {
+                            used_vals.contains(target) || loaded_or_escaped.contains(target)
+                        }
+                        AirInstruction::Load { target, .. } | AirInstruction::Binary { target, .. } => {
+                            used_vals.contains(target)
+                        }
+                        _ => true,
+                    });
+                    if block.instructions.len() != before {
+                        changed = true;
+                    }
+                }
+                if !changed {
+                    break;
                 }
             }
         }

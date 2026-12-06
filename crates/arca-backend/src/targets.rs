@@ -136,7 +136,10 @@ impl CodeGenerator {
     pub fn generate_ts_bindings(module: &AirModule) -> String {
         let mut dts = String::from("// Auto-generated api.d.ts by Arca\n\n");
         let mut seen_structs: HashSet<String> = HashSet::new();
-        for func in module.functions.values() {
+        let mut fn_names: Vec<&String> = module.functions.keys().collect();
+        fn_names.sort();
+        for fname in &fn_names {
+            let func = &module.functions[*fname];
             for block in &func.blocks {
                 for instr in &block.instructions {
                     if let AirInstruction::StructInit { struct_name, fields, .. } = instr {
@@ -156,8 +159,9 @@ impl CodeGenerator {
                 }
             }
         }
-        for (name, func) in &module.functions {
-            if name == "main" || name.starts_with("__arca_") { continue; }
+        for name in &fn_names {
+            let func = &module.functions[*name];
+            if *name == "main" || name.starts_with("__arca_") { continue; }
             let params: Vec<String> = func.params.iter()
                 .map(|(pn, pt)| format!("{}: {}", pn, Self::type_to_ts(pt)))
                 .collect();

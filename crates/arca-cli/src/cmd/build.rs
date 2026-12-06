@@ -3,7 +3,7 @@
 use super::check::{compile_arca_to_c, front_end_or_exit};
 use crate::deps::manifest_c_objects;
 use crate::toolchain::{
-    arca_cache_dir, build_dir, opt_level_from_args, out_path, resolve_c_compiler,
+    arca_cache_dir, build_c_cached, build_dir, opt_level_from_args, out_path, resolve_c_compiler,
     runtime_include_dir, runtime_objects, OPT_DEBUG, OPT_RELEASE, SAFE_C_FLAGS,
 };
 use arca_air::AirBuilder;
@@ -76,44 +76,49 @@ pub fn handle_build(args: &[String]) {
 
             let (cc_bin, cc_args) = resolve_c_compiler(cc_override);
             let opt = opt_level_from_args(args, OPT_RELEASE);
-            let mut cmd = process::Command::new(&cc_bin);
-            cmd.args(&cc_args).arg(opt).args(SAFE_C_FLAGS);
-            if no_std {
-                cmd.args(&["-ffreestanding", "-c", &out_path("output.c"), "-o", &out_path("output.o")]);
-            } else {
-                let rt_objs = runtime_objects(&cc_bin, &cc_args, opt);
-                let (cs_objs, cs_link_flags) = manifest_c_objects(&cc_bin, &cc_args, opt, target);
-                let rt_inc = runtime_include_dir();
-                cmd.args(&[&out_path("output.c"), "-I", &rt_inc, "-o", &out_path("output")]);
-                for o in rt_objs.iter().chain(cs_objs.iter()) {
-                    cmd.arg(o);
-                }
-                for lf in &cs_link_flags {
-                    cmd.arg(lf);
-                }
-                cmd.args(&["-lpthread", "-lm"]);
-            }
             let mut toolchain = cc_args.to_vec();
             toolchain.push(opt.to_string());
             let cc_label = format!("{} {}", cc_bin, toolchain.join(" "));
             println!("[arca-backend] C Backend ({}): Emitted {}", cc_label, out_path("output.c"));
-            let binary = out_path("output");
-            let _ = fs::remove_file(&binary);
-            match cmd.status() {
-                Ok(s) if s.success() => {
-                    if !no_std {
-                        println!("[arca-backend] Linked native binary: {}", binary);
+            if no_std {
+                let mut cmd = process::Command::new(&cc_bin);
+                cmd.args(&cc_args)
+                    .arg(opt)
+                    .args(SAFE_C_FLAGS)
+                    .args(&["-ffreestanding", "-c", &out_path("output.c"), "-o", &out_path("output.o")]);
+                match cmd.status() {
+                    Ok(s) if s.success() => {}
+                    Ok(s) => {
+                        eprintln!("[arca] C compilation failed with code: {}", s);
+                        process::exit(1);
+                    }
+                    Err(e) => {
+                        eprintln!("[arca] Failed to invoke C compiler: {}", e);
+                        process::exit(1);
                     }
                 }
-                Ok(s) => {
-                    let _ = fs::remove_file(&binary);
-                    eprintln!("[arca] C compilation failed with code: {}", s);
-                    process::exit(1);
-                }
-                Err(e) => {
-                    let _ = fs::remove_file(&binary);
-                    eprintln!("[arca] Failed to invoke C compiler: {}", e);
-                    process::exit(1);
+            } else {
+                let rt_objs = runtime_objects(&cc_bin, &cc_args, opt);
+                let (cs_objs, cs_link_flags) = manifest_c_objects(&cc_bin, &cc_args, opt, target);
+                let rt_inc = runtime_include_dir();
+                let binary = out_path("output");
+                match build_c_cached(
+                    &cc_bin,
+                    &cc_args,
+                    opt,
+                    Path::new(&out_path("output.c")),
+                    &c_code,
+                    &rt_inc,
+                    &rt_objs,
+                    &cs_objs,
+                    &cs_link_flags,
+                    Path::new(&binary),
+                ) {
+                    Ok(()) => println!("[arca-backend] Linked native binary: {}", binary),
+                    Err(e) => {
+                        eprintln!("[arca] {}", e);
+                        process::exit(1);
+                    }
                 }
             }
         }

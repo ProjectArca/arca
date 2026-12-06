@@ -50,15 +50,45 @@ pub fn resolve_c_compiler(cc_override: Option<&str>) -> (String, Vec<String>) {
             return (env_cc, Vec::new());
         }
     }
-    if process::Command::new("zig")
-        .arg("version")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-    {
+    if find_exe_in_path("zig").is_some() {
         return ("zig".into(), vec!["cc".into()]);
     }
     ("cc".into(), Vec::new())
+}
+
+fn find_exe_in_path(bin: &str) -> Option<PathBuf> {
+    let p = Path::new(bin);
+    if p.is_absolute() || bin.contains('/') || bin.contains('\\') {
+        return p.is_file().then(|| p.to_path_buf());
+    }
+    let path_var = env::var_os("PATH")?;
+    for dir in env::split_paths(&path_var) {
+        let cand = dir.join(bin);
+        if cand.is_file() {
+            return Some(cand);
+        }
+        #[cfg(windows)]
+        {
+            let exe = dir.join(format!("{}.exe", bin));
+            if exe.is_file() {
+                return Some(exe);
+            }
+        }
+    }
+    None
+}
+
+fn exe_fingerprint(bin: &str) -> Option<String> {
+    let resolved = find_exe_in_path(bin)?;
+    let canon = fs::canonicalize(&resolved).unwrap_or(resolved);
+    let meta = fs::metadata(&canon).ok()?;
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    Some(format!("{}|{}|{}", canon.to_string_lossy(), meta.len(), mtime))
 }
 
 /// `$ARCA_CACHE_DIR` when set (hermetic builds such as benchmarks and CI), else `~/.arca/cache`.
@@ -119,6 +149,19 @@ pub fn compiler_version(cc_bin: &str, cc_args: &[String]) -> String {
             }
         }
     }
+    let fp = exe_fingerprint(cc_bin);
+    let cache_file = arca_cache_dir().join("cc_version.txt");
+    if let (Some(ref cur_fp), Ok(raw)) = (&fp, fs::read_to_string(&cache_file)) {
+        let mut lines = raw.lines();
+        if let (Some(k), Some(f), Some(v)) = (lines.next(), lines.next(), lines.next()) {
+            if k == key && f == cur_fp && !v.is_empty() {
+                if let Ok(mut cache) = VERSIONS.lock() {
+                    cache.get_or_insert_with(Vec::new).push((key, v.to_string()));
+                }
+                return v.to_string();
+            }
+        }
+    }
     let version = process::Command::new(cc_bin)
         .args(cc_args)
         .arg("--version")
@@ -126,6 +169,12 @@ pub fn compiler_version(cc_bin: &str, cc_args: &[String]) -> String {
         .output()
         .map(|o| String::from_utf8_lossy(&o.stdout).lines().next().unwrap_or("").to_string())
         .unwrap_or_default();
+    if let Some(ref cur_fp) = fp {
+        if !version.is_empty() {
+            let _ = fs::create_dir_all(arca_cache_dir());
+            let _ = fs::write(&cache_file, format!("{}\n{}\n{}\n", key, cur_fp, version));
+        }
+    }
     if let Ok(mut cache) = VERSIONS.lock() {
         cache.get_or_insert_with(Vec::new).push((key, version.clone()));
     }
@@ -310,4 +359,91 @@ pub fn runtime_objects(cc_bin: &str, cc_args: &[String], opt: &str) -> Vec<PathB
             process::exit(1);
         }
     }
+}
+
+/// Content-addressed object cache for generated C (`output.c` -> `objs/out-<hash>.o`)
+/// and linked native binaries (`bins/bin-<hash>`), keeping warm builds fast.
+pub fn build_c_cached(
+    cc_bin: &str,
+    cc_args: &[String],
+    opt: &str,
+    c_path: &Path,
+    c_code: &str,
+    rt_inc: &str,
+    rt_objs: &[PathBuf],
+    cs_objs: &[PathBuf],
+    cs_link_flags: &[String],
+    out_bin: &Path,
+) -> Result<(), String> {
+    let mut obj_hasher = DefaultHasher::new();
+    compiler_version(cc_bin, cc_args).hash(&mut obj_hasher);
+    SAFE_C_FLAGS.hash(&mut obj_hasher);
+    opt.hash(&mut obj_hasher);
+    c_code.hash(&mut obj_hasher);
+    if let Ok(hdr) = fs::read(Path::new(rt_inc).join("arca_runtime.h")) {
+        hdr.hash(&mut obj_hasher);
+    }
+    let obj_hash = obj_hasher.finish();
+
+    let mut link_hasher = DefaultHasher::new();
+    obj_hash.hash(&mut link_hasher);
+    for o in rt_objs.iter().chain(cs_objs.iter()) {
+        o.hash(&mut link_hasher);
+    }
+    cs_link_flags.hash(&mut link_hasher);
+    let link_hash = link_hasher.finish();
+
+    let cache_root = arca_cache_dir();
+    let objs_dir = cache_root.join("objs");
+    let bins_dir = cache_root.join("bins");
+    let _ = fs::create_dir_all(&objs_dir);
+    let _ = fs::create_dir_all(&bins_dir);
+
+    let cached_bin = bins_dir.join(format!("bin-{:016x}", link_hash));
+    if cached_bin.exists() {
+        let _ = fs::remove_file(out_bin);
+        if fs::copy(&cached_bin, out_bin).is_ok() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = fs::set_permissions(out_bin, fs::Permissions::from_mode(0o755));
+            }
+            return Ok(());
+        }
+    }
+
+    let cached_obj = objs_dir.join(format!("out-{:016x}.o", obj_hash));
+    if !cached_obj.exists() {
+        let mut ccmd = process::Command::new(cc_bin);
+        ccmd.args(cc_args)
+            .arg(opt)
+            .args(SAFE_C_FLAGS)
+            .arg("-c")
+            .arg(c_path)
+            .args(&["-I", rt_inc, "-o"])
+            .arg(&cached_obj);
+        let st = ccmd.status().map_err(|e| format!("Failed to invoke C compiler: {}", e))?;
+        if !st.success() {
+            let _ = fs::remove_file(&cached_obj);
+            return Err(format!("C compilation failed with code: {}", st));
+        }
+    }
+
+    let _ = fs::remove_file(out_bin);
+    let mut lcmd = process::Command::new(cc_bin);
+    lcmd.args(cc_args).arg(opt).arg(&cached_obj).arg("-o").arg(out_bin);
+    for o in rt_objs.iter().chain(cs_objs.iter()) {
+        lcmd.arg(o);
+    }
+    for lf in cs_link_flags {
+        lcmd.arg(lf);
+    }
+    lcmd.args(&["-lpthread", "-lm"]);
+    let st = lcmd.status().map_err(|e| format!("Failed to invoke C linker: {}", e))?;
+    if !st.success() {
+        let _ = fs::remove_file(out_bin);
+        return Err(format!("C compilation failed with code: {}", st));
+    }
+    let _ = fs::copy(out_bin, &cached_bin);
+    Ok(())
 }

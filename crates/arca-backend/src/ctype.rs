@@ -241,7 +241,10 @@ impl CodeGenerator {
             self.insert_struct(&c_name, fields);
         }
 
-        for func in module.functions.values() {
+        let mut mod_fn_names: Vec<String> = module.functions.keys().cloned().collect();
+        mod_fn_names.sort();
+        for fname in &mod_fn_names {
+            let func = &module.functions[fname];
             for block in &func.blocks {
                 for instr in &block.instructions {
                     if let AirInstruction::StructInit { struct_name, fields, .. } = instr {
@@ -262,12 +265,16 @@ impl CodeGenerator {
             }
         }
 
-        let returns: Vec<Type> = self.module_fns.values().cloned().collect();
-        for ret in &returns {
-            self.register_eu(ret);
+        let mut mod_ret_keys: Vec<String> = self.module_fns.keys().cloned().collect();
+        mod_ret_keys.sort();
+        for k in mod_ret_keys {
+            let ret = self.module_fns[&k].clone();
+            self.register_eu(&ret);
         }
+        let mut ext_keys: Vec<String> = self.extern_sigs.keys().cloned().collect();
+        ext_keys.sort();
         let extern_returns: Vec<Option<TypeAnnotation>> =
-            self.extern_sigs.values().map(|(_, ret)| ret.clone()).collect();
+            ext_keys.iter().map(|k| self.extern_sigs[k].1.clone()).collect();
         for ret in &extern_returns {
             if let Some(ann) = ret {
                 self.register_eu(&annotation_to_type(ann));
@@ -275,13 +282,14 @@ impl CodeGenerator {
             }
         }
         let ext_params: Vec<Vec<TypeAnnotation>> =
-            self.extern_sigs.values().map(|(p, _)| p.clone()).collect();
+            ext_keys.iter().map(|k| self.extern_sigs[k].0.clone()).collect();
         for plist in &ext_params {
             for p in plist {
                 self.register_fn_type(&annotation_to_type(p));
             }
         }
-        for func in module.functions.values() {
+        for fname in &mod_fn_names {
+            let func = &module.functions[fname];
             self.register_fn_type(&func.return_type);
             for (_, pty) in &func.params {
                 self.register_fn_type(pty);

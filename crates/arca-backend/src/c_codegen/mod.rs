@@ -7,12 +7,86 @@ mod inst_emit;
 mod types;
 
 use crate::CodeGenerator;
-use arca_air::{AirInstruction, AirModule};
-use std::collections::HashSet;
+use arca_air::{AirInstruction, AirModule, AirTerminator, AirValue};
+use std::collections::{HashSet, VecDeque};
 
 pub(crate) use types::{
     extern_return_by_name, is_compiler_builtin, is_string_value, legacy_needs_prototype,
 };
+
+fn push_val_fnref(val: &AirValue, module: &AirModule, queue: &mut VecDeque<String>, seen: &mut HashSet<String>) {
+    if let AirValue::FnRef(name) = val {
+        if module.functions.contains_key(name) && seen.insert(name.clone()) {
+            queue.push_back(name.clone());
+        }
+    }
+}
+
+fn collect_emitted_functions(module: &AirModule) -> Vec<String> {
+    if !module.functions.contains_key("main") {
+        let mut all: Vec<String> = module.functions.keys().cloned().collect();
+        all.sort();
+        return all;
+    }
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut queue: VecDeque<String> = VecDeque::new();
+    seen.insert("main".to_string());
+    queue.push_back("main".to_string());
+    let mut wrappers: Vec<String> = module
+        .functions
+        .keys()
+        .filter(|k| k.starts_with("__arca_"))
+        .cloned()
+        .collect();
+    wrappers.sort();
+    for w in wrappers {
+        if seen.insert(w.clone()) {
+            queue.push_back(w);
+        }
+    }
+    while let Some(fname) = queue.pop_front() {
+        let Some(func) = module.functions.get(&fname) else { continue };
+        for block in &func.blocks {
+            for instr in &block.instructions {
+                match instr {
+                    AirInstruction::Call { fn_name, args, .. } => {
+                        if module.functions.contains_key(fn_name) && seen.insert(fn_name.clone()) {
+                            queue.push_back(fn_name.clone());
+                        }
+                        for a in args {
+                            push_val_fnref(a, module, &mut queue, &mut seen);
+                        }
+                    }
+                    AirInstruction::IndirectCall { callee, args, .. } => {
+                        push_val_fnref(callee, module, &mut queue, &mut seen);
+                        for a in args {
+                            push_val_fnref(a, module, &mut queue, &mut seen);
+                        }
+                    }
+                    AirInstruction::Store { val, .. } => push_val_fnref(val, module, &mut queue, &mut seen),
+                    AirInstruction::Binary { left, right, .. } => {
+                        push_val_fnref(left, module, &mut queue, &mut seen);
+                        push_val_fnref(right, module, &mut queue, &mut seen);
+                    }
+                    AirInstruction::StructInit { fields, .. } => {
+                        for (_, v) in fields {
+                            push_val_fnref(v, module, &mut queue, &mut seen);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            match &block.terminator {
+                AirTerminator::CondBr { cond, .. } => push_val_fnref(cond, module, &mut queue, &mut seen),
+                AirTerminator::Ret(Some(v)) => push_val_fnref(v, module, &mut queue, &mut seen),
+                _ => {}
+            }
+        }
+    }
+    let mut names: Vec<String> = seen.into_iter().collect();
+    names.sort();
+    names
+}
 
 impl CodeGenerator {
     /// Lower an `AirModule` into complete C source code.
@@ -47,9 +121,11 @@ impl CodeGenerator {
         self.prepare_type_tables(module);
         self.emit_type_definitions();
 
-        // Forward declarations for defined functions
+        // Forward declarations for defined reachable functions (deterministic order)
+        let emit_names = collect_emitted_functions(module);
         let defined_fns: HashSet<String> = module.functions.keys().cloned().collect();
-        for (name, func) in &module.functions {
+        for name in &emit_names {
+            let func = &module.functions[name];
             let safe = name.replace('.', "_");
             let safe_name = if name == "main" {
                 self.p("arca_main")
@@ -75,18 +151,18 @@ impl CodeGenerator {
         }
 
         // Forward declarations for called-but-not-defined functions
-        let mut called: Vec<String> = Vec::new();
-        for func in module.functions.values() {
+        let mut called_set: HashSet<String> = HashSet::new();
+        for name in &emit_names {
+            let func = &module.functions[name];
             for block in &func.blocks {
                 for instr in &block.instructions {
                     if let AirInstruction::Call { fn_name, .. } = instr {
-                        if !called.contains(fn_name) {
-                            called.push(fn_name.clone());
-                        }
+                        called_set.insert(fn_name.clone());
                     }
                 }
             }
         }
+        let mut called: Vec<String> = called_set.into_iter().collect();
         called.sort();
         for fn_name in &called {
             let safe = fn_name.replace('.', "_");
@@ -101,7 +177,8 @@ impl CodeGenerator {
         }
         self.emit("\n");
 
-        for (name, func) in &module.functions {
+        for name in &emit_names {
+            let func = &module.functions[name];
             self.emit_function(name, func);
             self.emit("\n");
         }

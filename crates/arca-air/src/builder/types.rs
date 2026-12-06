@@ -94,8 +94,18 @@ pub(crate) fn infer_binary_air_type(
                 matches!(v, AirValue::ConstFloat(_))
                     || matches!(v, AirValue::Register(r) if matches!(ctx.reg_types.get(r), Some(Type::Primitive(PrimitiveType::F32 | PrimitiveType::F64))))
             };
+            let is_i32 = |v: &AirValue| {
+                matches!(v, AirValue::Register(r) if matches!(ctx.reg_types.get(r), Some(Type::Primitive(PrimitiveType::I32))))
+            };
+            let is_i64 = |v: &AirValue| {
+                matches!(v, AirValue::Register(r) if matches!(ctx.reg_types.get(r), Some(Type::Primitive(PrimitiveType::I64))))
+            };
             if is_flt(left) || is_flt(right) {
                 Some(Type::Primitive(PrimitiveType::F64))
+            } else if (is_i32(left) || is_i32(right)) && !is_i64(left) && !is_i64(right) {
+                Some(Type::Primitive(PrimitiveType::I32))
+            } else if is_i64(left) || is_i64(right) {
+                Some(Type::Primitive(PrimitiveType::I64))
             } else {
                 None
             }

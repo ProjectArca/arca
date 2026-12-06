@@ -37,11 +37,11 @@ export struct Instant {
 extend Instant {
   // The current time.
   fn now() -> Instant {
-    Instant { start: arca_time_ms() }
+    Instant { start: arca_time_ns() }
   }
 
   // Milliseconds passed since this instant.
   fn elapsed_ms(self) -> i64 {
-    arca_time_ms() - self.start
+    (arca_time_ns() - self.start) / 1000000
   }
 }
