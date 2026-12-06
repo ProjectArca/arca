@@ -35,8 +35,65 @@ impl LspServer {
         self.documents.insert(uri, text);
     }
 
-    pub fn get_completion(&self, _uri: &str, _line: usize, _character: usize) -> Vec<CompletionItem> {
-        vec![
+    pub fn get_completion(&self, uri: &str, line: usize, character: usize) -> Vec<CompletionItem> {
+        let mut items = Vec::new();
+        if let Some(source) = self.documents.get(uri) {
+            let line_text = source.lines().nth(line).unwrap_or("");
+            let prefix: String = line_text.chars().take(character).collect();
+            let is_dot = prefix.trim_end().ends_with('.');
+
+            let ast = Parser::new(Lexer::new(source)).parse_program();
+            for decl in &ast.declarations {
+                match decl {
+                    arca_ast::Decl::Struct { name, fields, methods, .. } => {
+                        if is_dot {
+                            for f in fields {
+                                items.push(CompletionItem {
+                                    label: f.name.clone(),
+                                    detail: format!("{}.{}", name, f.name),
+                                    kind: "Field",
+                                });
+                            }
+                            for m in methods {
+                                items.push(CompletionItem {
+                                    label: m.name.clone(),
+                                    detail: format!("fn {}.{}(...)", name, m.name),
+                                    kind: "Method",
+                                });
+                            }
+                        } else {
+                            items.push(CompletionItem {
+                                label: name.clone(),
+                                detail: format!("struct {}", name),
+                                kind: "Struct",
+                            });
+                        }
+                    }
+                    arca_ast::Decl::Extend { target_name, methods, .. } if is_dot => {
+                        for m in methods {
+                            items.push(CompletionItem {
+                                label: m.name.clone(),
+                                detail: format!("fn {}.{}(...)", target_name, m.name),
+                                kind: "Method",
+                            });
+                        }
+                    }
+                    arca_ast::Decl::Fn(f) if !is_dot => {
+                        items.push(CompletionItem {
+                            label: f.name.clone(),
+                            detail: format!("fn {}(...)", f.name),
+                            kind: "Function",
+                        });
+                    }
+                    _ => {}
+                }
+            }
+            if is_dot && !items.is_empty() {
+                return items;
+            }
+        }
+
+        let mut all = vec![
             CompletionItem {
                 label: "Array<T>".into(),
                 detail: "Generic container array".into(),
@@ -57,7 +114,9 @@ impl LspServer {
                 detail: "Error propagation block".into(),
                 kind: "Keyword",
             },
-        ]
+        ];
+        all.extend(items);
+        all
     }
 
     pub fn get_hover(&self, uri: &str, line: usize, _character: usize) -> Option<HoverInfo> {

@@ -30,3 +30,14 @@ fn test_lsp_formatting_and_diagnostics() {
     let diags = lsp.diagnose(uri);
     assert!(diags.is_empty());
 }
+
+#[test]
+fn test_lsp_dot_completion() {
+    let mut lsp = LspServer::new();
+    let uri = "file:///user.arca";
+    let code = "struct User { name: string }\nextend User { fn greet(self) -> string { self.name } }\nfn main() { let u = User { name: \"A\" }; u. }";
+    lsp.open_document(uri.into(), code.into());
+    let items = lsp.get_completion(uri, 2, 42);
+    assert!(items.iter().any(|c| c.label == "name" && c.kind == "Field"));
+    assert!(items.iter().any(|c| c.label == "greet" && c.kind == "Method"));
+}
