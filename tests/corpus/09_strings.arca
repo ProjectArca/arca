@@ -1,3 +1,8 @@
+// Expected stdout, asserted by the differential oracle (arca-air-eval).
+// expect: hello arca
+// expect: 1
+// expect: 1
+// expect: 123
 fn main() {
     let a = "hello ";
     let b = "arca";

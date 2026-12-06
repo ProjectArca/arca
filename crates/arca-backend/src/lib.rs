@@ -28,6 +28,9 @@ pub struct CodeGenerator {
     return_type_is_string: bool,
     return_type_is_error_union: bool,
     no_std: bool,
+    /// Registers set by `__arca_setjmp`: the value never exists as a C variable,
+    /// the following `CondBr` is emitted as the `setjmp` controlling expression.
+    setjmp_regs: HashSet<RegisterId>,
 }
 
 impl CodeGenerator {
@@ -41,6 +44,7 @@ impl CodeGenerator {
             module_fns: HashMap::new(),
             next_v: 0, next_block_label: 0,
             output: String::new(), indent: 0, return_type_is_void: false, return_type_is_string: false, return_type_is_error_union: false, no_std: false,
+            setjmp_regs: HashSet::new(),
         }
     }
 
@@ -508,6 +512,7 @@ impl CodeGenerator {
         self.var_names.clear(); self.var_types.clear();
         self.copy_sources.clear(); self.struct_inits.clear();
         self.next_v = 0; self.next_block_label = 0;
+        self.setjmp_regs.clear();
         self.return_type_is_void = matches!(&func.return_type, Type::Primitive(PrimitiveType::Void));
         self.return_type_is_error_union = matches!(&func.return_type, Type::ErrorUnion(_));
         self.return_type_is_string = matches!(&func.return_type, Type::Primitive(PrimitiveType::String));
@@ -529,11 +534,19 @@ impl CodeGenerator {
 
         // Emit signature
         let mut sig = format!("{} {}(", ret_c, safe_name);
+        // A function that arms a handler with `setjmp` must keep every variable
+        // it changes in memory: after a `longjmp` a non-volatile automatic
+        // variable changed since the `setjmp` has an indeterminate value (at
+        // -O1 and above the optimizer keeps the value it had at the `setjmp`).
+        let uses_try = func.blocks.iter().any(|b| b.instructions.iter().any(|i| {
+            matches!(i, AirInstruction::Call { fn_name, .. } if fn_name == "__arca_setjmp")
+        }));
+        let volatile_kw = |ty: &str| if uses_try { format!("{} volatile", ty) } else { ty.to_string() };
         if func.params.is_empty() { sig.push_str("void"); }
         else {
             for (i, (pname, pty)) in func.params.iter().enumerate() {
                 if i > 0 { sig.push_str(", "); }
-                sig.push_str(&self.type_to_c(pty)); sig.push(' ');
+                sig.push_str(&volatile_kw(&self.type_to_c(pty))); sig.push(' ');
                 sig.push_str(&pname.replace('.', "_"));
             }
         }
@@ -591,13 +604,17 @@ impl CodeGenerator {
                         // Skip declarations for void-returning calls
                         let is_void = fn_name == "println" || fn_name == "print" || fn_name.starts_with("show_")
                             || fn_name == "__arca_throw" || fn_name == "__arca_clear_last_error"
+                            || fn_name == "__arca_try_push" || fn_name == "__arca_try_pop"
                             || fn_name == "arca_future_complete"
                             || fn_name == "info" || fn_name == "warn" || fn_name == "error" || fn_name == "debug"
                             || fn_name == "__arca_assert_eq" || fn_name == "__arca_assert_throw" || fn_name == "__arca_match_snapshot"
                             || fn_name == "arca_request_arena_reset" || fn_name == "arca_arena_reset" || fn_name == "arca_arena_destroy"
                             || fn_name == "arca_sqlite_finalize" || fn_name == "arca_sqlite_close" || fn_name == "arca_sqlite_pool_release"
                             || fn_name == "arca_frame_arena_reset" || fn_name == "arca_frame_arena_free" || fn_name == "arca_desk_destroy";
-                        if is_void { None } else { *target }
+                        if fn_name == "__arca_setjmp" {
+                            if let Some(t) = target { self.setjmp_regs.insert(*t); }
+                        }
+                        if is_void || fn_name == "__arca_setjmp" { None } else { *target }
                     }
                     AirInstruction::StructInit { target, struct_name, fields } => {
                         self.struct_inits.insert(*target, (struct_name.clone(), fields.clone()));
@@ -619,10 +636,20 @@ impl CodeGenerator {
         }
 
         // Emit declarations with proper types (prefer propagated var_types)
+        let slots: HashSet<RegisterId> = func
+            .blocks
+            .iter()
+            .flat_map(|b| b.instructions.iter())
+            .filter_map(|i| match i {
+                AirInstruction::Alloca { target, .. } => Some(*target),
+                _ => None,
+            })
+            .collect();
         for (reg, ctype) in &reg_decls {
             let final_ct = self.var_types.get(reg).cloned().unwrap_or_else(|| ctype.clone());
             let n = self.reg_name(*reg);
-            self.emit_ln(&format!("{} {};", final_ct, n));
+            let declared = if uses_try && slots.contains(reg) { volatile_kw(&final_ct) } else { final_ct.clone() };
+            self.emit_ln(&format!("{} {};", declared, n));
             self.var_types.insert(*reg, final_ct);
         }
 
@@ -809,6 +836,16 @@ impl CodeGenerator {
                     self.emit_air_value(arg); self.emit(");\n");
                 }
             }
+            "__arca_try_push" => self.emit_ln("__arca_try_push();"),
+            "__arca_try_pop" => self.emit_ln("__arca_try_pop();"),
+            "__arca_try_value" => {
+                if let Some(t) = target {
+                    let n = self.reg_name(*t);
+                    self.emit_ln(&format!("{} = __arca_try_value();", n));
+                }
+            }
+            // Emitted as part of the `CondBr` that follows it.
+            "__arca_setjmp" => {}
             "fail" => {
                 if let Some(t) = target {
                     let n = self.var_names.get(t).cloned().unwrap_or_default();
@@ -1489,6 +1526,14 @@ impl CodeGenerator {
             AirTerminator::CondBr { cond, then_block, else_block } => {
                 let tl = label_map.get(then_block).cloned().unwrap_or(format!("bb_{}", then_block.0));
                 let el = label_map.get(else_block).cloned().unwrap_or(format!("bb_{}", else_block.0));
+                // `setjmp` may only be used as a controlling expression.
+                if let AirValue::Register(r) = cond {
+                    if self.setjmp_regs.contains(r) {
+                        self.emit_ln(&format!(
+                            "switch (setjmp(*__arca_try_jmpbuf())) {{ case 0: goto {}; default: goto {}; }}", tl, el));
+                        return;
+                    }
+                }
                 self.emit_indent(); self.emit("if ("); self.emit_air_value(cond);
                 self.emit(&format!(") goto {}; else goto {};\n", tl, el));
             }

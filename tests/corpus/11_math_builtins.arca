@@ -1,3 +1,11 @@
+// Expected stdout, asserted by the differential oracle (arca-air-eval).
+// expect: 15
+// expect: 10
+// expect: 20
+// expect: 50
+// expect: 0
+// expect: 9
+// expect: 1024
 fn main() {
     println(abs(-15));
     println(min(10, 20));

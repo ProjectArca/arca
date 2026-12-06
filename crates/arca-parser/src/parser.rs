@@ -1257,75 +1257,38 @@ impl<'a> Parser<'a> {
             }
             TokenKind::Try => {
                 self.advance(); // try
-                let block = self.parse_block_expr()?;
-                // Optional catch block: catch err { ... } or catch { ... }
-                let catch_var = if self.current_token.kind == TokenKind::Catch {
+                let body = self.parse_block_expr()?;
+                // Optional handler: `catch err { ... }` or `catch { ... }`.
+                // The handler only runs when the body throws.
+                let mut catch_var = None;
+                let mut catch_body = None;
+                if self.current_token.kind == TokenKind::Catch {
                     self.advance(); // catch
-                    match &self.current_token.kind {
-                        TokenKind::Identifier(name) => {
-                            let n = name.clone();
-                            self.advance();
-                            Some(n)
-                        }
-            _ => None,
+                    if let TokenKind::Identifier(name) = &self.current_token.kind {
+                        catch_var = Some(name.clone());
+                        self.advance();
                     }
-                } else {
-                    None
-                };
-                if self.current_token.kind == TokenKind::OpenBrace {
-                    let catch_block = self.parse_block_expr()?;
-                    let catch_span = catch_block.span;
-                    let block_span = block.span;
-                    let try_expr = Expr::Block(block);
-                    let catch_expr = if let Some(var) = catch_var {
-                        Expr::Block(BlockExpr {
-                            statements: vec![Stmt::VarDecl {
-                                is_const: true,
-                                name: var,
-                                type_ann: None,
-                                init: Some(Expr::Identifier {
-                                    name: "__catch_err".into(),
-                                    span: catch_span,
-                                }),
-                                span: catch_span,
-                            }],
-                            final_expr: catch_block.final_expr,
-                            span: catch_span,
-                        })
-                    } else {
-                        Expr::Block(catch_block)
-                    };
-                    Some(Expr::GroupBlock {
-                        body: BlockExpr {
-                            statements: vec![
-                                Stmt::Expr { expr: try_expr, has_semicolon: false, span: block_span },
-                            ],
-                            final_expr: Some(Box::new(catch_expr)),
-                            span: Span::new(
-                                token.span.start,
-                                catch_span.end,
-                                token.span.start_loc,
-                                catch_span.end_loc,
-                            ),
-                        },
-                        span: Span::new(
-                            token.span.start,
-                            catch_span.end,
-                            token.span.start_loc,
-                            catch_span.end_loc,
-                        ),
-                    })
-                } else {
-                    Some(Expr::TryBlock {
-                        span: Span::new(
-                            token.span.start,
-                            block.span.end,
-                            token.span.start_loc,
-                            block.span.end_loc,
-                        ),
-                        body: block,
-                    })
+                    if self.current_token.kind != TokenKind::OpenBrace {
+                        self.diagnostics.push(
+                            Diagnostic::error("Expected '{' to open the catch block")
+                                .with_span(self.current_token.span),
+                        );
+                        return None;
+                    }
+                    catch_body = Some(self.parse_block_expr()?);
                 }
+                let end_span = catch_body.as_ref().map(|b| b.span).unwrap_or(body.span);
+                Some(Expr::TryBlock {
+                    body,
+                    catch_var,
+                    catch_body,
+                    span: Span::new(
+                        token.span.start,
+                        end_span.end,
+                        token.span.start_loc,
+                        end_span.end_loc,
+                    ),
+                })
             }
             TokenKind::Group => {
                 self.advance(); // group

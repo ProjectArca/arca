@@ -87,6 +87,19 @@ pub struct AirEvaluator<'a> {
     stdout: String,
     last_error: i64,
     steps: usize,
+    /// `try` handlers currently armed, innermost last.
+    handlers: Vec<Handler>,
+    /// Value in flight while a `throw` unwinds to a handler.
+    pending_throw: Option<Value>,
+    /// Value delivered to the handler that is being entered.
+    current_throw: Option<Value>,
+}
+
+/// A `try` handler armed in the frame at call depth `depth`; a `throw` jumps to
+/// its block, whatever AIR frames it has to leave first.
+struct Handler {
+    depth: usize,
+    block: BlockId,
 }
 
 impl<'a> AirEvaluator<'a> {
@@ -98,6 +111,9 @@ impl<'a> AirEvaluator<'a> {
             stdout: String::new(),
             last_error: 0,
             steps: 0,
+            handlers: Vec::new(),
+            pending_throw: None,
+            current_throw: None,
         }
     }
 
@@ -108,7 +124,10 @@ impl<'a> AirEvaluator<'a> {
             .get("main")
             .ok_or_else(|| EvalError("no 'main' function in AIR module".to_string()))?;
 
-        let ret = self.eval_function(main_fn, &[], 0)?;
+        let ret = self.eval_function(main_fn, &[], 0).map_err(|e| match &self.pending_throw {
+            Some(v) => EvalError(format!("uncaught exception: {}", v.format_for_print())),
+            None => e,
+        })?;
         let exit_code = match &ret {
             Value::Int(n) => *n as i32,
             _ => 0,
@@ -145,7 +164,7 @@ impl<'a> AirEvaluator<'a> {
 
         let mut current_block_id = func.entry_block;
 
-        loop {
+        'blocks: loop {
             let block_idx = *block_map.get(&current_block_id).ok_or_else(|| {
                 EvalError(format!(
                     "missing block {:?} in function '{}'",
@@ -159,7 +178,32 @@ impl<'a> AirEvaluator<'a> {
                 if self.steps > MAX_STEPS {
                     return Err(EvalError("execution step limit exceeded".to_string()));
                 }
-                self.exec_instruction(instr, &mut regs, depth)?;
+                if let Err(err) = self.exec_instruction(instr, &mut regs, depth) {
+                    // A `throw` unwinds to the innermost handler. Handlers armed by
+                    // frames that are being left no longer have a live frame.
+                    let thrown = match self.pending_throw.take() {
+                        Some(v) => v,
+                        None => return Err(err),
+                    };
+                    while self.handlers.last().map_or(false, |h| h.depth > depth) {
+                        self.handlers.pop();
+                    }
+                    match self.handlers.last() {
+                        Some(h) if h.depth == depth => {
+                            // Not popped here: the handler block pops it itself,
+                            // exactly like the C runtime leaves the frame on the
+                            // stack for the handler to release.
+                            self.current_throw = Some(thrown);
+                            current_block_id = h.block;
+                            continue 'blocks;
+                        }
+                        _ => {
+                            // Not ours: keep unwinding through the caller.
+                            self.pending_throw = Some(thrown);
+                            return Err(err);
+                        }
+                    }
+                }
             }
 
             self.steps += 1;
@@ -455,14 +499,27 @@ impl<'a> AirEvaluator<'a> {
                 Ok(Value::Int(tag))
             }
             "__arca_throw" => {
-                self.last_error = 1;
-                Ok(Value::Void)
+                self.pending_throw = Some(args.first().cloned().unwrap_or(Value::Int(0)));
+                Err(EvalError("throw".to_string()))
             }
+            "__arca_try_push" => {
+                let block = BlockId(args.first().map(|v| v.as_int()).transpose()?.unwrap_or(0) as u32);
+                self.handlers.push(Handler { depth, block });
+                Ok(Value::Int(0))
+            }
+            "__arca_try_pop" => {
+                self.handlers.pop();
+                Ok(Value::Int(0))
+            }
+            // The body is entered first; a `throw` jumps to the handler directly.
+            "__arca_setjmp" => Ok(Value::Int(1)),
+            "__arca_try_value" => Ok(self.current_throw.take().unwrap_or(Value::Int(0))),
             "__arca_clear_last_error" => {
                 self.last_error = 0;
                 Ok(Value::Void)
             }
             "__arca_get_last_error" => Ok(Value::Int(self.last_error)),
+            "__arca_uncaught_throw" => Err(EvalError("uncaught exception".to_string())),
             "abs" => {
                 let x = args.first().map(|v| v.as_int()).transpose()?.unwrap_or(0);
                 Ok(Value::Int(x.abs()))

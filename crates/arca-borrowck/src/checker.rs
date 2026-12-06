@@ -162,8 +162,11 @@ impl BorrowChecker {
                 }
                 self.check_expr(body);
             }
-            HirExpr::TryBlock(b) => {
-                self.check_block(b);
+            HirExpr::TryBlock { body, catch_body, .. } => {
+                self.check_block(body);
+                if let Some(cb) = catch_body {
+                    self.check_block(cb);
+                }
             }
             HirExpr::TryPropagate(inner) => {
                 self.check_expr(inner);

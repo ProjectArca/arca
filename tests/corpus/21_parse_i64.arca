@@ -1,3 +1,8 @@
+// Expected stdout, asserted by the differential oracle (arca-air-eval).
+// expect: 9223372036854775807
+// expect: 1770000000
+// expect: -42
+// expect: 0
 // LANG-04: 64-bit integer parsing + widened arca_int_to_str (Zero-Extern enabler).
 // Guards presign-style millisecond timestamps against i32 truncation.
 fn main() {

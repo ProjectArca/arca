@@ -1,3 +1,5 @@
+// Expected stdout, asserted by the differential oracle (arca-air-eval).
+// expect: 100
 fn main() {
     let a = __arca_parse_int("42");
     let b = __arca_parse_int("58");

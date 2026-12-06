@@ -1,3 +1,6 @@
+// Expected stdout, asserted by the differential oracle (arca-air-eval).
+// expect: 1
+// expect: 3
 enum Color {
     Red,
     Green,

@@ -1,8 +1,8 @@
 use crate::nodes::*;
-use arca_ast::{BinaryOp, LiteralKind, Pattern};
+use arca_ast::{BinaryOp, LiteralKind, Pattern, TypeAnnotation};
 use arca_hir::*;
 use arca_typechecker::{PrimitiveType, Type};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone)]
 struct BlockBuilder {
@@ -25,28 +25,43 @@ impl BlockBuilder {
 struct LoopFrame {
     header_block: BlockId,
     exit_block: BlockId,
+    /// `try_depth` when the loop was entered; `break`/`continue` must leave any
+    /// `try` block opened inside the loop before jumping out.
+    try_depth: usize,
 }
 
 struct LoweringCtx {
     blocks: Vec<BasicBlock>,
     current: BlockBuilder,
     loop_stack: Vec<LoopFrame>,
+    /// Handlers pushed by `try` blocks that are still active on this path.
+    try_depth: usize,
     param_regs: Vec<RegisterId>,
     last_expr_value: Option<AirValue>,
     defer_stack: Vec<HirExpr>,
+    /// Registers holding a struct value (struct literals, struct-returning calls, `?` unwraps).
+    reg_structs: HashMap<RegisterId, String>,
+    /// Registers holding an error union whose ok side is a struct (`Server ! string` call results).
+    eu_ok_structs: HashMap<RegisterId, String>,
 }
 
 impl LoweringCtx {
     fn new(entry_id: BlockId) -> Self {
         Self {
             blocks: Vec::new(), current: BlockBuilder::new(entry_id),
-            loop_stack: Vec::new(), param_regs: Vec::new(), last_expr_value: None,
+            loop_stack: Vec::new(), try_depth: 0, param_regs: Vec::new(), last_expr_value: None,
             defer_stack: Vec::new(),
+            reg_structs: HashMap::new(), eu_ok_structs: HashMap::new(),
         }
     }
 
     fn push_loop(&mut self, header: BlockId, exit: BlockId) {
-        self.loop_stack.push(LoopFrame { header_block: header, exit_block: exit });
+        self.loop_stack.push(LoopFrame { header_block: header, exit_block: exit, try_depth: self.try_depth });
+    }
+
+    /// Pop every handler opened inside the loop before jumping out of it.
+    fn try_pops_for_loop_exit(&self) -> usize {
+        self.loop_stack.last().map_or(0, |f| self.try_depth.saturating_sub(f.try_depth))
     }
 
     fn pop_loop(&mut self) {
@@ -73,6 +88,12 @@ impl LoweringCtx {
     }
 }
 
+/// Static signature of a user-defined function (`name`) or method (`Struct.method`).
+#[derive(Clone)]
+struct FnSig {
+    ret: Option<TypeAnnotation>,
+}
+
 pub struct AirBuilder {
     next_reg: u32,
     next_block: u32,
@@ -80,6 +101,13 @@ pub struct AirBuilder {
     enum_map: HashMap<String, HashMap<String, i64>>,
     extra_functions: HashMap<String, AirFunction>,
     spawn_counter: u32,
+    /// Every user-defined function and method, keyed `"name"` / `"Struct.method"`.
+    fn_sigs: HashMap<String, FnSig>,
+    struct_names: HashSet<String>,
+    /// Current function only: parameter name -> struct type name (covers `self`).
+    param_structs: HashMap<String, String>,
+    /// Struct whose method body is currently being lowered (resolves `Self::method`).
+    current_struct: Option<String>,
 }
 
 impl AirBuilder {
@@ -91,7 +119,59 @@ impl AirBuilder {
             enum_map: HashMap::new(),
             extra_functions: HashMap::new(),
             spawn_counter: 0,
+            fn_sigs: HashMap::new(),
+            struct_names: HashSet::new(),
+            param_structs: HashMap::new(),
+            current_struct: None,
         }
+    }
+
+    /// Struct carried by a value typed `ann`: the named struct itself, or the
+    /// ok side of an error union `Struct ! E`. Returns `(struct, is_error_union)`.
+    fn struct_payload(&self, ann: &Option<TypeAnnotation>) -> Option<(String, bool)> {
+        let payload = match ann {
+            Some(TypeAnnotation::Named(inner)) => (inner, false),
+            Some(TypeAnnotation::ErrorUnion { ok, .. }) => match &**ok {
+                TypeAnnotation::Named(inner) => (inner, true),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        if self.struct_names.contains(payload.0) {
+            Some((payload.0.clone(), payload.1))
+        } else {
+            None
+        }
+    }
+
+    fn collect_signatures(&mut self, hir: &HirProgram) {
+        self.fn_sigs.clear();
+        self.struct_names.clear();
+        for (name, f) in &hir.functions {
+            self.fn_sigs.insert(name.clone(), FnSig { ret: f.return_type.clone() });
+        }
+        for (sname, s) in &hir.structs {
+            self.struct_names.insert(sname.clone());
+            for (mname, m) in &s.methods {
+                self.fn_sigs.insert(format!("{}.{}", sname, mname), FnSig { ret: m.return_type.clone() });
+            }
+        }
+    }
+
+    /// Emit a call to a user-defined function and remember what its result register holds.
+    fn emit_user_call(&mut self, name: &str, args: Vec<AirValue>, ctx: &mut LoweringCtx) -> AirValue {
+        let target = self.fresh_reg();
+        ctx.current.push(AirInstruction::Call { target: Some(target), fn_name: name.to_string(), args });
+        if let Some(sig) = self.fn_sigs.get(name) {
+            if let Some((sname, is_eu)) = self.struct_payload(&sig.ret) {
+                if is_eu {
+                    ctx.eu_ok_structs.insert(target, sname);
+                } else {
+                    ctx.reg_structs.insert(target, sname);
+                }
+            }
+        }
+        AirValue::Register(target)
     }
 
     fn fresh_reg(&mut self) -> RegisterId {
@@ -104,6 +184,7 @@ impl AirBuilder {
 
     pub fn build_module(&mut self, hir: &HirProgram) -> AirModule {
         self.enum_map = hir.enums.clone();
+        self.collect_signatures(hir);
         let mut functions = HashMap::new();
         for (name, hir_fn) in &hir.functions {
             functions.insert(name.clone(), self.build_function(hir_fn));
@@ -116,7 +197,10 @@ impl AirBuilder {
                         first_param.type_ann = arca_ast::TypeAnnotation::Named(hir_struct.name.clone());
                     }
                 }
-                functions.insert(format!("{}.{}", hir_struct.name, mname), self.build_function(&method_fn));
+                self.current_struct = Some(hir_struct.name.clone());
+                let air_fn = self.build_function(&method_fn);
+                self.current_struct = None;
+                functions.insert(format!("{}.{}", hir_struct.name, mname), air_fn);
             }
         }
         for (k, v) in self.extra_functions.drain() {
@@ -130,10 +214,18 @@ impl AirBuilder {
         let mut var_map: HashMap<String, RegisterId> = HashMap::new();
         let mut ctx = LoweringCtx::new(entry_id);
 
+        // Variable-to-struct knowledge is per function; never inherit it from the previous one.
+        self.known_struct_vars.clear();
+        self.param_structs.clear();
         for param in &hir_fn.params {
             let reg = self.fresh_reg();
             ctx.param_regs.push(reg);
             var_map.insert(param.name.clone(), reg);
+            if let arca_ast::TypeAnnotation::Named(t) = &param.type_ann {
+                if self.struct_names.contains(t) {
+                    self.param_structs.insert(param.name.clone(), t.clone());
+                }
+            }
         }
 
         for stmt in &hir_fn.body.statements {
@@ -183,11 +275,17 @@ impl AirBuilder {
                         self.known_struct_vars.insert(name.clone(), struct_name.clone());
                     }
                     let val = self.lower_expr(init_expr, ctx, var_map);
+                    if let AirValue::Register(r) = &val {
+                        if let Some(sname) = ctx.reg_structs.get(r) {
+                            self.known_struct_vars.insert(name.clone(), sname.clone());
+                        }
+                    }
                     ctx.current.push(AirInstruction::Store { ptr: ptr_reg, val });
                 }
             }
             HirStmt::Return(opt_expr) => {
                 let ret_val = opt_expr.as_ref().map(|e| self.lower_expr(e, ctx, var_map));
+                self.emit_try_pops(ctx, ctx.try_depth);
                 let defers = std::mem::take(&mut ctx.defer_stack);
                 for d in defers.into_iter().rev() {
                     self.lower_expr(&d, ctx, var_map);
@@ -202,12 +300,16 @@ impl AirBuilder {
             HirStmt::Defer(expr) => { ctx.defer_stack.push(expr.clone()); }
             HirStmt::Break => {
                 if let Some(exit) = ctx.loop_exit() {
+                    let pops = ctx.try_pops_for_loop_exit();
+                    self.emit_try_pops(ctx, pops);
                     let next = self.fresh_block();
                     ctx.set_terminator_and_switch(AirTerminator::Br(exit), next);
                 }
             }
             HirStmt::Continue => {
                 if let Some(header) = ctx.loop_header() {
+                    let pops = ctx.try_pops_for_loop_exit();
+                    self.emit_try_pops(ctx, pops);
                     let next = self.fresh_block();
                     ctx.set_terminator_and_switch(AirTerminator::Br(header), next);
                 }
@@ -223,6 +325,11 @@ impl AirBuilder {
             }
             HirStmt::Assign { target, value } => {
                 let val = self.lower_expr(value, ctx, var_map);
+                if let AirValue::Register(r) = &val {
+                    if let Some(sname) = ctx.reg_structs.get(r) {
+                        self.known_struct_vars.insert(target.clone(), sname.clone());
+                    }
+                }
                 if let Some(&reg) = var_map.get(target) {
                     ctx.current.push(AirInstruction::Store { ptr: reg, val });
                 }
@@ -274,7 +381,14 @@ impl AirBuilder {
                 let mut arg_vals = Vec::new();
                 for a in args { arg_vals.push(self.lower_expr(a, ctx, var_map)); }
                 let (callee_name, method_obj) = match &**callee {
-                    HirExpr::VarRef(n) => (n.clone(), None),
+                    HirExpr::VarRef(n) => {
+                        // A user-defined function always wins over the name-based
+                        // built-in normalisation below.
+                        if self.fn_sigs.contains_key(n) {
+                            return self.emit_user_call(n, arg_vals, ctx);
+                        }
+                        (n.clone(), None)
+                    }
                     HirExpr::Literal(LiteralKind::Int(tag)) => {
                         // Enum variant construction: tag + args = payload variant
                         let mut found = String::new();
@@ -290,7 +404,50 @@ impl AirBuilder {
                         if !found.is_empty() { (found, None) } else { ("unknown_callee".to_string(), None) }
                     }
                     HirExpr::Member { object, property, .. } => {
-                        let obj_val = Some(self.lower_expr(object, ctx, var_map));
+                        let obj_val = self.lower_expr(object, ctx, var_map);
+                        let is_variable = matches!(&**object, HirExpr::VarRef(n) if var_map.contains_key(n.as_str()));
+
+                        // 1. Instance method on a typed receiver: `srv.next_request()`.
+                        //    Resolved from the receiver's static struct type, so a user
+                        //    method named like a built-in (get/set/contains/...) is never hijacked.
+                        let receiver = match &**object {
+                            HirExpr::VarRef(n) if is_variable => self
+                                .known_struct_vars
+                                .get(n)
+                                .or_else(|| self.param_structs.get(n))
+                                .cloned(),
+                            HirExpr::VarRef(_) => None,
+                            _ => match obj_val {
+                                AirValue::Register(r) => ctx.reg_structs.get(&r).cloned(),
+                                _ => None,
+                            },
+                        };
+                        if let Some(sname) = receiver {
+                            let method = format!("{}.{}", sname, property);
+                            if self.fn_sigs.contains_key(&method) {
+                                let mut full = vec![obj_val];
+                                full.append(&mut arg_vals);
+                                return self.emit_user_call(&method, full, ctx);
+                            }
+                        }
+
+                        // 2. Associated method on the type itself: `Server.bind(port)`,
+                        //    `Server::bind(port)`, or `Self::bind(port)` inside a method.
+                        //    The type name is NOT passed as an argument.
+                        if let HirExpr::VarRef(n) = &**object {
+                            if !is_variable {
+                                let owner = if n == "Self" {
+                                    self.current_struct.clone().unwrap_or_default()
+                                } else {
+                                    n.clone()
+                                };
+                                let method = format!("{}.{}", owner, property);
+                                if self.fn_sigs.contains_key(&method) {
+                                    return self.emit_user_call(&method, arg_vals, ctx);
+                                }
+                            }
+                        }
+
                         let fn_name = match &**object {
                             HirExpr::VarRef(n) => {
                                 if let Some(sname) = self.known_struct_vars.get(n) {
@@ -301,7 +458,7 @@ impl AirBuilder {
                             }
                             _ => property.clone(),
                         };
-                        (fn_name, obj_val)
+                        (fn_name, Some(obj_val))
                     }
                     _ => ("unknown_callee".to_string(), None),
                 };
@@ -321,6 +478,9 @@ impl AirBuilder {
                 let mut field_vals = Vec::new();
                 for (fname, fexpr) in fields { field_vals.push((fname.clone(), self.lower_expr(fexpr, ctx, var_map))); }
                 let target = self.fresh_reg();
+                if !struct_name.is_empty() {
+                    ctx.reg_structs.insert(target, struct_name.clone());
+                }
                 ctx.current.push(AirInstruction::StructInit { target, struct_name: struct_name.clone(), fields: field_vals });
                 AirValue::Register(target)
             }
@@ -379,7 +539,8 @@ impl AirBuilder {
                 b.final_expr.as_ref().map(|fe| self.lower_expr(fe, ctx, var_map)).unwrap_or(AirValue::ConstInt(0))
             }
             HirExpr::Closure { body, .. } => self.lower_expr(body, ctx, var_map),
-            HirExpr::TryBlock(b) => self.lower_try(b, ctx, var_map),
+            HirExpr::TryBlock { body, catch_var, catch_body } =>
+                self.lower_try(body, catch_var.as_deref(), catch_body.as_ref(), ctx, var_map),
             HirExpr::TryPropagate(inner) => {
                 let val = self.lower_expr(inner, ctx, var_map);
                 let is_err_reg = self.fresh_reg();
@@ -398,8 +559,15 @@ impl AirBuilder {
                     },
                     err_bb,
                 );
+                // The error leaves the function: close any `try` we are inside.
+                self.emit_try_pops(ctx, ctx.try_depth);
                 ctx.set_terminator_and_switch(AirTerminator::Ret(Some(val.clone())), ok_bb);
                 let unwrapped = self.fresh_reg();
+                if let AirValue::Register(r) = &val {
+                    if let Some(sname) = ctx.eu_ok_structs.get(r) {
+                        ctx.reg_structs.insert(unwrapped, sname.clone());
+                    }
+                }
                 ctx.current.push(AirInstruction::Call {
                     target: Some(unwrapped),
                     fn_name: "__arca_eu_unwrap".to_string(),
@@ -411,17 +579,18 @@ impl AirBuilder {
             HirExpr::ForLoop { init, cond, update, body } => self.lower_for_loop(init.as_deref(), cond.as_deref(), update.as_deref(), body, ctx, var_map),
             HirExpr::ForIn { index_var, item_var, iterable, body } => self.lower_for_in(index_var, item_var, iterable, body, ctx, var_map),
             HirExpr::Throw(value) => {
+                // `__arca_throw` never returns: it unwinds to the innermost
+                // handler of this thread or aborts the program. Whatever is
+                // lowered next lands in an unreachable block.
                 let val = self.lower_expr(value, ctx, var_map);
-                let err_slot = self.fresh_reg();
-                ctx.current.push(AirInstruction::Alloca { target: err_slot, ty: Type::Primitive(PrimitiveType::I64) });
-                ctx.current.push(AirInstruction::Store { ptr: err_slot, val });
-                let target = self.fresh_reg();
                 ctx.current.push(AirInstruction::Call {
-                    target: Some(target),
+                    target: None,
                     fn_name: "__arca_throw".to_string(),
-                    args: vec![AirValue::Register(err_slot)],
+                    args: vec![val],
                 });
-                AirValue::Register(target)
+                let dead = self.fresh_block();
+                ctx.set_terminator_and_switch(AirTerminator::Unreachable, dead);
+                AirValue::ConstInt(0)
             }
             HirExpr::Array(elements) => {
                 let handle = self.fresh_reg();
@@ -449,59 +618,112 @@ impl AirBuilder {
         }
     }
 
-    fn lower_try(&mut self, body: &HirBlock, ctx: &mut LoweringCtx, var_map: &mut HashMap<String, RegisterId>) -> AirValue {
-        self.lower_try_inline(body, ctx, var_map)
+    fn emit_try_pops(&mut self, ctx: &mut LoweringCtx, count: usize) {
+        for _ in 0..count {
+            ctx.current.push(AirInstruction::Call {
+                target: None,
+                fn_name: "__arca_try_pop".to_string(),
+                args: vec![],
+            });
+        }
     }
 
-    fn lower_try_inline(&mut self, body: &HirBlock, ctx: &mut LoweringCtx, var_map: &mut HashMap<String, RegisterId>) -> AirValue {
-        let try_block = self.fresh_block();
-        let err_check_block = self.fresh_block();
-        let catch_block = self.fresh_block();
-        let merge_block = self.fresh_block();
+    /// `try { .. } catch e { .. }`.
+    ///
+    /// A handler is pushed on the runtime stack of the current thread and armed
+    /// with `setjmp`. A `throw` anywhere below it (in this function or in a
+    /// callee) jumps straight to the handler block with its value; nothing after
+    /// the `throw` runs. The handler is popped on the normal path, on `return`,
+    /// `break`, `continue` and on `?`, so a stale handler can never be entered.
+    fn lower_try(&mut self, body: &HirBlock, catch_var: Option<&str>, catch_body: Option<&HirBlock>,
+                 ctx: &mut LoweringCtx, var_map: &mut HashMap<String, RegisterId>) -> AirValue {
+        let int64 = Type::Primitive(PrimitiveType::I64);
+        let err_slot = self.fresh_reg();
+        ctx.current.push(AirInstruction::Alloca { target: err_slot, ty: int64.clone() });
+        ctx.current.push(AirInstruction::Store { ptr: err_slot, val: AirValue::ConstInt(0) });
         let result_slot = self.fresh_reg();
+        ctx.current.push(AirInstruction::Alloca { target: result_slot, ty: int64.clone() });
 
-        ctx.current.push(AirInstruction::Alloca { target: result_slot, ty: Type::Primitive(PrimitiveType::I64) });
-        let cleared = self.fresh_reg();
+        let try_block = self.fresh_block();
+        let handler_block = self.fresh_block();
+        let merge_block = self.fresh_block();
+
         ctx.current.push(AirInstruction::Call {
-            target: Some(cleared),
-            fn_name: "__arca_clear_last_error".to_string(),
+            target: Some(self.fresh_reg()),
+            fn_name: "__arca_try_push".to_string(),
+            args: vec![AirValue::ConstInt(handler_block.0 as i64), AirValue::Register(err_slot)],
+        });
+        let armed = self.fresh_reg();
+        ctx.current.push(AirInstruction::Call {
+            target: Some(armed),
+            fn_name: "__arca_setjmp".to_string(),
             args: vec![],
         });
-        ctx.set_terminator_and_switch(AirTerminator::Br(try_block), try_block);
-
-        let _body_var_map = var_map.clone();
-        for stmt in &body.statements { self.lower_stmt(stmt, ctx, var_map); }
-        let body_val = body.final_expr.as_ref()
-            .map(|fe| self.lower_expr(fe, ctx, var_map))
-            .unwrap_or(AirValue::ConstInt(0));
-        ctx.current.push(AirInstruction::Store { ptr: result_slot, val: body_val });
-        ctx.set_terminator_and_switch(AirTerminator::Br(err_check_block), err_check_block);
-
-        // Check error
-        let err_reg = self.fresh_reg();
-        ctx.current.push(AirInstruction::Call {
-            target: Some(err_reg),
-            fn_name: "__arca_get_last_error".to_string(),
-            args: vec![],
-        });
-        let err_test = self.fresh_reg();
-        ctx.current.push(AirInstruction::Binary {
-            target: err_test,
-            op: BinaryOp::NotEqual,
-            left: AirValue::Register(err_reg),
-            right: AirValue::ConstInt(0),
-        });
+        // First evaluation takes the body; arriving here through `longjmp` takes the handler.
         ctx.set_terminator_and_switch(
-            AirTerminator::CondBr { cond: AirValue::Register(err_test), then_block: catch_block, else_block: merge_block },
-            catch_block,
+            AirTerminator::CondBr {
+                cond: AirValue::Register(armed),
+                then_block: try_block,
+                else_block: handler_block,
+            },
+            try_block,
         );
 
-        // Catch block: store error sentinel and fall through
-        ctx.current.push(AirInstruction::Store { ptr: result_slot, val: AirValue::ConstInt(-1) });
-        ctx.set_terminator_and_switch(AirTerminator::Br(merge_block), merge_block);
+        let body_map = var_map.clone();
+        ctx.try_depth += 1;
+        for stmt in &body.statements { self.lower_stmt(stmt, ctx, var_map); }
+        let body_val = body.final_expr
+            .as_ref()
+            .map(|fe| self.lower_expr(fe, ctx, var_map))
+            .unwrap_or(AirValue::ConstInt(0));
+        ctx.try_depth -= 1;
+        ctx.current.push(AirInstruction::Store { ptr: result_slot, val: body_val });
+        self.emit_try_pops(ctx, 1);
+        ctx.set_terminator_and_switch(AirTerminator::Br(merge_block), handler_block);
+        *var_map = body_map;
+
+        // Handler: entered only by a throw. Read the value, then pop the handler.
+        let thrown = self.fresh_reg();
+        ctx.current.push(AirInstruction::Call {
+            target: Some(thrown),
+            fn_name: "__arca_try_value".to_string(),
+            args: vec![],
+        });
+        ctx.current.push(AirInstruction::Store { ptr: err_slot, val: AirValue::Register(thrown) });
+        self.emit_try_pops(ctx, 1);
+
+        if let Some(handler) = catch_body {
+            let handler_map = var_map.clone();
+            if let Some(name) = catch_var {
+                let slot = self.fresh_reg();
+                ctx.current.push(AirInstruction::Alloca { target: slot, ty: int64.clone() });
+                var_map.insert(name.to_string(), slot);
+                let value = self.fresh_reg();
+                ctx.current.push(AirInstruction::Load { target: value, ptr: err_slot, ty: int64.clone() });
+                ctx.current.push(AirInstruction::Store { ptr: slot, val: AirValue::Register(value) });
+            }
+            for stmt in &handler.statements { self.lower_stmt(stmt, ctx, var_map); }
+            let handler_val = handler.final_expr
+                .as_ref()
+                .map(|fe| self.lower_expr(fe, ctx, var_map))
+                .unwrap_or(AirValue::ConstInt(0));
+            ctx.current.push(AirInstruction::Store { ptr: result_slot, val: handler_val });
+            ctx.set_terminator_and_switch(AirTerminator::Br(merge_block), merge_block);
+            *var_map = handler_map;
+        } else {
+            // `try` without a handler: rethrow for an enclosing handler.
+            let value = self.fresh_reg();
+            ctx.current.push(AirInstruction::Load { target: value, ptr: err_slot, ty: int64.clone() });
+            ctx.current.push(AirInstruction::Call {
+                target: None,
+                fn_name: "__arca_throw".to_string(),
+                args: vec![AirValue::Register(value)],
+            });
+            ctx.set_terminator_and_switch(AirTerminator::Unreachable, merge_block);
+        }
 
         let loaded = self.fresh_reg();
-        ctx.current.push(AirInstruction::Load { target: loaded, ptr: result_slot, ty: Type::Primitive(PrimitiveType::I64) });
+        ctx.current.push(AirInstruction::Load { target: loaded, ptr: result_slot, ty: int64 });
         AirValue::Register(loaded)
     }
 

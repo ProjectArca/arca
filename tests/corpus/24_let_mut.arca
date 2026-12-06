@@ -1,0 +1,14 @@
+// `let mut x = init` declares `x` (it used to parse as a bare assignment).
+// expect: 3
+// expect: 3
+fn main() {
+    let mut total = 0;
+    let mut i = 0;
+    loop {
+        if i >= 3 { break; }
+        total = total + i;
+        i = i + 1;
+    }
+    println(i);
+    println(total);
+}

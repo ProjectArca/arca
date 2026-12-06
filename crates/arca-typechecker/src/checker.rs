@@ -10,6 +10,9 @@ use std::collections::HashMap;
 pub struct TypeChecker {
     env: TypeEnv,
     diagnostics: Vec<Diagnostic>,
+    /// Return type of the function whose body is being checked. `return`
+    /// statements inside nested blocks are checked against it.
+    current_return: Type,
 }
 
 impl TypeChecker {
@@ -17,6 +20,7 @@ impl TypeChecker {
         Self {
             env: TypeEnv::new(),
             diagnostics: Vec::new(),
+            current_return: Type::Primitive(PrimitiveType::Void),
         }
     }
 
@@ -34,6 +38,8 @@ impl TypeChecker {
             }
 
             let mut method_types = HashMap::new();
+            // `Self` in a method signature resolves to the struct being registered.
+            self.env.current_struct = Some(name.clone());
             for (mname, mfn) in &hir_struct.methods {
                 let param_types = mfn
                     .params
@@ -54,6 +60,7 @@ impl TypeChecker {
                     },
                 );
             }
+            self.env.current_struct = None;
 
             let st_type = Type::Struct {
                 name: name.clone(),
@@ -197,7 +204,54 @@ impl TypeChecker {
             .map(|r| self.resolve_ast_type(r))
             .unwrap_or(Type::Primitive(PrimitiveType::Void));
 
+        self.current_return = expected_ret.clone();
         self.check_block(&hir_fn.body, &expected_ret);
+    }
+
+    /// Check the statements of a nested block (an `if`/`loop` body used as an
+    /// expression) in their own scope and return the type of its value. These
+    /// statements used to be skipped entirely, so a `let` inside an `if` body
+    /// was never registered and later uses of the variable were "unknown".
+    fn check_nested_block(&mut self, block: &HirBlock) -> Type {
+        self.env.push_scope();
+        for stmt in &block.statements {
+            self.check_stmt(stmt, &self.current_return.clone());
+        }
+        let ty = block.final_expr
+            .as_ref()
+            .map(|e| self.infer_expr(e))
+            .unwrap_or(Type::Primitive(PrimitiveType::Void));
+        self.env.pop_scope();
+        ty
+    }
+
+    /// Whether evaluating `expr` can never produce a value because it throws.
+    /// A diverging expression satisfies any expected type.
+    fn diverges(expr: &HirExpr) -> bool {
+        match expr {
+            HirExpr::Throw(_) => true,
+            HirExpr::Block(b) | HirExpr::TryBlock { body: b, .. } => Self::block_diverges(b),
+            HirExpr::If { then_branch, else_branch, .. } => {
+                let then_diverges = Self::block_diverges(then_branch);
+                let else_diverges = else_branch
+                    .as_ref()
+                    .map_or(false, |e| match &**e {
+                        HirExpr::Block(b) => b.final_expr.as_ref().map_or(false, |fe| Self::diverges(fe)),
+                        other => Self::diverges(other),
+                    });
+                then_diverges && else_diverges
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether a block can never produce a value: its final expression throws,
+    /// or it ends by leaving with `return`.
+    fn block_diverges(block: &HirBlock) -> bool {
+        if block.final_expr.as_ref().map_or(false, |fe| Self::diverges(fe)) {
+            return true;
+        }
+        matches!(block.statements.last(), Some(HirStmt::Return(_)))
     }
 
     fn check_block(&mut self, block: &HirBlock, expected_ret: &Type) {
@@ -209,7 +263,10 @@ impl TypeChecker {
 
         if let Some(final_expr) = &block.final_expr {
             let final_ty = self.infer_expr(final_expr);
-            if !final_ty.is_assignable_to(expected_ret) {
+            if !final_ty.is_assignable_to(expected_ret)
+                && !Self::diverges(final_expr)
+                && !matches!(block.statements.last(), Some(HirStmt::Return(_)))
+            {
                 self.diagnostics.push(Diagnostic::error(format!(
                     "Type mismatch: expected '{}', found '{}'",
                     expected_ret, final_ty
@@ -306,6 +363,14 @@ impl TypeChecker {
             }
             HirStmt::Assign { target, value } => {
                 let val_ty = self.infer_expr(value);
+                if let Some(prev) = self.env.lookup_var(target) {
+                    if !val_ty.is_assignable_to(&prev) && !prev.is_assignable_to(&val_ty) {
+                        self.diagnostics.push(Diagnostic::error(format!(
+                            "Cannot assign type '{}' to variable '{}' of type '{}'",
+                            val_ty, target, prev
+                        )));
+                    }
+                }
                 self.env.insert_var(target.clone(), val_ty);
             }
             HirStmt::Destructure { struct_name: _, fields, init } => {
@@ -391,6 +456,10 @@ impl TypeChecker {
                     Type::Fn(fnt) => {
                         let is_method_call = matches!(**callee, HirExpr::Member { .. });
                         let total_args = if is_method_call { arg_types.len() + 1 } else { arg_types.len() };
+                        // `obj.method(a)` passes `obj` implicitly: the declared
+                        // parameters are `[self, a]`, so compare against the tail.
+                        // `Type.method(a)` (associated call) passes no receiver.
+                        let skip_self = if is_method_call && fnt.params.len() == arg_types.len() + 1 { 1 } else { 0 };
 
                         // Allow variadic/built-in functions like println, print, etc.
                         if fnt.params.is_empty() {
@@ -403,7 +472,7 @@ impl TypeChecker {
                             )));
                         } else {
                             for (idx, (arg_ty, param_ty)) in
-                                arg_types.iter().zip(fnt.params.iter()).enumerate()
+                                arg_types.iter().zip(fnt.params.iter().skip(skip_self)).enumerate()
                             {
                                 if !arg_ty.is_assignable_to(param_ty) {
                                     self.diagnostics.push(Diagnostic::error(format!(
@@ -499,19 +568,29 @@ impl TypeChecker {
                     )));
                 }
 
-                let then_ty = then_branch
-                    .final_expr
-                    .as_ref()
-                    .map(|e| self.infer_expr(e))
-                    .unwrap_or(Type::Primitive(PrimitiveType::Void));
+                let mut then_ty = self.check_nested_block(then_branch);
 
                 if let Some(else_expr) = else_branch {
-                    let else_ty = self.infer_expr(else_expr);
-                    if !then_ty.is_assignable_to(&else_ty) && !else_ty.is_assignable_to(&then_ty) {
+                    let else_ty = match &**else_expr {
+                        HirExpr::Block(b) => self.check_nested_block(b),
+                        other => self.infer_expr(other),
+                    };
+                    // A branch that throws has no value: the expression takes the type of the other one.
+                    let then_diverges = Self::diverges(&HirExpr::Block(then_branch.clone()));
+                    let else_diverges = match &**else_expr {
+                        HirExpr::Block(b) => Self::diverges(&HirExpr::Block(b.clone())),
+                        other => Self::diverges(other),
+                    };
+                    if !then_diverges && !else_diverges
+                        && !then_ty.is_assignable_to(&else_ty) && !else_ty.is_assignable_to(&then_ty)
+                    {
                         self.diagnostics.push(Diagnostic::error(format!(
                             "If/else branch type mismatch: 'then' has type '{}', 'else' has type '{}'",
                             then_ty, else_ty
                         )));
+                    }
+                    if then_diverges {
+                        then_ty = else_ty;
                     }
                 }
 
@@ -539,11 +618,7 @@ impl TypeChecker {
                 let _ = val_ty;
                 first_arm_ty
             }
-            HirExpr::Block(b) => b
-                .final_expr
-                .as_ref()
-                .map(|e| self.infer_expr(e))
-                .unwrap_or(Type::Primitive(PrimitiveType::Void)),
+            HirExpr::Block(b) => self.check_nested_block(b),
             HirExpr::Borrow(inner) => {
                 let inner_ty = self.infer_expr(inner);
                 Type::Reference {
@@ -552,16 +627,8 @@ impl TypeChecker {
                 }
             }
             HirExpr::Move(inner) => self.infer_expr(inner),
-            HirExpr::Comptime(b) => b
-                .final_expr
-                .as_ref()
-                .map(|e| self.infer_expr(e))
-                .unwrap_or(Type::Primitive(PrimitiveType::Void)),
-            HirExpr::GroupBlock(b) => b
-                .final_expr
-                .as_ref()
-                .map(|e| self.infer_expr(e))
-                .unwrap_or(Type::Primitive(PrimitiveType::Void)),
+            HirExpr::Comptime(b) => self.check_nested_block(b),
+            HirExpr::GroupBlock(b) => self.check_nested_block(b),
             HirExpr::Closure { params, body } => {
                 self.env.push_scope();
                 for p in params {
@@ -575,35 +642,69 @@ impl TypeChecker {
                     return_type: Box::new(ret_ty),
                 })
             }
-            HirExpr::TryBlock(b) => b
-                .final_expr
-                .as_ref()
-                .map(|e| self.infer_expr(e))
-                .unwrap_or(Type::Primitive(PrimitiveType::Void)),
+            HirExpr::TryBlock { body, catch_var, catch_body } => {
+                let body_ty = self.check_nested_block(body);
+                // The value of a `try` is whichever block can produce one: a
+                // body that ends in `throw`/`return` leaves the handler's value.
+                let mut ty = body_ty.clone();
+                let void = Type::Primitive(PrimitiveType::Void);
+                if let Some(cb) = catch_body {
+                    self.env.push_scope();
+                    if let Some(v) = catch_var {
+                        // The thrown value has no static type yet.
+                        self.env.insert_var(v.clone(), Type::Unknown);
+                    }
+                    for stmt in &cb.statements {
+                        self.check_stmt(stmt, &self.current_return.clone());
+                    }
+                    let catch_ty = cb.final_expr.as_ref().map(|fe| self.infer_expr(fe)).unwrap_or(void.clone());
+                    self.env.pop_scope();
+                    if (Self::block_diverges(body) || body_ty == void) && catch_ty != void {
+                        ty = catch_ty;
+                    }
+                }
+                ty
+            }
             HirExpr::TryPropagate(inner) => {
                 let inner_ty = self.infer_expr(inner);
                 match inner_ty {
-                    Type::ErrorUnion(variants) if !variants.is_empty() => variants[0].clone(),
+                    Type::ErrorUnion(variants) if !variants.is_empty() => {
+                        let err_ty = variants.get(1).cloned().unwrap_or(Type::Unknown);
+                        match &self.current_return {
+                            Type::ErrorUnion(enclosing) if !enclosing.is_empty() => {
+                                let enclosing_err = enclosing.get(1).cloned().unwrap_or(Type::Unknown);
+                                if !err_ty.is_assignable_to(&enclosing_err) {
+                                    self.diagnostics.push(Diagnostic::error(format!(
+                                        "`?` propagates a '{}' error but this function returns '{}' errors",
+                                        err_ty, enclosing_err
+                                    )));
+                                }
+                            }
+                            _ => self.diagnostics.push(Diagnostic::error(
+                                "`?` can only be used in a function whose return type is an error union (`T ! E`)",
+                            )),
+                        }
+                        variants[0].clone()
+                    }
                     Type::Result(ok, _) => *ok,
-                    other => other,
+                    Type::Unknown => Type::Unknown,
+                    other => {
+                        self.diagnostics.push(Diagnostic::error(format!(
+                            "`?` applied to a value of type '{}', which is not an error union",
+                            other
+                        )));
+                        other
+                    }
                 }
             }
-            HirExpr::Spawn(b) => b
-                .final_expr
-                .as_ref()
-                .map(|e| self.infer_expr(e))
-                .unwrap_or(Type::Primitive(PrimitiveType::Void)),
-            HirExpr::Loop(b) => b
-                .final_expr
-                .as_ref()
-                .map(|e| self.infer_expr(e))
-                .unwrap_or(Type::Primitive(PrimitiveType::Void)),
+            HirExpr::Spawn(b) => self.check_nested_block(b),
+            HirExpr::Loop(b) => self.check_nested_block(b),
             HirExpr::ForLoop { init, cond, update, body } => {
-                if let Some(s) = init { self.check_stmt(s, &Type::Primitive(PrimitiveType::Void)); }
+                if let Some(s) = init { self.check_stmt(s, &self.current_return.clone()); }
                 if let Some(c) = cond { self.infer_expr(c); }
-                if let Some(u) = update { self.check_stmt(u, &Type::Primitive(PrimitiveType::Void)); }
+                if let Some(u) = update { self.check_stmt(u, &self.current_return.clone()); }
                 self.env.push_scope();
-                let result = body.final_expr.as_ref().map(|e| self.infer_expr(e)).unwrap_or(Type::Primitive(PrimitiveType::Void));
+                let result = self.check_nested_block(body);
                 self.env.pop_scope();
                 result
             }
@@ -611,7 +712,7 @@ impl TypeChecker {
                 let _iter_ty = self.infer_expr(iterable);
                 self.env.push_scope();
                 self.env.insert_var(item_var.clone(), Type::Unknown);
-                let result = body.final_expr.as_ref().map(|e| self.infer_expr(e)).unwrap_or(Type::Primitive(PrimitiveType::Void));
+                let result = self.check_nested_block(body);
                 self.env.pop_scope();
                 result
             }

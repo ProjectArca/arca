@@ -1,0 +1,70 @@
+// Exceptions: `throw` unwinds to the innermost handler from any depth.
+// expect: 50
+// expect: 42
+// expect: -1
+// expect: 111
+// expect: 7
+// expect: 84
+// expect: 3
+// expect: 111
+// expect: 1042
+fn risky(n: i64) -> i64 {
+    if n == 0 {
+        throw 42;
+    }
+    100 / n
+}
+
+fn down(n: i64) -> i64 {
+    if n == 0 {
+        throw 7;
+    }
+    down(n - 1)
+}
+
+// `return` inside a `try` body must leave no handler behind.
+fn early() -> i64 {
+    let a = try {
+        return 111;
+    } catch e {
+        -1
+    };
+    a
+}
+
+fn main() {
+    let a = try { risky(2) } catch err {
+        println("caught-a");
+        -1
+    };
+    println(a);
+    let b = try { risky(0); println("never"); 7 } catch e { println(e); -1 };
+    println(b);
+    println(early());
+    println(try { down(50) } catch e { e });
+
+    let mut i = 0;
+    let mut seen = 0;
+    loop {
+        if i >= 4 { break; }
+        let r = try {
+            if i == 1 { i = i + 1; continue; }
+            if i == 3 { break; }
+            risky(0);
+            0
+        } catch e {
+            seen = seen + e;
+        };
+        i = i + 1;
+    }
+    println(seen);
+    println(i);
+
+    // A throw inside a catch block goes to the enclosing handler.
+    let nested = try {
+        let inner = try { throw 1; 0 } catch e { throw e + 10 };
+        inner
+    } catch e2 { e2 + 100 };
+    println(nested);
+    println(try { risky(0); 0 } catch e { e + 1000 });
+}

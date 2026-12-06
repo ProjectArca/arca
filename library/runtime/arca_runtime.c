@@ -103,16 +103,59 @@ const char* arca_str_slice(const char* s, int32_t start) {
 
 static _Thread_local int64_t g_arca_last_error = 0;
 
-void __arca_throw(int64_t err) {
-    g_arca_last_error = err != 0 ? err : -1;
-}
-
 int64_t __arca_get_last_error(void) {
     return g_arca_last_error;
 }
 
 void __arca_clear_last_error(void) {
     g_arca_last_error = 0;
+}
+
+/* ---- Exceptions: per-thread stack of `try` handlers ----------------------
+ * `try` pushes a handler and arms it with setjmp; `throw` longjmps to the
+ * innermost handler from any depth, unwinding the C frames in between.
+ * A handler is popped on every way out of its `try` block, so a longjmp can
+ * never land in a frame that has already returned.
+ */
+#define ARCA_TRY_MAX 256
+typedef struct {
+    jmp_buf buf;
+    int64_t value;
+} ArcaTryFrame;
+static __thread ArcaTryFrame g_arca_try_frames[ARCA_TRY_MAX];
+static __thread int32_t g_arca_try_depth = -1;
+
+void __arca_try_push(void) {
+    if (g_arca_try_depth + 1 >= ARCA_TRY_MAX) {
+        fflush(stdout);
+        fprintf(stderr, "Exception handler stack overflow (more than %d nested try blocks)\n", ARCA_TRY_MAX);
+        exit(70);
+    }
+    g_arca_try_depth++;
+}
+
+jmp_buf* __arca_try_jmpbuf(void) {
+    return &g_arca_try_frames[g_arca_try_depth].buf;
+}
+
+void __arca_try_pop(void) {
+    if (g_arca_try_depth >= 0) g_arca_try_depth--;
+}
+
+/* Valid only inside the handler, before __arca_try_pop(). */
+int64_t __arca_try_value(void) {
+    return g_arca_try_frames[g_arca_try_depth].value;
+}
+
+void __arca_throw(int64_t err) {
+    if (g_arca_try_depth < 0) {
+        /* Nothing handles it: the exception cannot be recovered. */
+        fflush(stdout);
+        fprintf(stderr, "Uncaught exception: %lld\n", (long long)err);
+        exit(70);
+    }
+    g_arca_try_frames[g_arca_try_depth].value = err;
+    longjmp(g_arca_try_frames[g_arca_try_depth].buf, 1);
 }
 
 typedef struct {

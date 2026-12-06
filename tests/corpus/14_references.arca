@@ -1,3 +1,5 @@
+// Expected stdout, asserted by the differential oracle (arca-air-eval).
+// expect: 50
 fn inspect(val: ref<i64>) -> i64 {
     50
 }

@@ -1,6 +1,7 @@
 #ifndef ARCA_RUNTIME_H
 #define ARCA_RUNTIME_H
 
+#include <setjmp.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <stdbool.h>
@@ -314,6 +315,12 @@ int64_t arca_iter_enumerate(int64_t h);
 void __arca_throw(int64_t err);
 int64_t __arca_get_last_error(void);
 void __arca_clear_last_error(void);
+
+/* Exceptions (`try` / `catch` / `throw`): per-thread handler stack. */
+void __arca_try_push(void);
+jmp_buf* __arca_try_jmpbuf(void);
+void __arca_try_pop(void);
+int64_t __arca_try_value(void);
 
 // Result & Option Helpers
 int64_t arca_result_ok(int64_t val);

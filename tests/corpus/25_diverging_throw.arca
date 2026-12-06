@@ -1,0 +1,18 @@
+// A branch that throws has no value: it fits any expected type.
+// expect: 4
+// expect: -2
+// expect: 9
+fn pick(n: i64) -> i64 {
+    if n > 0 { n } else { throw -1 }
+}
+
+fn always() -> i64 {
+    throw 9
+}
+
+fn main() {
+    println(pick(4));
+    let v = try { pick(0) } catch e { e * 2 };
+    println(v);
+    println(try { always() } catch e { e });
+}

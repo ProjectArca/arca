@@ -1,3 +1,7 @@
+// Expected stdout, asserted by the differential oracle (arca-air-eval).
+// expect: 12
+// expect: 8
+// expect: 20
 struct Vec2 {
     x: i32,
     y: i32

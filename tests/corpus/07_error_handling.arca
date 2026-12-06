@@ -1,3 +1,6 @@
+// Expected stdout, asserted by the differential oracle (arca-air-eval).
+// expect: trying
+// expect: caught
 fn main() {
     try {
         println("trying");

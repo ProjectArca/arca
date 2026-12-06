@@ -45,7 +45,11 @@ pub enum HirExpr {
     Move(Box<HirExpr>),
     Comptime(HirBlock),
     Spawn(HirBlock),
-    TryBlock(HirBlock),
+    TryBlock {
+        body: HirBlock,
+        catch_var: Option<String>,
+        catch_body: Option<HirBlock>,
+    },
     TryPropagate(Box<HirExpr>),
     GroupBlock(HirBlock),
     Closure {
@@ -400,7 +404,11 @@ impl Lowerer {
             Expr::Loop { body, .. } => HirExpr::Loop(self.lower_block(body)),
             Expr::ComptimeBlock { body, .. } => HirExpr::Comptime(self.lower_block(body)),
             Expr::SpawnBlock { body, .. } => HirExpr::Spawn(self.lower_block(body)),
-            Expr::TryBlock { body, .. } => HirExpr::TryBlock(self.lower_block(body)),
+            Expr::TryBlock { body, catch_var, catch_body, .. } => HirExpr::TryBlock {
+                body: self.lower_block(body),
+                catch_var: catch_var.clone(),
+                catch_body: catch_body.as_ref().map(|b| self.lower_block(b)),
+            },
             Expr::TryPropagate { expr, .. } => HirExpr::TryPropagate(Box::new(self.lower_expr(expr))),
             Expr::GroupBlock { body, .. } => HirExpr::GroupBlock(self.lower_block(body)),
             Expr::Closure { params, body, .. } => HirExpr::Closure {

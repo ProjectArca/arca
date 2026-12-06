@@ -120,6 +120,48 @@ fn build_sanitizer_runtime_archive(root: &Path, work_dir: &Path) -> Result<PathB
     Ok(archive_path)
 }
 
+/// Expected output declared in a corpus file.
+///
+/// * `// expect: <line>` — one line of stdout, in order
+/// * `// expect_exit: <n>` — process exit code (default: only AIR and C must agree)
+struct Expected {
+    stdout_lines: Vec<String>,
+    exit_code: Option<i32>,
+}
+
+fn read_expected(src: &str) -> Expected {
+    let mut stdout_lines = Vec::new();
+    let mut exit_code = None;
+    for line in src.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("// expect:") {
+            stdout_lines.push(rest[1..].to_string());
+        } else if let Some(rest) = line.strip_prefix("// expect_exit:") {
+            exit_code = rest.trim().parse::<i32>().ok();
+        }
+    }
+    Expected { stdout_lines, exit_code }
+}
+
+fn declared_output_failures(name: &str, expected: &Expected, stdout: &str, exit_code: i32) -> Vec<String> {
+    let mut failures = Vec::new();
+    if !expected.stdout_lines.is_empty() {
+        let actual: Vec<&str> = stdout.split('\n').filter(|l| !l.is_empty()).collect();
+        if actual != expected.stdout_lines.iter().map(String::as_str).collect::<Vec<_>>() {
+            failures.push(format!(
+                "{}: output differs from the declared `// expect:` lines:\n  expected: {:?}\n  actual:   {:?}",
+                name, expected.stdout_lines, actual
+            ));
+        }
+    }
+    if let Some(want) = expected.exit_code {
+        if want != exit_code {
+            failures.push(format!("{}: exit code {}: declared {}, got {}", name, exit_code, want, exit_code));
+        }
+    }
+    failures
+}
+
 #[test]
 fn run_corpus_differential_oracle() {
     let root = project_root();
@@ -149,6 +191,7 @@ fn run_corpus_differential_oracle() {
         let name = path.file_name().unwrap().to_string_lossy().to_string();
         eprintln!("[oracle] testing {}", name);
         let src = fs::read_to_string(path).unwrap();
+        let expected = read_expected(&src);
 
         let mut parser = Parser::new(Lexer::new(&src));
         let prog = parser.parse_program();
@@ -238,6 +281,9 @@ fn run_corpus_differential_oracle() {
             ));
             continue;
         }
+
+        // 3. Both agree: they must also say what the file declares.
+        failures.extend(declared_output_failures(&name, &expected, &c_stdout, c_exit));
     }
 
     if !failures.is_empty() {

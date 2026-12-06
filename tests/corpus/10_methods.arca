@@ -1,3 +1,5 @@
+// Expected stdout, asserted by the differential oracle (arca-air-eval).
+// expect: 42
 struct Counter {
     val: i32
 }

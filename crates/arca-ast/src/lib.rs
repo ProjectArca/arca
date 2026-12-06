@@ -197,8 +197,11 @@ pub enum Expr {
         body: BlockExpr,
         span: Span,
     },
+    /// `try { body } catch var { catch_body }`. Both catch parts are optional.
     TryBlock {
         body: BlockExpr,
+        catch_var: Option<String>,
+        catch_body: Option<BlockExpr>,
         span: Span,
     },
     TryPropagate {

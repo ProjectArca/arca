@@ -1,3 +1,7 @@
+// Expected stdout, asserted by the differential oracle (arca-air-eval).
+// expect: 10
+// expect: 25
+// expect: 35
 struct Point {
     x: i32,
     y: i32
