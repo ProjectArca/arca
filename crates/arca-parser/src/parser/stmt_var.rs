@@ -107,6 +107,7 @@ impl<'a> Parser<'a> {
             let end_span = body.span;
             let init_stmt = Stmt::VarDecl {
                 is_const: false,
+                is_mut: true,
                 name,
                 type_ann: None,
                 init: Some(init_val),
@@ -176,9 +177,12 @@ impl<'a> Parser<'a> {
         let start_span = self.current_token.span;
         self.advance();
 
-        if !is_const && self.current_token.kind == TokenKind::Mut {
+        let is_mut = if !is_const && self.current_token.kind == TokenKind::Mut {
             self.advance();
-        }
+            true
+        } else {
+            false
+        };
 
         let name = match &self.current_token.kind {
             TokenKind::Identifier(id) => id.clone(),
@@ -238,6 +242,7 @@ impl<'a> Parser<'a> {
 
         Some(Stmt::VarDecl {
             is_const,
+            is_mut,
             name,
             type_ann,
             init,

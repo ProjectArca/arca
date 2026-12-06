@@ -15,7 +15,7 @@
 // expect: 14
 // expect: FizzBuzz
 fn main() {
-    let i = 1;
+    let mut i = 1;
     while i <= 15 {
         if i % 15 == 0 {
             println("FizzBuzz");

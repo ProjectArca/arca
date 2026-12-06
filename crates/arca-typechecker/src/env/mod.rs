@@ -4,17 +4,19 @@ mod primitives;
 mod stdlib_types;
 
 use crate::types::{FnType, PrimitiveType, Type};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone)]
 pub struct Scope {
     pub bindings: HashMap<String, Type>,
+    pub mut_bindings: HashSet<String>,
 }
 
 impl Scope {
     pub fn new() -> Self {
         Self {
             bindings: HashMap::new(),
+            mut_bindings: HashSet::new(),
         }
     }
 }
@@ -58,6 +60,26 @@ impl TypeEnv {
         if let Some(scope) = self.scopes.last_mut() {
             scope.bindings.insert(name, ty);
         }
+    }
+
+    pub fn insert_var_mut(&mut self, name: String, ty: Type, is_mut: bool) {
+        if let Some(scope) = self.scopes.last_mut() {
+            if is_mut {
+                scope.mut_bindings.insert(name.clone());
+            } else {
+                scope.mut_bindings.remove(&name);
+            }
+            scope.bindings.insert(name, ty);
+        }
+    }
+
+    pub fn is_var_mut(&self, name: &str) -> bool {
+        for scope in self.scopes.iter().rev() {
+            if scope.bindings.contains_key(name) {
+                return scope.mut_bindings.contains(name);
+            }
+        }
+        false
     }
 
     pub fn lookup_var(&self, name: &str) -> Option<Type> {

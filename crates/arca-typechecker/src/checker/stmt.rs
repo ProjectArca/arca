@@ -44,7 +44,7 @@ impl TypeChecker {
 
     pub(crate) fn check_stmt(&mut self, stmt: &HirStmt, expected_ret: &Type) {
         match stmt {
-            HirStmt::VarDecl { is_const: _, name, type_ann, init } => {
+            HirStmt::VarDecl { is_const, is_mut, name, type_ann, init } => {
                 let declared_type = type_ann.as_ref().map(|ann| self.resolve_ast_type(ann));
                 let inferred_type = if let Some(init_expr) = init {
                     let init_ty = self.infer_expr(init_expr);
@@ -70,7 +70,7 @@ impl TypeChecker {
                 } else {
                     declared_type.unwrap_or(Type::Unknown)
                 };
-                self.env.insert_var(name.clone(), inferred_type);
+                self.env.insert_var_mut(name.clone(), inferred_type, *is_mut && !*is_const);
             }
             HirStmt::Return(opt_expr) => {
                 let actual_ret = opt_expr.as_ref()
@@ -94,6 +94,13 @@ impl TypeChecker {
             HirStmt::Assign { target, value } => {
                 let val_ty = self.infer_expr(value);
                 if let Some(prev) = self.env.lookup_var(target) {
+                    if !self.env.is_var_mut(target) {
+                        self.diagnostics.push(
+                            Diagnostic::error(format!("Cannot assign to immutable variable '{}'", target))
+                                .with_code("E0213")
+                                .with_hint(format!("Declare '{}' as `let mut {} = ...`", target, target)),
+                        );
+                    }
                     if !val_ty.is_assignable_to(&prev) && !prev.is_assignable_to(&val_ty) {
                         self.diagnostics.push(
                             Diagnostic::error(format!(
@@ -103,8 +110,10 @@ impl TypeChecker {
                             .with_code("E0202"),
                         );
                     }
+                    self.env.insert_var_mut(target.clone(), val_ty, self.env.is_var_mut(target));
+                } else {
+                    self.env.insert_var(target.clone(), val_ty);
                 }
-                self.env.insert_var(target.clone(), val_ty);
             }
             HirStmt::Destructure { struct_name: _, fields, init } => {
                 let init_ty = self.infer_expr(init);

@@ -71,9 +71,9 @@ fn main() {
   assert_eq(len(digits), 32)
   assert_eq(find(digits, "z"), -1)
   assert_false(eq(digits, hex(16)), "two random hex strings differ")
-  let differences = 0
-  let last = next_u64()
-  let i = 0
+  let mut differences = 0
+  let mut last = next_u64()
+  let mut i = 0
   while i < 20 {
     let value = next_u64()
     if value != last { differences = differences + 1 }

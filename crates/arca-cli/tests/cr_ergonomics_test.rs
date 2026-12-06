@@ -49,3 +49,39 @@ fn test_cr_ergonomics_void_main_eu_and_template_and_fn_ptr() {
     assert!(String::from_utf8_lossy(&out_err.stderr).contains("ERROR: negative input"));
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn test_let_mut_and_enum_exhaustiveness_enforced() {
+    let root = project_root();
+    let tmp = std::env::temp_dir().join("arca_cli_hardening_test");
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+
+    let immut_src = tmp.join("immut.arca");
+    fs::write(&immut_src, "fn main() -> i32 {\n    let x = 1\n    x = 2\n    x\n}\n").unwrap();
+    let out1 = Command::new(arca_bin())
+        .args(["check", "--json", immut_src.to_str().unwrap()])
+        .current_dir(&root)
+        .output()
+        .expect("check immutable reassignment");
+    assert!(!out1.status.success());
+    let s1 = String::from_utf8_lossy(&out1.stdout);
+    assert!(s1.contains("E0213"), "expected E0213 in: {}", s1);
+
+    let nonexh_src = tmp.join("nonexh.arca");
+    fs::write(
+        &nonexh_src,
+        "enum Color { Red, Green, Blue }\nfn f(c: Color) -> i32 {\n    match c {\n        Color.Red => 1,\n        Color.Green => 2,\n    }\n}\nfn main() -> i32 { f(Color.Red) }\n",
+    )
+    .unwrap();
+    let out2 = Command::new(arca_bin())
+        .args(["check", "--json", nonexh_src.to_str().unwrap()])
+        .current_dir(&root)
+        .output()
+        .expect("check non-exhaustive enum match");
+    assert!(!out2.status.success());
+    let s2 = String::from_utf8_lossy(&out2.stdout);
+    assert!(s2.contains("E0214"), "expected E0214 in: {}", s2);
+    assert!(s2.contains("Blue"), "expected missing Blue in: {}", s2);
+    let _ = fs::remove_dir_all(&tmp);
+}

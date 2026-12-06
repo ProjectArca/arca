@@ -101,6 +101,8 @@ pub struct HirMatchArm {
 pub enum HirStmt {
     VarDecl {
         is_const: bool,
+        #[serde(default)]
+        is_mut: bool,
         name: String,
         type_ann: Option<TypeAnnotation>,
         init: Option<HirExpr>,

@@ -2,7 +2,7 @@
 // expect: 10
 fn is_prime(n: i32) -> bool {
     if n < 2 { return false; }
-    let d = 2;
+    let mut d = 2;
     while d * d <= n {
         if n % d == 0 { return false; }
         d = d + 1;
@@ -11,8 +11,8 @@ fn is_prime(n: i32) -> bool {
 }
 
 fn main() {
-    let count = 0;
-    let n = 2;
+    let mut count = 0;
+    let mut n = 2;
     while n <= 30 {
         if is_prime(n) {
             count = count + 1;

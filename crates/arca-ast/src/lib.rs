@@ -295,6 +295,7 @@ impl Expr {
 pub enum Stmt {
     VarDecl {
         is_const: bool,
+        is_mut: bool,
         name: String,
         type_ann: Option<TypeAnnotation>,
         init: Option<Expr>,

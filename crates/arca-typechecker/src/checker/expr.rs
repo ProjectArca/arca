@@ -152,6 +152,7 @@ impl TypeChecker {
             }
             HirExpr::Match { value, arms } => {
                 let val_ty = self.infer_expr(value);
+                self.check_match_exhaustiveness(&val_ty, arms);
                 let mut first_arm_ty = Type::Unknown;
                 for (idx, arm) in arms.iter().enumerate() {
                     self.env.push_scope();

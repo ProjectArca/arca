@@ -135,8 +135,9 @@ impl Lowerer {
 
     fn lower_stmt(&mut self, stmt: &Stmt) -> HirStmt {
         match stmt {
-            Stmt::VarDecl { is_const, name, type_ann, init, .. } => HirStmt::VarDecl {
+            Stmt::VarDecl { is_const, is_mut, name, type_ann, init, .. } => HirStmt::VarDecl {
                 is_const: *is_const,
+                is_mut: *is_mut,
                 name: name.clone(),
                 type_ann: type_ann.clone(),
                 init: init.as_ref().map(|e| self.lower_expr(e)),

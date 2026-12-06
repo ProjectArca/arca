@@ -6,8 +6,8 @@ fn step(n: i32) -> i32 {
 }
 
 fn collatz_len(n: i32) -> i32 {
-    let cur = n;
-    let steps = 0;
+    let mut cur = n;
+    let mut steps = 0;
     while cur != 1 {
         cur = step(cur);
         steps = steps + 1;
