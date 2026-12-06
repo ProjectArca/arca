@@ -43,6 +43,10 @@ struct LoweringCtx {
     reg_structs: HashMap<RegisterId, String>,
     /// Registers holding an error union whose ok side is a struct (`Server ! string` call results).
     eu_ok_structs: HashMap<RegisterId, String>,
+    /// Type of every value register whose type is known from a declaration (call results).
+    reg_types: HashMap<RegisterId, Type>,
+    /// Type of every variable slot, so that loading a variable yields its declared type.
+    slot_types: HashMap<RegisterId, Type>,
 }
 
 impl LoweringCtx {
@@ -52,6 +56,8 @@ impl LoweringCtx {
             loop_stack: Vec::new(), try_depth: 0, param_regs: Vec::new(), last_expr_value: None,
             defer_stack: Vec::new(),
             reg_structs: HashMap::new(), eu_ok_structs: HashMap::new(),
+            reg_types: HashMap::new(),
+            slot_types: HashMap::new(),
         }
     }
 
@@ -103,11 +109,15 @@ pub struct AirBuilder {
     spawn_counter: u32,
     /// Every user-defined function and method, keyed `"name"` / `"Struct.method"`.
     fn_sigs: HashMap<String, FnSig>,
+    /// Return type of every declared `extern fn`.
+    extern_sigs: HashMap<String, Option<TypeAnnotation>>,
     struct_names: HashSet<String>,
     /// Current function only: parameter name -> struct type name (covers `self`).
     param_structs: HashMap<String, String>,
     /// Struct whose method body is currently being lowered (resolves `Self::method`).
     current_struct: Option<String>,
+    /// Return type annotation of the function being lowered.
+    current_ret_ann: Option<TypeAnnotation>,
 }
 
 impl AirBuilder {
@@ -120,9 +130,11 @@ impl AirBuilder {
             extra_functions: HashMap::new(),
             spawn_counter: 0,
             fn_sigs: HashMap::new(),
+            extern_sigs: HashMap::new(),
             struct_names: HashSet::new(),
             param_structs: HashMap::new(),
             current_struct: None,
+            current_ret_ann: None,
         }
     }
 
@@ -156,6 +168,51 @@ impl AirBuilder {
                 self.fn_sigs.insert(format!("{}.{}", sname, mname), FnSig { ret: m.return_type.clone() });
             }
         }
+        self.extern_sigs.clear();
+        for e in &hir.externs {
+            self.extern_sigs.insert(e.name.clone(), e.return_type.clone());
+        }
+    }
+
+    /// Return type of `name` when it is declared in this program (function,
+    /// method or `extern fn`); `None` for compiler built-ins.
+    fn declared_return_type(&self, name: &str) -> Option<Type> {
+        let ann = self
+            .fn_sigs
+            .get(name)
+            .and_then(|s| s.ret.as_ref())
+            .or_else(|| self.extern_sigs.get(name).and_then(|r| r.as_ref()))?;
+        Some(hir_type_to_air_type(ann))
+    }
+
+    /// Type of the slot of a new variable: its annotation, else the type of the
+    /// initialiser when that is known (a string literal, a struct value or the
+    /// declared result of a call), else `i64`.
+    fn slot_type(&self, ann: Option<&TypeAnnotation>, init: Option<&HirExpr>, lowered: Option<&AirValue>, ctx: &LoweringCtx) -> Type {
+        if let Some(a) = ann {
+            return hir_type_to_air_type(a);
+        }
+        let from_value = |v: &AirValue| match v {
+            AirValue::ConstString(_) => Some(Type::Primitive(PrimitiveType::String)),
+            AirValue::Register(r) => ctx.reg_types.get(r).cloned(),
+            _ => None,
+        };
+        if let Some(v) = lowered.and_then(from_value) {
+            return v;
+        }
+        match init {
+            Some(HirExpr::StructInit { struct_name, .. }) => Some(Type::Struct {
+                name: struct_name.clone(),
+                fields: std::collections::HashMap::new(),
+                methods: std::collections::HashMap::new(),
+            }),
+            Some(HirExpr::Call { callee, .. }) => match &**callee {
+                HirExpr::VarRef(n) => self.declared_return_type(n),
+                _ => None,
+            },
+            _ => None,
+        }
+        .unwrap_or(Type::Primitive(PrimitiveType::I64))
     }
 
     /// Emit a call to a user-defined function and remember what its result register holds.
@@ -163,6 +220,9 @@ impl AirBuilder {
         let target = self.fresh_reg();
         ctx.current.push(AirInstruction::Call { target: Some(target), fn_name: name.to_string(), args });
         if let Some(sig) = self.fn_sigs.get(name) {
+            if let Some(ret) = &sig.ret {
+                ctx.reg_types.insert(target, hir_type_to_air_type(ret));
+            }
             if let Some((sname, is_eu)) = self.struct_payload(&sig.ret) {
                 if is_eu {
                     ctx.eu_ok_structs.insert(target, sname);
@@ -217,6 +277,7 @@ impl AirBuilder {
         // Variable-to-struct knowledge is per function; never inherit it from the previous one.
         self.known_struct_vars.clear();
         self.param_structs.clear();
+        self.current_ret_ann = hir_fn.return_type.clone();
         for param in &hir_fn.params {
             let reg = self.fresh_reg();
             ctx.param_regs.push(reg);
@@ -266,15 +327,26 @@ impl AirBuilder {
 
     fn lower_stmt(&mut self, stmt: &HirStmt, ctx: &mut LoweringCtx, var_map: &mut HashMap<String, RegisterId>) {
         match stmt {
-            HirStmt::VarDecl { name, init, .. } => {
+            HirStmt::VarDecl { name, type_ann, init, .. } => {
+                // The slot is typed before the initialiser runs so that a
+                // variable never refers to itself.
+                let declared = type_ann.as_ref().map(hir_type_to_air_type);
                 let ptr_reg = self.fresh_reg();
-                ctx.current.push(AirInstruction::Alloca { target: ptr_reg, ty: Type::Primitive(PrimitiveType::I64) });
+                let alloca_idx = ctx.current.instrs.len();
+                let slot_ty = declared.clone().unwrap_or(Type::Primitive(PrimitiveType::I64));
+                ctx.current.push(AirInstruction::Alloca { target: ptr_reg, ty: slot_ty });
                 var_map.insert(name.clone(), ptr_reg);
                 if let Some(init_expr) = init {
                     if let HirExpr::StructInit { struct_name, .. } = init_expr {
                         self.known_struct_vars.insert(name.clone(), struct_name.clone());
                     }
                     let val = self.lower_expr(init_expr, ctx, var_map);
+                    let ty = self.slot_type(type_ann.as_ref(), Some(init_expr), Some(&val), ctx);
+                    ctx.slot_types.insert(ptr_reg, ty.clone());
+                    // Give the slot its type when the initialiser left it in this block.
+                    if let Some(AirInstruction::Alloca { ty: aty, .. }) = ctx.current.instrs.get_mut(alloca_idx) {
+                        *aty = ty;
+                    }
                     if let AirValue::Register(r) = &val {
                         if let Some(sname) = ctx.reg_structs.get(r) {
                             self.known_struct_vars.insert(name.clone(), sname.clone());
@@ -353,7 +425,8 @@ impl AirBuilder {
                         AirValue::Register(*reg)
                     } else {
                         let loaded_reg = self.fresh_reg();
-                        ctx.current.push(AirInstruction::Load { target: loaded_reg, ptr: *reg, ty: Type::Primitive(PrimitiveType::I64) });
+                        let ty = ctx.slot_types.get(reg).cloned().unwrap_or(Type::Primitive(PrimitiveType::I64));
+                        ctx.current.push(AirInstruction::Load { target: loaded_reg, ptr: *reg, ty });
                         AirValue::Register(loaded_reg)
                     }
                 } else {
@@ -470,7 +543,10 @@ impl AirBuilder {
                     AirValue::ConstInt(0)
                 } else {
                     let target = self.fresh_reg();
-                    ctx.current.push(AirInstruction::Call { target: Some(target), fn_name: normalized_name, args: final_args });
+                    ctx.current.push(AirInstruction::Call { target: Some(target), fn_name: normalized_name.clone(), args: final_args });
+                    if let Some(ret) = self.declared_return_type(&normalized_name) {
+                        ctx.reg_types.insert(target, ret);
+                    }
                     AirValue::Register(target)
                 }
             }
@@ -559,9 +635,20 @@ impl AirBuilder {
                     },
                     err_bb,
                 );
-                // The error leaves the function: close any `try` we are inside.
+                // The error leaves the function in this function's own error
+                // union, whatever union the inner call used. Close any `try` we
+                // are inside.
+                let propagated = self.fresh_reg();
+                ctx.current.push(AirInstruction::Call {
+                    target: Some(propagated),
+                    fn_name: "__arca_eu_into_err".to_string(),
+                    args: vec![val.clone()],
+                });
+                if let Some(ret) = &self.current_ret_ann {
+                    ctx.reg_types.insert(propagated, hir_type_to_air_type(ret));
+                }
                 self.emit_try_pops(ctx, ctx.try_depth);
-                ctx.set_terminator_and_switch(AirTerminator::Ret(Some(val.clone())), ok_bb);
+                ctx.set_terminator_and_switch(AirTerminator::Ret(Some(AirValue::Register(propagated))), ok_bb);
                 let unwrapped = self.fresh_reg();
                 if let AirValue::Register(r) = &val {
                     if let Some(sname) = ctx.eu_ok_structs.get(r) {
@@ -1347,6 +1434,11 @@ impl AirBuilder {
         *var_map = body_var_map;
         AirValue::ConstInt(0)
     }
+}
+
+/// The checker's `Type` of a written type annotation.
+pub fn annotation_to_type(ann: &arca_ast::TypeAnnotation) -> Type {
+    hir_type_to_air_type(ann)
 }
 
 fn hir_type_to_air_type(ann: &arca_ast::TypeAnnotation) -> Type {

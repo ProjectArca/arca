@@ -108,7 +108,7 @@ int64_t arca_timer_start(void);
 int64_t arca_timer_stop(int64_t timer);
 
 // std/env
-int64_t arca_env_get(const char* name);
+const char* arca_env_get(const char* name);
 int64_t arca_env_set(const char* name, const char* value);
 int64_t arca_current_dir(void);
 const char* arca_env_args(int index);

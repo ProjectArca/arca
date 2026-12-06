@@ -20,58 +20,146 @@ fn test_c_backend_emits_source_file_line_directive() {
     assert!(c_code.contains("#line 1 \"examples/fib.arca\""));
 }
 
+/// Compile Arca source to C through the real pipeline.
+fn compile(src: &str) -> String {
+    let mut parser = arca_parser::Parser::new(arca_lexer::Lexer::new(src));
+    let program = parser.parse_program();
+    assert!(parser.diagnostics().is_empty(), "parse errors: {:?}", parser.diagnostics());
+    let hir = arca_hir::Lowerer::new().lower_program(&program);
+    let air = arca_air::AirBuilder::new().build_module(&hir);
+    let mut cg = CodeGenerator::new(BackendKind::C, TargetArch::C).with_hir(&hir);
+    cg.generate_c_from_air(&air)
+}
+
+/// Generated C with temporary names erased (`v12` -> `v`), so that assertions
+/// are about types and calls rather than register numbering.
+fn norm(c: &str) -> String {
+    let mut out = String::new();
+    let mut chars = c.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == 'v' && chars.peek().map_or(false, |n| n.is_ascii_digit()) {
+            while chars.peek().map_or(false, |n| n.is_ascii_digit()) {
+                chars.next();
+            }
+            out.push_str("<v>");
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
 #[test]
 fn test_error_union_end_to_end_codegen() {
-    use arca_air::{AirFunction, AirInstruction, AirTerminator, AirValue, BasicBlock, BlockId, RegisterId};
-    use arca_typechecker::{PrimitiveType, Type};
+    let c = norm(&compile(r#"
+fn divide(a: i64, b: i64) -> i64 ! string {
+    if b == 0 { return fail("division by zero"); }
+    a / b
+}
+fn main() { let r = divide(6, 3); println(r.is_err) }
+"#));
+    // An integer ok side shares the universal error union.
+    assert!(c.contains("} ArcaErrorUnion;"), "{}", c);
+    assert!(c.contains("(ArcaErrorUnion){ .is_err = true, .ok = 0, .err = (intptr_t)(\"division by zero\") }"), "{}", c);
+    assert!(c.contains("<v> = a / b;"), "{}", c);
+    assert!(c.contains("return (ArcaErrorUnion){ .is_err = false, .ok = <v>, .err = 0 };"), "{}", c);
+}
 
-    let mut module = AirModule::new("err_mod".into());
-    let eu_ty = Type::ErrorUnion(vec![
-        Type::Primitive(PrimitiveType::I64),
-        Type::Primitive(PrimitiveType::String),
-    ]);
-    let mut func = AirFunction {
-        name: "divide".into(),
-        params: vec![
-            ("a".into(), Type::Primitive(PrimitiveType::I64)),
-            ("b".into(), Type::Primitive(PrimitiveType::I64)),
-        ],
-        param_registers: vec![RegisterId(0), RegisterId(1)],
-        return_type: eu_ty,
-        blocks: vec![
-            BasicBlock {
-                id: BlockId(0),
-                instructions: vec![],
-                terminator: AirTerminator::CondBr {
-                    cond: AirValue::ConstBool(true),
-                    then_block: BlockId(1),
-                    else_block: BlockId(2),
-                },
-            },
-            BasicBlock {
-                id: BlockId(1),
-                instructions: vec![],
-                terminator: AirTerminator::Ret(Some(AirValue::ConstString("division by zero".into()))),
-            },
-            BasicBlock {
-                id: BlockId(2),
-                instructions: vec![AirInstruction::Alloca {
-                    target: RegisterId(2),
-                    ty: Type::Primitive(PrimitiveType::I64),
-                }],
-                terminator: AirTerminator::Ret(Some(AirValue::ConstInt(42))),
-            },
-        ],
-        entry_block: BlockId(0),
-    };
-    func.blocks[2].instructions.clear();
-    module.functions.insert("divide".into(), func);
+#[test]
+fn test_error_union_with_a_string_ok_side_keeps_its_type() {
+    let c = norm(&compile(r#"
+fn load() -> string ! string { return fail("missing"); }
+fn get() -> string ! string {
+    let s = load()?;
+    return s;
+}
+fn main() { println(get().is_err) }
+"#));
+    // `ok` and `err` are real pointers, and `?` carries the error over in the
+    // enclosing signature instead of returning the inner union unchanged.
+    assert!(c.contains("typedef struct { bool is_err; const char* ok; const char* err; } ArcaEU_string_string;"), "{}", c);
+    assert!(c.contains(".is_err = true, .ok = 0, .err = (const char*)(\"missing\") }"), "{}", c);
+    assert!(c.contains("<v> = (ArcaEU_string_string){ .is_err = true, .ok = 0, .err = (const char*)<v>.err };"), "{}", c);
+    // The propagated value is declared with the union type (it used to be an int64_t).
+    let get_body = c.split("ArcaEU_string_string get(void) {").nth(1).unwrap();
+    let get_body = get_body.split("\n}\n").next().unwrap().trim_start();
+    assert!(get_body.starts_with("const char* <v>;\n  ArcaEU_string_string <v>;"), "{}", c);
+    assert!(!get_body.contains("int64_t"), "{}", c);
+    assert!(c.contains(".is_err = false, .ok = <v>, .err = 0 }"), "{}", c);
+}
 
-    let mut cg = CodeGenerator::new(BackendKind::C, TargetArch::C);
-    let c_code = cg.generate_c_from_air(&module);
-    assert!(c_code.contains("ArcaErrorUnion"));
-    assert!(c_code.contains(".is_err = true"));
-    assert!(c_code.contains(".is_err = false"));
+#[test]
+fn test_a_declared_extern_is_called_as_itself() {
+    let c = norm(&compile(r#"
+extern fn arca_web_json_get(json: string, key: string) -> string
+extern fn min(a: i64, b: i64) -> i64
+extern fn arca_str_len(s: string) -> i64
+fn handle(body: string) -> i64 {
+    let name: string = arca_web_json_get(body, "bucketName");
+    let handle: i64 = 7;
+    min(handle, 2) + arca_str_len(name)
+}
+fn main() { println(handle("x")) }
+"#));
+    // Not the `.get` route helper, not the `min` of the built-ins.
+    assert!(c.contains("arca_web_json_get(body, \"bucketName\");"), "{}", c);
+    assert!(!c.contains("arca_str_format"), "{}", c);
+    assert!(c.contains("= min(7, 2);"), "{}", c);
+    // Real prototypes from the declarations.
+    assert!(c.contains("const char* arca_web_json_get(const char*, const char*);"), "{}", c);
+    assert!(c.contains("int64_t min(int64_t, int64_t);"), "{}", c);
+}
+
+#[test]
+fn test_extern_arguments_follow_the_declared_parameter_types() {
+    let c = norm(&compile(r#"
+extern fn take_text(p: string) -> string
+extern fn narrow(n: i32) -> i32
+extern fn arca_str_len(s: string) -> i64
+fn f(h: i64) -> i32 {
+    let t = take_text(h);
+    narrow(arca_str_len(t))
+}
+fn main() { println(f(1)) }
+"#));
+    // An integer register holding a pointer is converted for a string parameter,
+    // and an i64 is narrowed for an i32 one.
+    assert!(c.contains("take_text((const char*)(intptr_t)h);"), "{}", c);
+    assert!(c.contains("= narrow((int32_t)<v>);"), "{}", c);
+}
+
+#[test]
+fn test_string_variables_are_pointers_in_c() {
+    let c = norm(&compile(r#"
+extern fn arca_web_req_body(req: i64) -> string
+extern fn arca_str_len(s: string) -> i64
+fn handle(req: i64) -> i64 {
+    let body: string = arca_web_req_body(req);
+    let n = 1;
+    if n == 1 {
+        println("x");
+    }
+    arca_str_len(body)
+}
+fn main() { println(handle(1)) }
+"#));
+    assert!(c.contains("<v> = arca_web_req_body(req);"), "{}", c);
+    // The variable itself is a pointer slot (no integer round trip), read in a
+    // later block without a cast.
+    assert!(c.contains("const char* <v>;\n  const char* <v>;\n"), "{}", c);
+    assert!(c.contains("arca_str_len(<v>);"), "{}", c);
+    assert!(!c.contains("= (int64_t)"), "{}", c);
+}
+
+#[test]
+fn test_a_void_function_result_is_not_assigned() {
+    let c = compile(r#"
+fn log(msg: string) { println(msg) }
+fn main() { log("hi") }
+"#);
+    assert!(c.contains("void log(const char*);"), "{}", c);
+    assert!(c.contains("\n  log(\"hi\");"), "{}", c);
+    assert!(!c.contains("= log("), "{}", c);
 }
 
 #[test]

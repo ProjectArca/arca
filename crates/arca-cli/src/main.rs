@@ -725,7 +725,8 @@ fn main() {
                     }
                     let mut cg = CodeGenerator::new(BackendKind::C, TargetArch::Arm64)
                         .with_source_file(target)
-                        .with_no_std(no_std);
+                        .with_no_std(no_std)
+                        .with_hir(&hir);
                     let mut c_code = cg.generate_c_from_air(&air_module);
                     if let Some(edir) = embed_dir {
                         match CodeGenerator::emit_embedded_dir_c(Path::new(edir)) {
@@ -1199,7 +1200,8 @@ fn compile_arca_to_c(source: &str, target: &str, prefix: &str) -> Result<String,
     let air_module = air_builder.build_module(&hir);
     let mut cg = CodeGenerator::new(BackendKind::C, TargetArch::Arm64)
         .with_prefix(prefix)
-        .with_source_file(target);
+        .with_source_file(target)
+        .with_hir(&hir);
     Ok(cg.generate_c_from_air(&air_module))
 }
 

@@ -440,10 +440,9 @@ void arca_sleep_ms(int64_t ms) {
 }
 
 // std/env
-int64_t arca_env_get(const char* name) {
-    if (!name) return 0;
-    const char* val = getenv(name);
-    return (int64_t)val;
+const char* arca_env_get(const char* name) {
+    if (!name) return NULL;
+    return getenv(name);
 }
 
 int64_t arca_env_set(const char* name, const char* value) {

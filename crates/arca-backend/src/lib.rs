@@ -1,7 +1,13 @@
 use arca_air::{AirFunction, AirInstruction, AirModule, AirTerminator, AirValue, BlockId, RegisterId};
-use arca_ast::BinaryOp;
+use arca_ast::{BinaryOp, TypeAnnotation};
 use arca_typechecker::{PrimitiveType, Type};
 use std::collections::{HashMap, HashSet};
+
+mod ctype;
+
+/// The error-union representation shared by every signature whose payloads fit
+/// an integer: `{ bool is_err; int64_t ok; intptr_t err; }`.
+pub const UNIVERSAL_EU: &str = "ArcaErrorUnion";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackendKind { Native, Llvm, C }
@@ -31,6 +37,19 @@ pub struct CodeGenerator {
     /// Registers set by `__arca_setjmp`: the value never exists as a C variable,
     /// the following `CondBr` is emitted as the `setjmp` controlling expression.
     setjmp_regs: HashSet<RegisterId>,
+    /// `extern fn` declarations of the program: C types come from the signature.
+    extern_sigs: HashMap<String, (Vec<TypeAnnotation>, Option<TypeAnnotation>)>,
+    /// Struct definitions of the program (name -> declared fields).
+    struct_defs: HashMap<String, Vec<(String, TypeAnnotation)>>,
+    /// C name -> `(field, C type)` of every struct known to this unit.
+    struct_fields: HashMap<String, Vec<(String, String)>>,
+    /// C name -> `(ok, err)` C types of the error unions declared in this unit.
+    eu_members: HashMap<String, (String, String)>,
+    /// Parameter types of the functions defined in this unit.
+    module_params: HashMap<String, Vec<Type>>,
+    /// C type of the return value of the function being emitted when it is an
+    /// error union, else empty.
+    current_eu: String,
 }
 
 impl CodeGenerator {
@@ -45,6 +64,12 @@ impl CodeGenerator {
             next_v: 0, next_block_label: 0,
             output: String::new(), indent: 0, return_type_is_void: false, return_type_is_string: false, return_type_is_error_union: false, no_std: false,
             setjmp_regs: HashSet::new(),
+            extern_sigs: HashMap::new(),
+            struct_defs: HashMap::new(),
+            struct_fields: HashMap::new(),
+            eu_members: HashMap::new(),
+            module_params: HashMap::new(),
+            current_eu: String::new(),
         }
     }
 
@@ -157,15 +182,69 @@ impl CodeGenerator {
             },
             Type::Struct { name, .. } => self.p(name),
             Type::Reference { .. } => "void*".into(),
-            Type::ErrorUnion(_) => "ArcaErrorUnion".into(),
+            Type::ErrorUnion(v) if v.len() == 2 => self.eu_type_name(&v[0], &v[1]),
+            Type::ErrorUnion(_) => UNIVERSAL_EU.into(),
             _ => "int64_t".into(),
+        }
+    }
+
+    /// A C type that holds pointers or whole structs: never widened to `int64_t`.
+    fn is_pointer_ctype(t: &str) -> bool {
+        t.ends_with('*')
+    }
+
+    fn is_integral_ctype(t: &str) -> bool {
+        matches!(t, "int8_t" | "int16_t" | "int32_t" | "int64_t" | "uint8_t" | "uint16_t" | "uint32_t"
+            | "uint64_t" | "bool" | "char")
+    }
+
+    /// C type of the value carried by `val`: `None` when it is not known.
+    fn value_ctype(&self, val: &AirValue) -> Option<String> {
+        match val {
+            AirValue::ConstString(_) => Some("const char*".to_string()),
+            AirValue::ConstInt(_) | AirValue::ConstBool(_) => Some("int64_t".to_string()),
+            AirValue::ConstFloat(_) => Some("double".to_string()),
+            AirValue::Register(r) => self.var_types.get(r).cloned(),
+        }
+    }
+
+    /// Text to put before an argument/assigned value of C type `from` so that
+    /// it has type `to`. Values of unknown type are trusted to fit.
+    fn cast_to(from: Option<&String>, to: &str) -> String {
+        let from = match from {
+            Some(f) => f.as_str(),
+            None => return String::new(),
+        };
+        if from == to || to.is_empty() || to == "void" {
+            return String::new();
+        }
+        if Self::is_pointer_ctype(to) {
+            // Pointers travel through integer registers (handles, string slots).
+            return if Self::is_pointer_ctype(from) { String::new() } else { format!("({})(intptr_t)", to) };
+        }
+        if Self::is_integral_ctype(to) {
+            if Self::is_integral_ctype(from) {
+                if from == to { String::new() } else { format!("({})", to) }
+            } else {
+                // A pointer (or a float) heading for an integer: keep its bits.
+                format!("({})(intptr_t)", to)
+            }
+        } else if to == "double" || to == "float" {
+            format!("({})", to)
+        } else {
+            // Aggregates: only a value of the same type converts (by copy).
+            String::new()
         }
     }
 
     fn type_for_instr(&self, instr: &AirInstruction) -> String {
         match instr {
             AirInstruction::Alloca { ty, .. } => self.type_to_c(ty),
-            AirInstruction::Load { .. } => "int64_t".to_string(),
+            AirInstruction::Load { ty, ptr, .. } => {
+                // The slot's declared type when it has one (string, struct, error union).
+                let declared = self.var_types.get(ptr).cloned().unwrap_or_else(|| self.type_to_c(ty));
+                if declared == "int64_t" { "int64_t".to_string() } else { declared }
+            }
             AirInstruction::Binary { op, left, right, .. } => match op {
                 BinaryOp::Equal | BinaryOp::NotEqual | BinaryOp::Less | BinaryOp::LessEqual
                 | BinaryOp::Greater | BinaryOp::GreaterEqual | BinaryOp::And | BinaryOp::Or => "bool".to_string(),
@@ -178,26 +257,34 @@ impl CodeGenerator {
                 }
                 _ => "int64_t".to_string(),
             }
-            AirInstruction::Call { fn_name, .. } => {
-                // Check actual function return type from module first
-                if let Some(ret_ty) = self.module_fns.get(fn_name) {
+            AirInstruction::Call { fn_name, args, .. } => {
+                // A declared function or `extern fn` is typed by its signature.
+                let declared = self.module_fns.get(fn_name).cloned().or_else(|| {
+                    self.extern_sigs.get(fn_name).map(|(_, ret)| {
+                        ret.as_ref().map(arca_air::annotation_to_type)
+                            .unwrap_or(Type::Primitive(PrimitiveType::Void))
+                    })
+                });
+                if let Some(ret_ty) = declared {
                     match ret_ty {
                         Type::Primitive(p) => match p {
                             PrimitiveType::Void => "void".to_string(),
                             PrimitiveType::String => "const char*".to_string(),
                             PrimitiveType::Bool => "bool".to_string(),
-                            _ => "int64_t".to_string(),
+                            _ => self.type_to_c(&ret_ty),
                         },
-                        Type::Struct { name, .. } => self.p(name),
-                        Type::ErrorUnion(_) => "ArcaErrorUnion".to_string(),
-                        _ => "int64_t".to_string(),
+                        _ => self.type_to_c(&ret_ty),
                     }
-                } else if fn_name == "fail" {
-                    "ArcaErrorUnion".to_string()
+                } else if fn_name == "fail" || fn_name == "__arca_eu_into_err" {
+                    if self.current_eu.is_empty() { UNIVERSAL_EU.to_string() } else { self.current_eu.clone() }
                 } else if fn_name == "__arca_eu_is_err" {
                     "bool".to_string()
                 } else if fn_name == "__arca_eu_unwrap" {
-                    "int64_t".to_string()
+                    // The ok side of the error union it unwraps.
+                    args.iter().find_map(|a| match a {
+                        AirValue::Register(r) => self.var_types.get(r).and_then(|t| self.eu_member_types(t)).map(|(ok, _)| ok),
+                        _ => None,
+                    }).unwrap_or_else(|| "int64_t".to_string())
                 } else if fn_name.starts_with("arca_std_") || fn_name == "arca_time_ns" || fn_name == "arca_unix_ms"
                     || fn_name == "serve" || fn_name == "arca_parse_int" || fn_name == "arca_parse_i64"
                     || fn_name == "__arca_parse_i64"
@@ -261,6 +348,11 @@ impl CodeGenerator {
                     AirValue::Register(r) => r,
                     _ => *object,
                 };
+                // Declared field type of the object's struct or error union.
+                let declared = self.var_types.get(&resolved_obj).and_then(|t| self.field_c_type(t, field));
+                if let Some(fty) = declared {
+                    return fty;
+                }
                 if let Some((_, fields)) = self.struct_inits.get(&resolved_obj) {
                     if let Some((_, val)) = fields.iter().find(|(f, _)| f == field) {
                         match val {
@@ -338,43 +430,15 @@ impl CodeGenerator {
             self.module_fns.insert(name.clone(), func.return_type.clone());
         }
 
-        // Collect struct definitions from all StructInit instructions
-        let mut struct_defs: HashMap<String, Vec<(String, String)>> = HashMap::new();
-        for func in module.functions.values() {
-            for block in &func.blocks {
-                for instr in &block.instructions {
-                    if let AirInstruction::StructInit { struct_name, fields, .. } = instr {
-                        if !struct_name.is_empty() && !struct_defs.contains_key(struct_name) {
-                            let field_types: Vec<(String, String)> = fields.iter().map(|(n, v)| {
-                                let fty = match v {
-                                    AirValue::ConstString(_) => "const char*".to_string(),
-                                    AirValue::ConstFloat(_) => "double".to_string(),
-                                    AirValue::Register(r) => {
-                                        self.var_types.get(r).cloned().unwrap_or_else(|| "int64_t".to_string())
-                                    }
-                                    _ => "int64_t".to_string(),
-                                };
-                                (n.clone(), fty)
-                            }).collect();
-                            struct_defs.insert(struct_name.clone(), field_types);
-                        }
-                    }
-                }
-            }
-        }
-
-        // Emit struct type definitions
-        for (name, fields) in &struct_defs {
-            self.emit(&format!("typedef struct {{ /* {} */ ", self.p(name)));
-            for (fn_, fty) in fields {
-                self.emit(&format!("{} {}; ", fty, fn_));
-            }
-            self.emit(&format!("}} {};\n\n", self.p(name)));
-        }
+        // Struct and error-union types come from the program's declarations.
+        self.prepare_type_tables(module);
+        self.emit_type_definitions();
 
         // Forward declarations for defined functions
         let defined_fns: HashSet<String> = module.functions.keys().cloned().collect();
+        self.module_params.clear();
         for (name, func) in &module.functions {
+            self.module_params.insert(name.clone(), func.params.iter().map(|(_, t)| t.clone()).collect());
             let safe = name.replace('.', "_");
             // Skip prefix for internal __arca_* functions
             let safe_name = if name == "main" { self.p("arca_main") }
@@ -393,106 +457,32 @@ impl CodeGenerator {
             self.emit(&d);
         }
 
-        // Emit extern declarations for called-but-not-defined functions
-        let mut extern_fns: HashSet<String> = HashSet::new();
+        // Declarations for called-but-not-defined functions. A function the
+        // program declares with `extern fn` gets its real prototype; anything
+        // else falls back to the name lists below.
+        let mut called: Vec<String> = Vec::new();
         for func in module.functions.values() {
             for block in &func.blocks {
                 for instr in &block.instructions {
                     if let AirInstruction::Call { fn_name, .. } = instr {
-                        let safe = fn_name.replace('.', "_");
-                        let is_external_lib = fn_name.starts_with("arca_sqlite_")
-                            || fn_name.starts_with("arca_web_")
-                            || fn_name.starts_with("arca_crypto_")
-                            || fn_name.starts_with("arca_ed25519_")
-                            || fn_name.starts_with("arca_mldsa65_")
-                            || fn_name.starts_with("arca_mlkem768_")
-                            || fn_name.starts_with("arca_hybrid_")
-                            || fn_name.starts_with("arca_x25519_")
-                            || fn_name.starts_with("arca_aead_")
-                            || fn_name.starts_with("arca_desk_")
-                            || fn_name.starts_with("arca_native_")
-                            || fn_name.starts_with("arca_simd_")
-                            || fn_name.starts_with("arca_frame_")
-                            || fn_name.starts_with("arca_csprng_");
-                        if !defined_fns.contains(fn_name) && !fn_name.starts_with("__arca_")
-                            && (!fn_name.starts_with("arca_") || is_external_lib)
-                            && fn_name != "fail"
-                            && fn_name != "__arca_eu_is_err"
-                            && fn_name != "__arca_eu_unwrap"
-                            && fn_name != "println" && fn_name != "print"
-                            && fn_name != "sqrt" && fn_name != "sin" && fn_name != "cos" && fn_name != "abs"
-                            && fn_name != "pow" && fn_name != "rand"
-                            && fn_name != "min" && fn_name != "max" && fn_name != "clamp"
-                            && fn_name != "floor" && fn_name != "ceil" && fn_name != "round"
-                            && fn_name != "log" && fn_name != "exp" && fn_name != "random_range"
-                            && fn_name != "expect"
-                            && fn_name != "sleep" && fn_name != "env_get"
-                            && fn_name != "stdin_read_line"
-                            && fn_name != "arca_fs_open" && fn_name != "arca_fs_close"
-                            && fn_name != "arca_fs_exists" && fn_name != "arca_fs_remove"
-                            && fn_name != "arca_path_extension" && fn_name != "arca_path_filename"
-                            && fn_name != "arca_path_parent" && fn_name != "arca_path_join"
-                            && fn_name != "fs_exists" && fn_name != "fs_remove"
-                            && fn_name != "path_extension" && fn_name != "path_filename"
-                            && fn_name != "path_parent" && fn_name != "path_join"
-                            && fn_name != "exit" && fn_name != "arca_exit"
-                            && fn_name != "json_stringify"
-                            && fn_name != "env_set" && fn_name != "current_dir"
-                            && fn_name != "stdout_write" && fn_name != "stderr_write"
-                            && fn_name != "fs_rename" && fn_name != "fs_copy"
-                            && fn_name != "fs_metadata" && fn_name != "path_normalize"
-                            && fn_name != "file_read" && fn_name != "file_write" && fn_name != "file_append"
-                            && fn_name != "file_copy" && fn_name != "file_rename"
-                            && fn_name != "file_remove" && fn_name != "file_mkdir" && fn_name != "file_exists"
-                            && fn_name != "hex_encode" && fn_name != "urlencode" && fn_name != "urldecode"
-                            && fn_name != "tcp_listen" && fn_name != "tcp_accept" && fn_name != "tcp_recv"
-                        {
-                            extern_fns.insert(safe);
+                        if !called.contains(fn_name) {
+                            called.push(fn_name.clone());
                         }
                     }
                 }
             }
         }
-        for fn_name in &extern_fns {
-            let ret = if matches!(
-                fn_name.as_str(),
-                "arca_sqlite_finalize"
-                    | "arca_sqlite_close"
-                    | "arca_sqlite_pool_release"
-                    | "arca_frame_arena_reset"
-                    | "arca_frame_arena_free"
-                    | "arca_desk_destroy"
-            ) {
-                "void"
-            } else if matches!(
-                fn_name.as_str(),
-                "arca_sqlite_errmsg"
-                    | "arca_sqlite_col_str"
-                    | "arca_web_query_get"
-                    | "arca_web_mime_type"
-                    | "arca_web_req_method"
-                    | "arca_web_req_path"
-                    | "arca_web_req_query"
-                    | "arca_web_req_header"
-                    | "arca_web_req_body"
-                    | "arca_web_http_call"
-                    | "arca_web_json_get"
-                    | "arca_web_json_escape"
-                    | "arca_web_url_decode"
-                    | "arca_crypto_sha256_hex"
-                    | "arca_crypto_hmac_sha256_hex"
-                    | "arca_crypto_uuid_v4"
-                    | "arca_crypto_random_hex"
-                    | "arca_crypto_jwt_verify_hs256"
-                    | "arca_crypto_b64_encode"
-                    | "arca_crypto_b64_decode"
-                    | "arca_desk_ipc_dispatch"
-            ) {
-                "const char*"
-            } else {
-                "int64_t"
-            };
-            self.emit(&format!("{} {}();\n", ret, fn_name));
+        called.sort();
+        for fn_name in &called {
+            let safe = fn_name.replace('.', "_");
+            if defined_fns.contains(fn_name) || is_compiler_builtin(fn_name) {
+                continue;
+            }
+            if let Some(proto) = self.declared_prototype(fn_name) {
+                self.emit(&proto);
+            } else if legacy_needs_prototype(fn_name) {
+                self.emit(&format!("{} {}();\n", extern_return_by_name(fn_name), safe));
+            }
         }
         self.emit("\n");
 
@@ -516,6 +506,7 @@ impl CodeGenerator {
         self.return_type_is_void = matches!(&func.return_type, Type::Primitive(PrimitiveType::Void));
         self.return_type_is_error_union = matches!(&func.return_type, Type::ErrorUnion(_));
         self.return_type_is_string = matches!(&func.return_type, Type::Primitive(PrimitiveType::String));
+        self.current_eu = if self.return_type_is_error_union { self.type_to_c(&func.return_type) } else { String::new() };
 
         let safe_name = name.replace('.', "_");
         let safe_name = if name == "main" { self.p("arca_main") }
@@ -578,13 +569,23 @@ impl CodeGenerator {
                     if is_string_value(val, &self.var_types) {
                         self.var_types.insert(*ptr, "const char*".to_string());
                     } else if let AirValue::Register(vr) = val {
-                        if self.var_types.get(vr).map(|t| t == "ArcaErrorUnion").unwrap_or(false) {
-                            self.var_types.insert(*ptr, "ArcaErrorUnion".to_string());
+                        // A variable takes the type of what it holds: an error
+                        // union or a struct value is stored whole, never widened.
+                        if let Some(t) = self.var_types.get(vr).cloned() {
+                            if self.is_aggregate_type(&t) {
+                                self.var_types.insert(*ptr, t);
+                            }
                         }
                     }
                 }
                 // Record copy sources (same-block store-then-load) but still declare
-                if let AirInstruction::Load { target, ptr, .. } = instr {
+                if let AirInstruction::Load { target, ptr, ty, .. } = instr {
+                    // The slot has a declared type (string, struct, error union).
+                    let declared = self.type_to_c(ty);
+                    if declared != "int64_t" {
+                        self.var_types.insert(*ptr, declared.clone());
+                        self.var_types.insert(*target, declared);
+                    }
                     if let Some(src) = block_stores.get(ptr) {
                         if is_string_value(src, &self.var_types) {
                             self.var_types.insert(*target, "const char*".to_string());
@@ -602,7 +603,8 @@ impl CodeGenerator {
                     AirInstruction::Binary { target, .. } => Some(*target),
                     AirInstruction::Call { target, fn_name, .. } => {
                         // Skip declarations for void-returning calls
-                        let is_void = fn_name == "println" || fn_name == "print" || fn_name.starts_with("show_")
+                        let is_void = self.call_returns_void(fn_name)
+                            || fn_name == "println" || fn_name == "print" || fn_name.starts_with("show_")
                             || fn_name == "__arca_throw" || fn_name == "__arca_clear_last_error"
                             || fn_name == "__arca_try_push" || fn_name == "__arca_try_pop"
                             || fn_name == "arca_future_complete"
@@ -690,23 +692,24 @@ impl CodeGenerator {
             AirInstruction::Store { ptr, val } => {
                 let resolved = self.resolve(val);
                 let pn = self.reg_name(*ptr);
-                // Skip store if val is a StructInit or ptr is copy-propagated
+                let ptr_ty = self.var_types.get(ptr).cloned().unwrap_or_else(|| "int64_t".to_string());
+                // A struct literal initialising an untyped slot stays in its own
+                // register: reads of the slot are copy-propagated to it.
                 if let AirValue::Register(r) = &resolved {
-                    if self.struct_inits.contains_key(r) {
+                    if self.struct_inits.contains_key(r) && !self.is_aggregate_type(&ptr_ty) {
                         return;
                     }
                 }
                 self.emit_indent();
                 self.emit(&pn);
                 self.emit(" = ");
-                // Cast string/pointer values to int64_t since variables are int64_t slots
-                let is_ptr = match &resolved {
-                    AirValue::Register(r) => self.var_types.get(r).map(|t| t == "void*" || t == "const char*").unwrap_or(false),
-                    _ => false,
-                };
-                let ptr_is_str_or_ptr = self.var_types.get(ptr).map(|t| t == "const char*" || t == "void*").unwrap_or(false);
-                if !ptr_is_str_or_ptr && (is_string_value(&resolved, &self.var_types) || is_ptr) {
+                let val_ty = self.value_ctype(&resolved);
+                let val_is_pointer = matches!(val_ty.as_deref(), Some("const char*") | Some("void*"));
+                if val_is_pointer && ptr_ty != "const char*" && ptr_ty != "void*" {
+                    // Pointers travel through integer slots.
                     self.emit("(int64_t)");
+                } else if ptr_ty != "int64_t" {
+                    self.emit(&Self::cast_to(val_ty.as_ref(), &ptr_ty));
                 }
                 self.emit_air_value(&resolved);
                 self.emit(";\n");
@@ -794,10 +797,12 @@ impl CodeGenerator {
                     } else {
                         self.emit_ln(&format!("{} = *((int64_t*)((char*)&{} + offsetof_placeholder_{}));", tn, on, field));
                     }
-                } else if !obj_type.is_empty() && obj_type != "int64_t" && obj_type != "const char*" && obj_type != "bool" {
-                    self.emit_ln(&format!("{} = (int64_t){}.{};", tn, on, field));
                 } else {
-                    self.emit_ln(&format!("{} = (int64_t){}.{};", tn, on, field));
+                    // A field with a declared type keeps it (pointer, struct, error-union member).
+                    match self.field_c_type(&obj_type, field) {
+                        Some(fty) if fty != "int64_t" => self.emit_ln(&format!("{} = {}.{};", tn, on, field)),
+                        _ => self.emit_ln(&format!("{} = (int64_t){}.{};", tn, on, field)),
+                    }
                 }
             }
             AirInstruction::Ref { target, source } => {
@@ -813,7 +818,68 @@ impl CodeGenerator {
         }
     }
 
+    /// The C text of a call to a function declared in this program (a defined
+    /// function, a method, or an `extern fn`), or `None` for a compiler built-in.
+    /// Arguments are converted to the declared parameter types.
+    fn declared_call(&mut self, target: &Option<RegisterId>, fn_name: &str, args: &[AirValue]) -> Option<String> {
+        if fn_name.starts_with("__arca_") {
+            return None;
+        }
+        let call_name = self.module_params.contains_key(fn_name).then(|| {
+            if fn_name == "main" { self.p("arca_main") } else { self.p(&fn_name.replace('.', "_")) }
+        });
+        let param_types: Vec<String> = if call_name.is_some() {
+            self.module_params[fn_name].iter().map(|t| self.type_to_c(t)).collect()
+        } else {
+            self.extern_param_types(fn_name)?
+        };
+        let call_name = call_name.unwrap_or_else(|| fn_name.to_string());
+        let returns_value = !self.call_returns_void(fn_name);
+
+        let mut text = "  ".repeat(self.indent);
+        if returns_value {
+            if let Some(t) = target {
+                text.push_str(&self.reg_name(*t));
+                text.push_str(" = ");
+            }
+        }
+        text.push_str(&call_name);
+        text.push('(');
+        for (i, arg) in args.iter().enumerate() {
+            if i > 0 {
+                text.push_str(", ");
+            }
+            if let Some(pt) = param_types.get(i) {
+                text.push_str(&Self::cast_to(self.value_ctype(arg).as_ref(), pt));
+            }
+            text.push_str(&self.emit_air_value_str(arg));
+        }
+        text.push_str(");\n");
+        Some(text)
+    }
+
+    /// Error-union type returned by the function being emitted.
+    fn eu_c_name(&self) -> String {
+        if self.current_eu.is_empty() { UNIVERSAL_EU.to_string() } else { self.current_eu.clone() }
+    }
+
+    /// `(eu, ok member type, err member type, zero value of the ok type)`.
+    fn eu_parts(&self, eu: &str) -> (String, String, String) {
+        let (ok, err) = self
+            .eu_member_types(eu)
+            .unwrap_or_else(|| ("int64_t".to_string(), "intptr_t".to_string()));
+        let zero = if self.is_aggregate_type(&ok) { "{0}".to_string() } else { "0".to_string() };
+        (ok, err, zero)
+    }
+
     fn emit_air_call(&mut self, target: &Option<RegisterId>, fn_name: &str, args: &[AirValue]) {
+        // A declared function is always called as itself, never as the
+        // built-in that happens to share its name (`arca_web_json_get` is not
+        // a `.get` route helper).
+        if let Some(call) = self.declared_call(target, fn_name, args) {
+            self.emit(&call);
+            return;
+        }
         match fn_name {
             "println" => {
                 for arg in args {
@@ -848,20 +914,37 @@ impl CodeGenerator {
             "__arca_setjmp" => {}
             "fail" => {
                 if let Some(t) = target {
-                    let n = self.var_names.get(t).cloned().unwrap_or_default();
+                    let n = self.reg_name(*t);
+                    let eu = self.eu_c_name();
+                    let (_, err_c, zero_ok) = self.eu_parts(&eu);
                     self.emit_indent();
-                    self.emit(&format!("{} = (ArcaErrorUnion){{ .is_err = true, .ok = 0, .err = (intptr_t)(", n));
+                    self.emit(&format!("{} = ({}){{ .is_err = true, .ok = {}, .err = ({})(", n, eu, zero_ok, err_c));
                     if let Some(arg) = args.first() {
                         self.emit_air_value(arg);
                     } else {
                         self.emit("\"error\"");
                     }
                     self.emit(") };\n");
+                    // The literal is a value of the enclosing function's error union.
+                    self.var_types.insert(*t, eu);
+                }
+            }
+            // `?` on the error path: hand the error to the enclosing function's
+            // error union so that signatures with different ok types compose.
+            "__arca_eu_into_err" => {
+                if let (Some(t), Some(arg)) = (target, args.first()) {
+                    let n = self.reg_name(*t);
+                    let eu = self.eu_c_name();
+                    let (_, err_c, zero_ok) = self.eu_parts(&eu);
+                    let v = self.emit_air_value_str(arg);
+                    self.emit_ln(&format!(
+                        "{} = ({}){{ .is_err = true, .ok = {}, .err = ({}){}.err }};", n, eu, zero_ok, err_c, v));
+                    self.var_types.insert(*t, eu);
                 }
             }
             "__arca_eu_is_err" => {
                 if let Some(t) = target {
-                    let n = self.var_names.get(t).cloned().unwrap_or_default();
+                    let n = self.reg_name(*t);
                     self.emit_indent();
                     self.emit(&format!("{} = (", n));
                     if let Some(arg) = args.first() {
@@ -872,7 +955,7 @@ impl CodeGenerator {
             }
             "__arca_eu_unwrap" => {
                 if let Some(t) = target {
-                    let n = self.var_names.get(t).cloned().unwrap_or_default();
+                    let n = self.reg_name(*t);
                     self.emit_indent();
                     self.emit(&format!("{} = (", n));
                     if let Some(arg) = args.first() {
@@ -1099,7 +1182,7 @@ impl CodeGenerator {
             "env_get" | "arca_env_get" => {
                 let tn = target.and_then(|t| self.var_names.get(&t).cloned()).unwrap_or_default();
                 let name = if !args.is_empty() { self.emit_air_value_str(&args[0]) } else { "\"\"".to_string() };
-                self.emit_ln(&format!("{} = (const char*)arca_env_get((const char*){});", tn, name));
+                self.emit_ln(&format!("{} = arca_env_get((const char*){});", tn, name));
             }
             "env_set" => {
                 let name = if args.len() > 0 { self.emit_air_value_str(&args[0]) } else { "\"\"".to_string() };
@@ -1540,36 +1623,56 @@ impl CodeGenerator {
             AirTerminator::Ret(opt) => {
                 match opt {
                     Some(val) if !self.return_type_is_void => {
-                        self.emit_indent();
                         if self.return_type_is_error_union {
-                            let is_eu = match val {
-                                AirValue::Register(r) => self.var_types.get(r).map(|t| t == "ArcaErrorUnion").unwrap_or(false),
-                                _ => false,
-                            };
-                            if is_eu {
-                                self.emit("return ");
-                                self.emit_air_value(val);
-                                self.emit(";\n");
-                            } else if is_string_value(val, &self.var_types) {
-                                self.emit("return (ArcaErrorUnion){ .is_err = true, .ok = 0, .err = (intptr_t)(");
-                                self.emit_air_value(val);
-                                self.emit(") };\n");
-                            } else {
-                                self.emit("return (ArcaErrorUnion){ .is_err = false, .ok = (int64_t)(");
-                                self.emit_air_value(val);
-                                self.emit("), .err = 0 };\n");
+                            // `eu` is this function's error union; `val` is either an
+                            // error union of some signature or a plain ok value.
+                            let eu = self.eu_c_name();
+                            let (ok_c, err_c, _zero_ok) = self.eu_parts(&eu);
+                            let val_ty = self.value_ctype(val);
+                            let v = self.emit_air_value_str(val);
+                            self.emit_indent();
+                            match val_ty.as_deref() {
+                                Some(t) if self.is_eu_type(t) => {
+                                    if t == eu {
+                                        self.emit(&format!("return {};\n", v));
+                                    } else {
+                                        let (from_ok, _) = self
+                                            .eu_member_types(t)
+                                            .unwrap_or_else(|| ("int64_t".to_string(), "intptr_t".to_string()));
+                                        let ok_cast = if from_ok == ok_c || self.is_aggregate_type(&ok_c) {
+                                            String::new()
+                                        } else {
+                                            format!("({})", ok_c)
+                                        };
+                                        self.emit(&format!(
+                                            "return ({}){{ .is_err = {}.is_err, .ok = {}{}.ok, .err = ({})({}.err) }};\n",
+                                            eu, v, ok_cast, v, err_c, v
+                                        ));
+                                    }
+                                }
+                                _ => {
+                                    let cast = Self::cast_to(val_ty.as_ref(), &ok_c);
+                                    self.emit(&format!(
+                                        "return ({}){{ .is_err = false, .ok = {}{}, .err = 0 }};\n",
+                                        eu, cast, v
+                                    ));
+                                }
                             }
                         } else if self.return_type_is_string {
+                            self.emit_indent();
                             self.emit("return (const char*)");
                             self.emit_air_value(val); self.emit(";\n");
                         } else {
+                            self.emit_indent();
                             self.emit("return ");
                             self.emit_air_value(val); self.emit(";\n");
                         }
                     }
                     _ => {
                         if self.return_type_is_error_union {
-                            self.emit_ln("return (ArcaErrorUnion){ .is_err = false, .ok = 0, .err = 0 };");
+                            let eu = self.eu_c_name();
+                            let (_, _, zero_ok) = self.eu_parts(&eu);
+                            self.emit_ln(&format!("return ({}){{ .is_err = false, .ok = {}, .err = 0 }};", eu, zero_ok));
                         } else if self.return_type_is_string {
                             self.emit_ln("return \"\";");
                         } else if !self.return_type_is_void {
@@ -1831,6 +1934,54 @@ impl CodeGenerator {
 }
 
 /// Check if an AirValue represents a string at runtime
+/// Prefixes of the C libraries linked beside the runtime (`libs/*`).
+fn is_external_lib(name: &str) -> bool {
+    ["arca_sqlite_", "arca_web_", "arca_crypto_", "arca_ed25519_", "arca_mldsa65_", "arca_mlkem768_",
+     "arca_hybrid_", "arca_x25519_", "arca_aead_", "arca_desk_", "arca_native_", "arca_simd_",
+     "arca_frame_", "arca_csprng_"]
+        .iter()
+        .any(|p| name.starts_with(p))
+}
+
+/// Names the code generator handles itself; they are not C functions.
+fn is_compiler_builtin(name: &str) -> bool {
+    name.starts_with("__arca_")
+        || matches!(name, "println" | "print" | "fail" | "__arca_eu_is_err" | "__arca_eu_unwrap")
+}
+
+/// Fallback for a called function without a declaration in the program: emit
+/// an unprototyped declaration for names that are not runtime functions
+/// declared in `arca_runtime.h` and not built-ins handled by a special case.
+fn legacy_needs_prototype(name: &str) -> bool {
+    (!name.starts_with("arca_") || is_external_lib(name))
+        && !matches!(
+            name,
+            "sqrt" | "sin" | "cos" | "abs" | "pow" | "rand" | "min" | "max" | "clamp" | "floor" | "ceil"
+                | "round" | "log" | "exp" | "random_range" | "expect" | "sleep" | "env_get"
+                | "stdin_read_line" | "fs_exists" | "fs_remove" | "path_extension" | "path_filename"
+                | "path_parent" | "path_join" | "exit" | "arca_exit" | "json_stringify" | "env_set"
+                | "current_dir" | "stdout_write" | "stderr_write" | "fs_rename" | "fs_copy" | "fs_metadata"
+                | "path_normalize" | "file_read" | "file_write" | "file_append" | "file_copy" | "file_rename"
+                | "file_remove" | "file_mkdir" | "file_exists" | "hex_encode" | "urlencode" | "urldecode"
+                | "tcp_listen" | "tcp_accept" | "tcp_recv"
+        )
+}
+
+/// Return type guessed from the name for a function without a declaration.
+fn extern_return_by_name(name: &str) -> &'static str {
+    match name {
+        "arca_sqlite_finalize" | "arca_sqlite_close" | "arca_sqlite_pool_release"
+        | "arca_frame_arena_reset" | "arca_frame_arena_free" | "arca_desk_destroy" => "void",
+        "arca_sqlite_errmsg" | "arca_sqlite_col_str" | "arca_web_query_get" | "arca_web_mime_type"
+        | "arca_web_req_method" | "arca_web_req_path" | "arca_web_req_query" | "arca_web_req_header"
+        | "arca_web_req_body" | "arca_web_http_call" | "arca_web_json_get" | "arca_web_json_escape"
+        | "arca_web_url_decode" | "arca_crypto_sha256_hex" | "arca_crypto_hmac_sha256_hex"
+        | "arca_crypto_uuid_v4" | "arca_crypto_random_hex" | "arca_crypto_jwt_verify_hs256"
+        | "arca_crypto_b64_encode" | "arca_crypto_b64_decode" | "arca_desk_ipc_dispatch" => "const char*",
+        _ => "int64_t",
+    }
+}
+
 fn is_string_value(val: &AirValue, var_types: &HashMap<RegisterId, String>) -> bool {
     match val {
         AirValue::ConstString(_) => true,

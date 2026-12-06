@@ -13,3 +13,7 @@ arca-ast = { path = "../arca-ast" }
 arca-hir = { path = "../arca-hir" }
 arca-typechecker = { path = "../arca-typechecker" }
 arca-diagnostics = { path = "../arca-diagnostics" }
+
+[dev-dependencies]
+arca-lexer = { path = "../arca-lexer" }
+arca-parser = { path = "../arca-parser" }

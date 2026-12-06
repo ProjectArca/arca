@@ -218,7 +218,8 @@ fn run_corpus_differential_oracle() {
 
         // 2. Emit C, compile with ASan+UBSan, and run
         let mut codegen = CodeGenerator::new(BackendKind::C, TargetArch::C)
-            .with_source_file(&format!("tests/corpus/{}", name));
+            .with_source_file(&format!("tests/corpus/{}", name))
+            .with_hir(&hir);
         let c_code = codegen.generate_c_from_air(&air);
         let c_path = work_dir.join(format!("{}.c", name.trim_end_matches(".arca")));
         let bin_path = work_dir.join(format!("{}_bin", name.trim_end_matches(".arca")));
