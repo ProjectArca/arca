@@ -18,6 +18,58 @@ pub struct CSourcesConfig {
     pub files: Vec<String>,
     pub include_dirs: Vec<String>,
     pub flags: Vec<String>,
+    #[serde(default)]
+    pub files_macos: Vec<String>,
+    #[serde(default)]
+    pub files_linux: Vec<String>,
+    #[serde(default)]
+    pub files_windows: Vec<String>,
+    #[serde(default)]
+    pub flags_macos: Vec<String>,
+    #[serde(default)]
+    pub flags_linux: Vec<String>,
+    #[serde(default)]
+    pub flags_windows: Vec<String>,
+}
+
+impl CSourcesConfig {
+    /// Resolve common + host OS-specific `[c_sources]` files and flags.
+    pub fn for_host(&self) -> Self {
+        let os = if cfg!(target_os = "macos") {
+            "macos"
+        } else if cfg!(target_os = "windows") {
+            "windows"
+        } else {
+            "linux"
+        };
+        self.for_os(os)
+    }
+
+    /// Resolve common + target OS-specific `[c_sources]` files and flags (`macos`, `linux`, `windows`).
+    pub fn for_os(&self, os: &str) -> Self {
+        let mut files = self.files.clone();
+        let mut flags = self.flags.clone();
+        match os {
+            "macos" => {
+                files.extend(self.files_macos.iter().cloned());
+                flags.extend(self.flags_macos.iter().cloned());
+            }
+            "windows" => {
+                files.extend(self.files_windows.iter().cloned());
+                flags.extend(self.flags_windows.iter().cloned());
+            }
+            _ => {
+                files.extend(self.files_linux.iter().cloned());
+                flags.extend(self.flags_linux.iter().cloned());
+            }
+        }
+        Self {
+            files,
+            include_dirs: self.include_dirs.clone(),
+            flags,
+            ..Default::default()
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -102,8 +154,14 @@ impl PackageManifest {
                         let cs = c_sources.get_or_insert_with(CSourcesConfig::default);
                         match k {
                             "files" => cs.files = parse_string_array(val),
+                            "files_macos" => cs.files_macos = parse_string_array(val),
+                            "files_linux" => cs.files_linux = parse_string_array(val),
+                            "files_windows" => cs.files_windows = parse_string_array(val),
                             "include_dirs" => cs.include_dirs = parse_string_array(val),
                             "flags" => cs.flags = parse_string_array(val),
+                            "flags_macos" => cs.flags_macos = parse_string_array(val),
+                            "flags_linux" => cs.flags_linux = parse_string_array(val),
+                            "flags_windows" => cs.flags_windows = parse_string_array(val),
                             _ => {}
                         }
                     }
@@ -248,5 +306,34 @@ flags = ["-DSQLITE_THREADSAFE=1", "-O2"]
         assert_eq!(cs.files, vec!["vendor/sqlite3.c"]);
         assert_eq!(cs.include_dirs, vec!["vendor/include"]);
         assert_eq!(cs.flags, vec!["-DSQLITE_THREADSAFE=1", "-O2"]);
+    }
+
+    #[test]
+    fn test_os_conditional_c_sources_resolution() {
+        let toml = r#"
+[package]
+name = "arca-desk"
+version = "0.2026.12"
+
+[c_sources]
+files = ["csrc/desk_ipc.c"]
+files_macos = ["csrc/desk_macos.m"]
+files_linux = ["csrc/desk_linux.c"]
+files_windows = ["csrc/desk_win.c"]
+flags_macos = ["-framework", "WebKit"]
+flags_linux = ["-ldl"]
+flags_windows = ["-lole32"]
+"#;
+        let m = PackageManifest::parse(toml).unwrap();
+        let cs = m.c_sources.expect("expected c_sources");
+        let mac = cs.for_os("macos");
+        assert_eq!(mac.files, vec!["csrc/desk_ipc.c", "csrc/desk_macos.m"]);
+        assert_eq!(mac.flags, vec!["-framework", "WebKit"]);
+        let lin = cs.for_os("linux");
+        assert_eq!(lin.files, vec!["csrc/desk_ipc.c", "csrc/desk_linux.c"]);
+        assert_eq!(lin.flags, vec!["-ldl"]);
+        let win = cs.for_os("windows");
+        assert_eq!(win.files, vec!["csrc/desk_ipc.c", "csrc/desk_win.c"]);
+        assert_eq!(win.flags, vec!["-lole32"]);
     }
 }

@@ -398,3 +398,62 @@ fn test_cli_main_error_union_fail_exits_1() {
     assert!(text(&out.stdout).lines().any(|l| l.trim() == "5"));
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn test_cli_cranelift_differential_parity() {
+    let root = project_root();
+    let tmp = std::env::temp_dir().join("arca_cli_cranelift_parity");
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+    let src = tmp.join("parity.arca");
+    fs::write(
+        &src,
+        "struct Pair { a: i64, b: i64 }\nextend Pair { fn sum(self) -> i64 { self.a + self.b } }\nfn mul2(x: i64) -> i64 { x * 2 }\nfn apply(f: fn(i64) -> i64, v: i64) -> i64 { f(v) }\nfn main() -> i32 {\n    let p = Pair { a: 17, b: 25 }\n    println(p.sum())\n    println(apply(mul2, 21))\n    println(`cl:${p.a + 1}`)\n    0\n}\n",
+    )
+    .unwrap();
+
+    let b_c = isolated_build_dir("cl_parity_c");
+    let b_cl = isolated_build_dir("cl_parity_cl");
+    let c_build = Command::new(arca_bin())
+        .args(["build", src.to_str().unwrap()])
+        .current_dir(&root)
+        .env("ARCA_BUILD_DIR", &b_c)
+        .output()
+        .unwrap();
+    assert!(c_build.status.success(), "C build failed: {}", text(&c_build.stderr));
+    let cl_build = Command::new(arca_bin())
+        .args(["build", src.to_str().unwrap(), "--backend=cranelift"])
+        .current_dir(&root)
+        .env("ARCA_BUILD_DIR", &b_cl)
+        .output()
+        .unwrap();
+    assert!(cl_build.status.success(), "Cranelift build failed: {}", text(&cl_build.stderr));
+
+    let out_c = Command::new(b_c.join("output")).output().unwrap();
+    let out_cl = Command::new(b_cl.join("output")).output().unwrap();
+    assert_eq!(out_c.status.code(), Some(0));
+    assert_eq!(out_cl.status.code(), Some(0));
+    assert_eq!(out_c.stdout, out_cl.stdout);
+    assert!(text(&out_cl.stdout).contains("cl:18"));
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn test_cli_run_timeout_guard() {
+    let root = project_root();
+    let tmp = std::env::temp_dir().join("arca_cli_timeout_test");
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+    let src = tmp.join("hang.arca");
+    fs::write(&src, "fn main() -> i32 {\n    while true {}\n    0\n}\n").unwrap();
+
+    let out = Command::new(arca_bin())
+        .args(["run", src.to_str().unwrap(), "--timeout=1"])
+        .current_dir(&root)
+        .output()
+        .expect("run with --timeout=1");
+    assert_eq!(out.status.code(), Some(124), "stderr: {}", text(&out.stderr));
+    assert!(text(&out.stderr).contains("timed out after 1s"));
+    let _ = fs::remove_dir_all(&tmp);
+}

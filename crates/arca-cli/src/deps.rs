@@ -168,8 +168,9 @@ fn collect_dep_c_objects(
                 visited,
             )?;
             if let Some(dep_cs) = dep_manifest.c_sources {
-                push_link_flags(&dep_cs, link_flags);
-                compile_c_sources_list(cc_bin, cc_args, opt, &dep_dir, &dep_cs, objs)?;
+                let host_cs = dep_cs.for_host();
+                push_link_flags(&host_cs, link_flags);
+                compile_c_sources_list(cc_bin, cc_args, opt, &dep_dir, &host_cs, objs)?;
             }
         }
     }
@@ -216,8 +217,9 @@ pub fn collect_manifest_c_objects(
     }
 
     if let Some(cs) = manifest.c_sources {
-        push_link_flags(&cs, &mut link_flags);
-        compile_c_sources_list(cc_bin, cc_args, opt, &manifest_dir, &cs, &mut objs)?;
+        let host_cs = cs.for_host();
+        push_link_flags(&host_cs, &mut link_flags);
+        compile_c_sources_list(cc_bin, cc_args, opt, &manifest_dir, &host_cs, &mut objs)?;
     }
     Ok((objs, link_flags))
 }

@@ -196,20 +196,28 @@ pub fn handle_test(target: &str, filter: &str, color: bool, _watch: bool, covera
 
         if link_ok {
             let run_start = Instant::now();
-            if let Ok(out) = process::Command::new(&binary).output() {
-                let run_ms = run_start.elapsed().as_millis();
-                for line in String::from_utf8_lossy(&out.stdout).lines() {
-                    if (line.starts_with("  ") && (line.ends_with("✓") || line.ends_with("✗")))
-                        || line.starts_with("      ")
-                    {
-                        let ok = line.ends_with("✓");
-                        println!("{}", line);
-                        if !line.starts_with("      ") {
-                            if ok { r_pass += 1; } else { r_fail += 1; }
+            let cli_args: Vec<String> = std::env::args().collect();
+            let timeout = crate::toolchain::resolve_timeout_secs(&cli_args, "ARCA_TEST_TIMEOUT_SECS", 30);
+            match crate::toolchain::run_output_with_timeout(process::Command::new(&binary), timeout) {
+                Ok(out) => {
+                    let run_ms = run_start.elapsed().as_millis();
+                    for line in String::from_utf8_lossy(&out.stdout).lines() {
+                        if (line.starts_with("  ") && (line.ends_with("✓") || line.ends_with("✗")))
+                            || line.starts_with("      ")
+                        {
+                            let ok = line.ends_with("✓");
+                            println!("{}", line);
+                            if !line.starts_with("      ") {
+                                if ok { r_pass += 1; } else { r_fail += 1; }
+                            }
                         }
                     }
+                    println!("  (compile {}ms, link+run {}ms)", compile_ms, run_ms);
                 }
-                println!("  (compile {}ms, link+run {}ms)", compile_ms, run_ms);
+                Err(e) => {
+                    println!("  {}Timeout/Run FAILED{}: {}", red(""), dim(""), e);
+                    r_fail += object_files.len();
+                }
             }
         } else {
             println!("  {}Link FAILED{} ({}ms)", red(""), dim(""), link_ms);

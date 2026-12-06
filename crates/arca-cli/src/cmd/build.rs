@@ -4,7 +4,8 @@ use super::check::{compile_arca_to_c, front_end_or_exit};
 use crate::deps::manifest_c_objects;
 use crate::toolchain::{
     arca_cache_dir, build_c_cached, build_dir, opt_level_from_args, out_path, resolve_c_compiler,
-    runtime_include_dir, runtime_objects, OPT_DEBUG, OPT_RELEASE, SAFE_C_FLAGS,
+    resolve_timeout_secs, run_status_with_timeout, runtime_include_dir, runtime_objects, OPT_DEBUG,
+    OPT_RELEASE, SAFE_C_FLAGS,
 };
 use arca_air::AirBuilder;
 use arca_backend::{BackendKind, CodeGenerator, TargetArch};
@@ -142,6 +143,61 @@ pub fn handle_build(args: &[String]) {
             fs::write(out_path("output.ll"), &llvm_ir).ok();
             println!("[arca-backend] LLVM IR Backend: Emitted {}", out_path("output.ll"));
         }
+        "cranelift" => {
+            let mut air_builder = AirBuilder::new();
+            let mut air_module = air_builder.build_module(&hir);
+            arca_air::AirOptimizer::optimize_module(&mut air_module);
+            let mut cg = CodeGenerator::new(BackendKind::Cranelift, TargetArch::Arm64)
+                .with_source_file(target)
+                .with_no_std(no_std)
+                .with_hir(&hir);
+            let obj_bytes = match cg.generate_cranelift_object(&air_module) {
+                Ok(b) => b,
+                Err(e) => {
+                    eprintln!("[arca-backend] Cranelift error: {}", e);
+                    process::exit(1);
+                }
+            };
+            fs::create_dir_all(build_dir()).ok();
+            let obj_path = out_path("output.cranelift.o");
+            fs::write(&obj_path, &obj_bytes).ok();
+            let (cc_bin, cc_args) = resolve_c_compiler(cc_override);
+            let opt = opt_level_from_args(args, OPT_RELEASE);
+            let rt_objs = runtime_objects(&cc_bin, &cc_args, opt);
+            let (cs_objs, cs_link_flags) = manifest_c_objects(&cc_bin, &cc_args, opt, target);
+            let binary = out_path("output");
+            let _ = fs::remove_file(&binary);
+            let mut lcmd = if cfg!(target_os = "macos") && cc_override.is_none() {
+                let mut c = process::Command::new("cc");
+                c.arg("-Wl,-w");
+                c
+            } else {
+                let mut c = process::Command::new(&cc_bin);
+                c.args(&cc_args);
+                c
+            };
+            lcmd.arg(&obj_path).arg("-o").arg(&binary);
+            for o in rt_objs.iter().chain(cs_objs.iter()) {
+                lcmd.arg(o);
+            }
+            for lf in &cs_link_flags {
+                lcmd.arg(lf);
+            }
+            lcmd.args(&["-lpthread", "-lm"]);
+            match lcmd.status() {
+                Ok(s) if s.success() => {
+                    println!("[arca-backend] Cranelift Backend: Linked native binary: {}", binary);
+                }
+                Ok(s) => {
+                    eprintln!("[arca] Cranelift link failed with code: {}", s);
+                    process::exit(1);
+                }
+                Err(e) => {
+                    eprintln!("[arca] Failed to invoke linker: {}", e);
+                    process::exit(1);
+                }
+            }
+        }
         _ => {
             let mut air_builder = AirBuilder::new();
             let mut air_module = air_builder.build_module(&hir);
@@ -202,15 +258,16 @@ pub fn handle_run(args: &[String]) {
     match cmd.status() {
         Ok(s) if s.success() => {
             println!("[arca] Running: {}", target);
-            let run_status = process::Command::new(&bin_path).status();
+            let timeout = resolve_timeout_secs(args, "ARCA_RUN_TIMEOUT_SECS", 0);
+            let run_status = run_status_with_timeout(process::Command::new(&bin_path), timeout);
             fs::remove_file(&c_path).ok();
             fs::remove_file(&bin_path).ok();
             match run_status {
                 Ok(rs) if rs.success() => {}
                 Ok(rs) => process::exit(rs.code().unwrap_or(1)),
                 Err(e) => {
-                    eprintln!("[arca] Failed to run program: {}", e);
-                    process::exit(1);
+                    eprintln!("[arca] {}", e);
+                    process::exit(124);
                 }
             }
         }

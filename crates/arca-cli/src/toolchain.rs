@@ -447,3 +447,78 @@ pub fn build_c_cached(
     let _ = fs::copy(out_bin, &cached_bin);
     Ok(())
 }
+
+/// Resolve an optional timeout in seconds from `--timeout=<secs>` CLI flag or env var.
+pub fn resolve_timeout_secs(args: &[String], env_key: &str, default_secs: u64) -> u64 {
+    if let Some(flag) = args.iter().find(|a| a.starts_with("--timeout=")) {
+        if let Ok(v) = flag[10..].parse::<u64>() {
+            return v;
+        }
+    }
+    if let Ok(raw) = env::var(env_key) {
+        if let Ok(v) = raw.trim().parse::<u64>() {
+            return v;
+        }
+    }
+    default_secs
+}
+
+fn wait_with_timeout(child: &mut process::Child, timeout_secs: u64) -> Result<process::ExitStatus, String> {
+    if timeout_secs == 0 {
+        return child.wait().map_err(|e| format!("failed to wait on child process: {}", e));
+    }
+    let start = std::time::Instant::now();
+    let limit = Duration::from_secs(timeout_secs);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) => {
+                if start.elapsed() >= limit {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!("execution timed out after {}s", timeout_secs));
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(e) => return Err(format!("failed polling child process: {}", e)),
+        }
+    }
+}
+
+/// Run a command with inherited stdio and optional wall-clock timeout guard.
+pub fn run_status_with_timeout(mut cmd: process::Command, timeout_secs: u64) -> Result<process::ExitStatus, String> {
+    if timeout_secs == 0 {
+        return cmd.status().map_err(|e| format!("failed to invoke process: {}", e));
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("failed to spawn process: {}", e))?;
+    wait_with_timeout(&mut child, timeout_secs)
+}
+
+/// Capture stdout/stderr from a command with optional wall-clock timeout guard.
+pub fn run_output_with_timeout(mut cmd: process::Command, timeout_secs: u64) -> Result<process::Output, String> {
+    if timeout_secs == 0 {
+        return cmd.output().map_err(|e| format!("failed to capture output: {}", e));
+    }
+    use std::io::Read;
+    cmd.stdout(process::Stdio::piped()).stderr(process::Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| format!("failed to spawn process: {}", e))?;
+    let mut out_pipe = child.stdout.take();
+    let mut err_pipe = child.stderr.take();
+    let out_h = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(ref mut r) = out_pipe { let _ = r.read_to_end(&mut buf); }
+        buf
+    });
+    let err_h = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(ref mut r) = err_pipe { let _ = r.read_to_end(&mut buf); }
+        buf
+    });
+    let res = wait_with_timeout(&mut child, timeout_secs);
+    let stdout = out_h.join().unwrap_or_default();
+    let stderr = err_h.join().unwrap_or_default();
+    match res {
+        Ok(status) => Ok(process::Output { status, stdout, stderr }),
+        Err(e) => Err(e),
+    }
+}

@@ -6,6 +6,7 @@ use arca_typechecker::Type;
 use std::collections::{HashMap, HashSet};
 
 mod c_codegen;
+mod cranelift_codegen;
 mod ctype;
 mod targets;
 
@@ -16,6 +17,7 @@ pub const UNIVERSAL_EU: &str = "ArcaErrorUnion";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackendKind {
     Native,
+    Cranelift,
     Llvm,
     C,
 }

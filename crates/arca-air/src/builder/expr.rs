@@ -64,16 +64,19 @@ impl AirBuilder {
             HirExpr::Unary { op, expr } => {
                 let val = self.lower_expr(expr, ctx, var_map);
                 let target = self.fresh_reg();
+                let is_float = matches!(val, AirValue::ConstFloat(_))
+                    || matches!(val, AirValue::Register(r) if matches!(ctx.reg_types.get(&r), Some(Type::Primitive(PrimitiveType::F32 | PrimitiveType::F64))));
                 let (left, right, air_op) = match op {
                     arca_ast::UnaryOp::Not => (val, AirValue::ConstBool(false), BinaryOp::Equal),
-                    arca_ast::UnaryOp::Neg => (AirValue::ConstInt(0), val, BinaryOp::Sub),
+                    arca_ast::UnaryOp::Neg => {
+                        let zero = if is_float { AirValue::ConstFloat(0.0) } else { AirValue::ConstInt(0) };
+                        (zero, val, BinaryOp::Sub)
+                    }
                 };
-                ctx.current.push(AirInstruction::Binary { target, op: air_op, left: left.clone(), right });
+                ctx.current.push(AirInstruction::Binary { target, op: air_op, left, right });
                 if matches!(op, arca_ast::UnaryOp::Not) {
                     ctx.reg_types.insert(target, Type::Primitive(PrimitiveType::Bool));
-                } else if matches!(left, AirValue::ConstFloat(_))
-                    || matches!(left, AirValue::Register(r) if matches!(ctx.reg_types.get(&r), Some(Type::Primitive(PrimitiveType::F32 | PrimitiveType::F64))))
-                {
+                } else if is_float {
                     ctx.reg_types.insert(target, Type::Primitive(PrimitiveType::F64));
                 }
                 AirValue::Register(target)

@@ -196,3 +196,29 @@ fn test_wasm_wat_no_std_and_ts_bindings() {
     let dts = CodeGenerator::generate_ts_bindings(&module);
     assert!(dts.contains("export function add_one(x: number): Promise<number>;"));
 }
+
+#[test]
+fn test_cranelift_native_object_emission() {
+    use arca_air::{AirFunction, AirTerminator, AirValue, BasicBlock, BlockId};
+    use arca_typechecker::{PrimitiveType, Type};
+
+    let mut module = AirModule::new("cl_mod".into());
+    module.functions.insert(
+        "main".into(),
+        AirFunction {
+            name: "main".into(),
+            params: vec![],
+            param_registers: vec![],
+            return_type: Type::Primitive(PrimitiveType::I32),
+            blocks: vec![BasicBlock {
+                id: BlockId(0),
+                instructions: vec![],
+                terminator: AirTerminator::Ret(Some(AirValue::ConstInt(0))),
+            }],
+            entry_block: BlockId(0),
+        },
+    );
+    let mut cg = CodeGenerator::new(BackendKind::Cranelift, TargetArch::Arm64);
+    let bytes = cg.generate_cranelift_object(&module).expect("Cranelift object generation");
+    assert!(bytes.len() > 64, "expected non-empty native object");
+}
