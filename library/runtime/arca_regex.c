@@ -23,6 +23,7 @@ typedef struct {
 static char* normalize_pattern(const char* pat) {
     if (!pat) return NULL;
     size_t len = strlen(pat);
+    if (len > (SIZE_MAX - 32) / 16) return NULL;
     size_t cap = len * 16 + 32;
     char* out = (char*)malloc(cap);
     if (!out) return NULL;
@@ -158,6 +159,7 @@ const char* arca_regex_replace_all(int64_t handle, const char* s, const char* re
 
     size_t slen = strlen(s);
     size_t rlen = strlen(repl);
+    if (rlen > (SIZE_MAX - slen - 64) / 4) return s;
     size_t cap = slen + rlen * 4 + 64;
     char* out = (char*)malloc(cap);
     if (!out) return s;

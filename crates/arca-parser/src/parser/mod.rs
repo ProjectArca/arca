@@ -16,12 +16,15 @@ use arca_ast::*;
 use arca_diagnostics::Diagnostic;
 use arca_lexer::{Lexer, Token, TokenKind};
 
+const MAX_PARSE_DEPTH: usize = 256;
+
 pub struct Parser<'a> {
     pub(crate) lexer: Lexer<'a>,
     pub(crate) current_token: Token,
     pub(crate) peek_token: Token,
     pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) file_path: Option<String>,
+    pub(crate) depth: usize,
 }
 
 impl<'a> Parser<'a> {
@@ -34,7 +37,28 @@ impl<'a> Parser<'a> {
             peek_token,
             diagnostics: Vec::new(),
             file_path: None,
+            depth: 0,
         }
+    }
+
+    pub(crate) fn with_depth<T>(&mut self, f: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
+        if self.depth >= MAX_PARSE_DEPTH {
+            if self.diagnostics.len() < 8 {
+                self.diagnostics.push(
+                    Diagnostic::error(format!(
+                        "Maximum syntax nesting depth ({}) exceeded",
+                        MAX_PARSE_DEPTH
+                    ))
+                    .with_code("E0199")
+                    .with_span(self.current_token.span),
+                );
+            }
+            return None;
+        }
+        self.depth += 1;
+        let res = f(self);
+        self.depth -= 1;
+        res
     }
 
     pub fn with_file<S: Into<String>>(mut self, file_path: S) -> Self {

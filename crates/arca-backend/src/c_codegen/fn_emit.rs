@@ -37,7 +37,7 @@ impl CodeGenerator {
         let mut param_reg_names: HashMap<RegisterId, String> = HashMap::new();
         for (i, (pname, _)) in func.params.iter().enumerate() {
             if i < func.param_registers.len() {
-                let cname = pname.replace('.', "_");
+                let cname = super::sanitize_c_param(pname);
                 param_reg_names.insert(func.param_registers[i], cname.clone());
                 self.var_names.insert(func.param_registers[i], cname);
             }
@@ -64,7 +64,7 @@ impl CodeGenerator {
                 }
                 sig.push_str(&volatile_kw(&self.type_to_c(pty)));
                 sig.push(' ');
-                sig.push_str(&pname.replace('.', "_"));
+                sig.push_str(&super::sanitize_c_param(pname));
             }
         }
         sig.push_str(") {\n");

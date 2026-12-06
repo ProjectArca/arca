@@ -8,3 +8,7 @@ license.workspace = true
 arca-ast = { path = "../arca-ast" }
 arca-diagnostics = { path = "../arca-diagnostics" }
 arca-lexer = { path = "../arca-lexer" }
+
+[[example]]
+name = "fuzz_lexer_parser"
+path = "../../tests/fuzz/fuzz_lexer_parser.rs"

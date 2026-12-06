@@ -2,7 +2,7 @@
 
 use crate::toolchain::compile_c_sources_list;
 use arca_modules::{CSourcesConfig, DependencySource, PackageManifest};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -45,9 +45,13 @@ pub fn ensure_deps_fetched(target_file: &str) {
     let Some((manifest_dir, manifest)) = find_manifest(target_file) else {
         return;
     };
+    let locked = load_locked_commits(&manifest_dir);
     let mut lock_entries: Vec<(String, String, String, String)> = Vec::new();
     let mut visited = HashSet::new();
-    let _ = fetch_manifest_deps(&manifest_dir, &manifest, &mut lock_entries, &mut visited);
+    if let Err(e) = fetch_manifest_deps(&manifest_dir, &manifest, &locked, &mut lock_entries, &mut visited) {
+        eprintln!("[arca] {}", e);
+        process::exit(1);
+    }
 
     if !lock_entries.is_empty() {
         lock_entries.sort_by(|a, b| a.0.cmp(&b.0));
@@ -63,16 +67,81 @@ pub fn ensure_deps_fetched(target_file: &str) {
     }
 }
 
+fn valid_pkg_segment(s: &str) -> bool {
+    !s.is_empty()
+        && !s.starts_with('-')
+        && !s.contains("..")
+        && !s.contains('/')
+        && !s.contains('\\')
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+}
+
+fn valid_git_url(url: &str) -> bool {
+    !url.is_empty()
+        && !url.starts_with('-')
+        && !url.chars().any(|c| c.is_control() || c.is_whitespace())
+        && (url.starts_with("https://")
+            || url.starts_with("http://")
+            || url.starts_with("ssh://")
+            || url.starts_with("file://")
+            || url.starts_with("git@"))
+}
+
+fn valid_git_tag(tag: &str) -> bool {
+    !tag.is_empty()
+        && !tag.starts_with('-')
+        && !tag.contains("..")
+        && !tag.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
+fn load_locked_commits(manifest_dir: &Path) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    let Ok(txt) = fs::read_to_string(manifest_dir.join("arca.lock")) else {
+        return map;
+    };
+    let mut cur_name: Option<String> = None;
+    for line in txt.lines() {
+        let l = line.trim();
+        if l == "[[package]]" {
+            cur_name = None;
+        } else if let Some(rest) = l.strip_prefix("name = \"") {
+            if let Some(n) = rest.strip_suffix('"') {
+                cur_name = Some(n.to_string());
+            }
+        } else if let Some(rest) = l.strip_prefix("commit = \"") {
+            if let (Some(name), Some(sha)) = (&cur_name, rest.strip_suffix('"')) {
+                map.insert(name.clone(), sha.to_string());
+            }
+        }
+    }
+    map
+}
+
 fn resolve_dep_dir(
     manifest_dir: &Path,
     dep_name: &str,
     dep_spec: &str,
+    locked: &HashMap<String, String>,
     lock_entries: &mut Vec<(String, String, String, String)>,
-) -> Option<PathBuf> {
-    match PackageManifest::parse_dependency(dep_spec)? {
-        DependencySource::Path(rel) => Some(manifest_dir.join(rel)),
+) -> Result<Option<PathBuf>, String> {
+    let Some(src) = PackageManifest::parse_dependency(dep_spec) else {
+        return Ok(None);
+    };
+    match src {
+        DependencySource::Path(rel) => Ok(Some(manifest_dir.join(rel))),
         DependencySource::Git { url, tag } => {
+            if !valid_pkg_segment(dep_name) {
+                return Err(format!("Unsafe dependency name '{}'", dep_name));
+            }
+            if !valid_git_url(&url) {
+                return Err(format!("Unsafe git URL '{}' for dependency '{}'", url, dep_name));
+            }
             let tag_label = tag.as_deref().unwrap_or("head");
+            if let Some(ref t) = tag {
+                if !valid_git_tag(t) || !valid_pkg_segment(t) {
+                    return Err(format!("Unsafe git tag '{}' for dependency '{}'", t, dep_name));
+                }
+            }
             let dest = arca_pkg_dir().join(format!("{}-{}", dep_name, tag_label));
             if !dest.exists() {
                 let _ = fs::create_dir_all(arca_pkg_dir());
@@ -81,7 +150,7 @@ fn resolve_dep_dir(
                 if let Some(ref t) = tag {
                     cmd.args(["--branch", t]);
                 }
-                cmd.arg(&url).arg(&dest);
+                cmd.arg("--").arg(&url).arg(&dest);
                 let _ = cmd.output();
             }
             if dest.exists() {
@@ -90,10 +159,20 @@ fn resolve_dep_dir(
                     .output()
                     .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
                     .unwrap_or_else(|_| "unknown".to_string());
+                if env::var("ARCA_LOCK_UPDATE").ok().as_deref() != Some("1") {
+                    if let Some(expected) = locked.get(dep_name) {
+                        if expected.len() == 40 && expected != "unknown" && rev != *expected {
+                            return Err(format!(
+                                "arca.lock integrity mismatch for '{}': expected commit {}, got {} (set ARCA_LOCK_UPDATE=1 to refresh)",
+                                dep_name, expected, rev
+                            ));
+                        }
+                    }
+                }
                 lock_entries.push((dep_name.to_string(), url, tag_label.to_string(), rev));
-                Some(dest)
+                Ok(Some(dest))
             } else {
-                None
+                Ok(None)
             }
         }
     }
@@ -102,17 +181,18 @@ fn resolve_dep_dir(
 fn fetch_manifest_deps(
     manifest_dir: &Path,
     manifest: &PackageManifest,
+    locked: &HashMap<String, String>,
     lock_entries: &mut Vec<(String, String, String, String)>,
     visited: &mut HashSet<PathBuf>,
 ) -> Result<(), String> {
     let mut deps: Vec<(&String, &String)> = manifest.dependencies.iter().collect();
     deps.sort_by(|a, b| a.0.cmp(b.0));
     for (dep_name, dep_spec) in deps {
-        if let Some(dep_dir) = resolve_dep_dir(manifest_dir, dep_name, dep_spec, lock_entries) {
+        if let Some(dep_dir) = resolve_dep_dir(manifest_dir, dep_name, dep_spec, locked, lock_entries)? {
             let canon = fs::canonicalize(&dep_dir).unwrap_or(dep_dir.clone());
             if visited.insert(canon) {
                 if let Ok(sub) = PackageManifest::load_from_dir(&dep_dir) {
-                    fetch_manifest_deps(&dep_dir, &sub, lock_entries, visited)?;
+                    fetch_manifest_deps(&dep_dir, &sub, locked, lock_entries, visited)?;
                 }
             }
         }
@@ -139,6 +219,7 @@ fn collect_dep_c_objects(
     opt: &str,
     manifest_dir: &Path,
     manifest: &PackageManifest,
+    locked: &HashMap<String, String>,
     objs: &mut Vec<PathBuf>,
     link_flags: &mut Vec<String>,
     lock_entries: &mut Vec<(String, String, String, String)>,
@@ -148,7 +229,7 @@ fn collect_dep_c_objects(
     deps.sort_by(|a, b| a.0.cmp(b.0));
 
     for (dep_name, dep_spec) in deps {
-        let Some(dep_dir) = resolve_dep_dir(manifest_dir, dep_name, dep_spec, lock_entries) else {
+        let Some(dep_dir) = resolve_dep_dir(manifest_dir, dep_name, dep_spec, locked, lock_entries)? else {
             continue;
         };
         let canon = fs::canonicalize(&dep_dir).unwrap_or_else(|_| dep_dir.clone());
@@ -162,6 +243,7 @@ fn collect_dep_c_objects(
                 opt,
                 &dep_dir,
                 &dep_manifest,
+                locked,
                 objs,
                 link_flags,
                 lock_entries,
@@ -186,6 +268,7 @@ pub fn collect_manifest_c_objects(
     let Some((manifest_dir, manifest)) = find_manifest(target_file) else {
         return Ok((Vec::new(), Vec::new()));
     };
+    let locked = load_locked_commits(&manifest_dir);
     let mut objs = Vec::new();
     let mut link_flags = Vec::new();
     let mut lock_entries = Vec::new();
@@ -197,6 +280,7 @@ pub fn collect_manifest_c_objects(
         opt,
         &manifest_dir,
         &manifest,
+        &locked,
         &mut objs,
         &mut link_flags,
         &mut lock_entries,

@@ -10,6 +10,15 @@ use std::time::Duration;
 
 pub const ARCA_VERSION: &str = "0.2026.13";
 pub const SAFE_C_FLAGS: &[&str] = &["-fno-strict-aliasing", "-fwrapv"];
+pub const HARDENED_C_FLAGS: &[&str] = &["-fstack-protector-strong", "-fPIE"];
+
+pub fn hardened_c_flags(opt: &str) -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = HARDENED_C_FLAGS.to_vec();
+    if opt != "-O0" {
+        out.push("-D_FORTIFY_SOURCE=2");
+    }
+    out
+}
 /// C optimization levels accepted by `arca build` / `arca run` as `-O<level>`.
 pub const OPT_LEVELS: &[&str] = &["-O0", "-O1", "-O2", "-O3", "-Os", "-Oz"];
 /// Default of `arca build` and `arca bench`: an optimized production binary.
@@ -193,6 +202,7 @@ pub fn compile_c_sources_list(
     let mut hasher = DefaultHasher::new();
     compiler_version(cc_bin, cc_args).hash(&mut hasher);
     SAFE_C_FLAGS.hash(&mut hasher);
+    HARDENED_C_FLAGS.hash(&mut hasher);
     opt.hash(&mut hasher);
     cs.flags.hash(&mut hasher);
     cs.include_dirs.hash(&mut hasher);
@@ -220,7 +230,7 @@ pub fn compile_c_sources_list(
             let mut cmd = process::Command::new(cc_bin);
             cmd.current_dir(&cache_dir);
             // A manifest's own flags come last, so its `-O` level (if any) wins over `opt`.
-            cmd.args(cc_args).arg(opt).args(SAFE_C_FLAGS);
+            cmd.args(cc_args).arg(opt).args(SAFE_C_FLAGS).args(hardened_c_flags(opt));
             for inc in &cs.include_dirs {
                 let inc_path = Path::new(inc);
                 if inc_path.is_absolute() {
@@ -298,6 +308,7 @@ pub fn ensure_runtime_cached(cc_bin: &str, cc_args: &[String], opt: &str) -> Res
         ("arca_system.o", "runtime/arca_system.c"),
         ("arca_regex.o", "runtime/arca_regex.c"),
         ("arca_std_ext.o", "runtime/arca_std_ext.c"),
+        ("arca_bytes.o", "runtime/arca_bytes.c"),
         ("arca_testing.o", "runtime/arca_testing.c"),
         ("http.o", "net/http.c"),
         ("http_client.o", "net/http_client.c"),
@@ -308,6 +319,7 @@ pub fn ensure_runtime_cached(cc_bin: &str, cc_args: &[String], opt: &str) -> Res
     let mut hasher = DefaultHasher::new();
     compiler_version(cc_bin, cc_args).hash(&mut hasher);
     SAFE_C_FLAGS.hash(&mut hasher);
+    HARDENED_C_FLAGS.hash(&mut hasher);
     opt.hash(&mut hasher);
     if let Ok(bytes) = fs::read(rt_inc.join("arca_runtime.h")) {
         bytes.hash(&mut hasher);
@@ -332,6 +344,7 @@ pub fn ensure_runtime_cached(cc_bin: &str, cc_args: &[String], opt: &str) -> Res
             cmd.args(cc_args)
                 .arg(opt)
                 .args(SAFE_C_FLAGS)
+                .args(hardened_c_flags(opt))
                 .arg("-c")
                 .arg(&src_path)
                 .arg("-I")
@@ -420,6 +433,7 @@ pub fn build_c_cached(
         ccmd.args(cc_args)
             .arg(opt)
             .args(SAFE_C_FLAGS)
+            .args(hardened_c_flags(opt))
             .arg("-c")
             .arg(c_path)
             .args(&["-I", rt_inc, "-o"])
@@ -433,7 +447,9 @@ pub fn build_c_cached(
 
     let _ = fs::remove_file(out_bin);
     let mut lcmd = process::Command::new(cc_bin);
-    lcmd.args(cc_args).arg(opt).arg(&cached_obj).arg("-o").arg(out_bin);
+    lcmd.args(cc_args).arg(opt).arg("-fstack-protector-strong").arg(&cached_obj).arg("-o").arg(out_bin);
+    #[cfg(target_os = "linux")]
+    lcmd.args(&["-pie", "-Wl,-z,relro,-z,now,-z,noexecstack"]);
     for o in rt_objs.iter().chain(cs_objs.iter()) {
         lcmd.arg(o);
     }

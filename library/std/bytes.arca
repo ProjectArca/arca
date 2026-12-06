@@ -1,0 +1,167 @@
+// Arca Standard Binary Bytes & IoT Checksums (std/bytes)
+
+extern fn arca_bytes_new() -> i64
+extern fn arca_bytes_from_str(s: string) -> i64
+extern fn arca_bytes_from_hex(hex: string) -> i64
+extern fn arca_bytes_free(h: i64)
+extern fn arca_bytes_len(h: i64) -> i64
+extern fn arca_bytes_pos(h: i64) -> i64
+extern fn arca_bytes_seek(h: i64, pos: i64)
+extern fn arca_bytes_had_err(h: i64) -> i32
+extern fn arca_bytes_at(h: i64, idx: i64) -> i32
+extern fn arca_bytes_write_u8(h: i64, v: i32)
+extern fn arca_bytes_write_u16_be(h: i64, v: i32)
+extern fn arca_bytes_write_u16_le(h: i64, v: i32)
+extern fn arca_bytes_write_u32_be(h: i64, v: i64)
+extern fn arca_bytes_write_f32_le(h: i64, v: f64)
+extern fn arca_bytes_write_f64_be(h: i64, v: f64)
+extern fn arca_bytes_write_str(h: i64, s: string)
+extern fn arca_bytes_append(dst_h: i64, src_h: i64)
+extern fn arca_bytes_read_u8(h: i64) -> i32
+extern fn arca_bytes_read_u16_be(h: i64) -> u16
+extern fn arca_bytes_read_u16_le(h: i64) -> u16
+extern fn arca_bytes_read_u32_be(h: i64) -> u32
+extern fn arca_bytes_read_f32_le(h: i64) -> f64
+extern fn arca_bytes_read_f64_be(h: i64) -> f64
+extern fn arca_bytes_read_str(h: i64, n: i64) -> string
+extern fn arca_bytes_slice(h: i64, start: i64, end: i64) -> i64
+extern fn arca_bytes_to_hex(h: i64) -> string
+extern fn arca_bytes_to_str(h: i64) -> string
+extern fn arca_crc16_modbus(h: i64) -> u16
+extern fn arca_crc32_ieee(h: i64) -> u32
+
+export struct ByteBuf {
+  handle: i64
+}
+
+extend ByteBuf {
+  export fn new() -> ByteBuf {
+    ByteBuf { handle: arca_bytes_new() }
+  }
+
+  export fn from_str(s: string) -> ByteBuf {
+    ByteBuf { handle: arca_bytes_from_str(s) }
+  }
+
+  export fn from_hex(hex: string) -> ByteBuf ! string {
+    let h = arca_bytes_from_hex(hex)
+    if h == 0 {
+      return fail("invalid hex string")
+    }
+    ByteBuf { handle: h }
+  }
+
+  export fn len(self) -> i64 {
+    arca_bytes_len(self.handle)
+  }
+
+  export fn pos(self) -> i64 {
+    arca_bytes_pos(self.handle)
+  }
+
+  export fn seek(self, offset: i64) {
+    arca_bytes_seek(self.handle, offset)
+  }
+
+  export fn at(self, idx: i64) -> i32 {
+    arca_bytes_at(self.handle, idx)
+  }
+
+  export fn write_u8(self, v: i32) {
+    arca_bytes_write_u8(self.handle, v)
+  }
+
+  export fn write_u16_be(self, v: i32) {
+    arca_bytes_write_u16_be(self.handle, v)
+  }
+
+  export fn write_u16_le(self, v: i32) {
+    arca_bytes_write_u16_le(self.handle, v)
+  }
+
+  export fn write_u32_be(self, v: i64) {
+    arca_bytes_write_u32_be(self.handle, v)
+  }
+
+  export fn write_f32_le(self, v: f64) {
+    arca_bytes_write_f32_le(self.handle, v)
+  }
+
+  export fn write_f64_be(self, v: f64) {
+    arca_bytes_write_f64_be(self.handle, v)
+  }
+
+  export fn write_str(self, s: string) {
+    arca_bytes_write_str(self.handle, s)
+  }
+
+  export fn append(self, other: ByteBuf) {
+    arca_bytes_append(self.handle, other.handle)
+  }
+
+  export fn read_u8(self) -> i32 ! string {
+    let v = arca_bytes_read_u8(self.handle)
+    if arca_bytes_had_err(self.handle) != 0 { return fail("ByteBuf read_u8 past end") }
+    v
+  }
+
+  export fn read_u16_be(self) -> u16 ! string {
+    let v = arca_bytes_read_u16_be(self.handle)
+    if arca_bytes_had_err(self.handle) != 0 { return fail("ByteBuf read_u16_be past end") }
+    v
+  }
+
+  export fn read_u16_le(self) -> u16 ! string {
+    let v = arca_bytes_read_u16_le(self.handle)
+    if arca_bytes_had_err(self.handle) != 0 { return fail("ByteBuf read_u16_le past end") }
+    v
+  }
+
+  export fn read_u32_be(self) -> u32 ! string {
+    let v = arca_bytes_read_u32_be(self.handle)
+    if arca_bytes_had_err(self.handle) != 0 { return fail("ByteBuf read_u32_be past end") }
+    v
+  }
+
+  export fn read_f32_le(self) -> f64 ! string {
+    let v = arca_bytes_read_f32_le(self.handle)
+    if arca_bytes_had_err(self.handle) != 0 { return fail("ByteBuf read_f32_le past end") }
+    v
+  }
+
+  export fn read_f64_be(self) -> f64 ! string {
+    let v = arca_bytes_read_f64_be(self.handle)
+    if arca_bytes_had_err(self.handle) != 0 { return fail("ByteBuf read_f64_be past end") }
+    v
+  }
+
+  export fn read_str(self, n: i64) -> string ! string {
+    let v = arca_bytes_read_str(self.handle, n)
+    if arca_bytes_had_err(self.handle) != 0 { return fail("ByteBuf read_str past end") }
+    v
+  }
+
+  export fn slice(self, start: i64, end: i64) -> ByteBuf {
+    ByteBuf { handle: arca_bytes_slice(self.handle, start, end) }
+  }
+
+  export fn to_hex(self) -> string {
+    arca_bytes_to_hex(self.handle)
+  }
+
+  export fn to_str(self) -> string {
+    arca_bytes_to_str(self.handle)
+  }
+
+  export fn free(self) {
+    arca_bytes_free(self.handle)
+  }
+}
+
+export fn crc16_modbus(buf: ByteBuf) -> u16 {
+  arca_crc16_modbus(buf.handle)
+}
+
+export fn crc32(buf: ByteBuf) -> u32 {
+  arca_crc32_ieee(buf.handle)
+}

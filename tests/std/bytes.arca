@@ -1,0 +1,55 @@
+// Unit tests & IoT Checksum KATs for std/bytes.
+import { ByteBuf, crc16_modbus, crc32 } from "std/bytes"
+import { assert_eq, assert_eq_str, assert_true, report } from "std/testing"
+
+fn read_oob(b: ByteBuf) -> u16 ! string {
+  b.read_u16_be()
+}
+
+fn main() -> void ! string {
+  // 1. Binary frame round-trip (BE/LE/f32/slice/hex)
+  let buf = ByteBuf.new()
+  defer buf.free()
+  buf.write_u16_be(0x1234)
+  buf.write_u16_le(0xABCD)
+  buf.write_u32_be(305419896)
+  buf.write_f32_le(24.5)
+
+  assert_eq(buf.len(), 12)
+  assert_eq_str(buf.to_hex(), "1234cdab123456780000c441")
+
+  buf.seek(0)
+  let r16_be = buf.read_u16_be()?
+  let r16_le = buf.read_u16_le()?
+  let r32_be = buf.read_u32_be()?
+  assert_true(r16_be == 0x1234, "u16_be round-trip")
+  assert_true(r16_le == 0xABCD, "u16_le round-trip")
+  assert_true(r32_be == 305419896, "u32_be round-trip")
+  let temp = buf.read_f32_le()?
+  assert_true(temp > 24.4 && temp < 24.6, "f32_le round-trip matches 24.5")
+
+  // OOB guarded cleanly
+  let oob = read_oob(buf)
+  assert_true(oob.is_err, "read past end returns error")
+
+  // 2. slice & from_hex
+  let sub = buf.slice(0, 4)
+  defer sub.free()
+  assert_eq_str(sub.to_hex(), "1234cdab")
+
+  let decoded = ByteBuf.from_hex("deadbeef")?
+  defer decoded.free()
+  assert_eq(decoded.len(), 4)
+  assert_eq(decoded.at(0), 0xDE)
+  assert_eq(decoded.at(3), 0xEF)
+
+  // 3. Modbus CRC-16 ("123456789" -> 0x4B37) & IEEE CRC-32 ("123456789" -> 0xCBF43926)
+  let kat = ByteBuf.from_str("123456789")
+  defer kat.free()
+  let c16 = crc16_modbus(kat)
+  let c32 = crc32(kat)
+  assert_true(c16 == 0x4B37, "Modbus CRC-16 KAT")
+  assert_true(c32 == 0xCBF43926, "IEEE CRC-32 KAT")
+
+  report("std/bytes")
+}

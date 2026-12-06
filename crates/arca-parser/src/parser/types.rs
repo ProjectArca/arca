@@ -44,6 +44,10 @@ impl<'a> Parser<'a> {
     }
 
     pub(crate) fn parse_type_annotation(&mut self) -> Option<TypeAnnotation> {
+        self.with_depth(|p| p.parse_type_annotation_inner())
+    }
+
+    fn parse_type_annotation_inner(&mut self) -> Option<TypeAnnotation> {
         let first = self.parse_single_type()?;
         if self.current_token.kind == TokenKind::Not {
             self.advance();
@@ -115,11 +119,16 @@ impl<'a> Parser<'a> {
                     while self.current_token.kind != TokenKind::Greater
                         && self.current_token.kind != TokenKind::Eof
                     {
+                        let pos = self.current_token.span.start;
                         if let Some(t) = self.parse_type_annotation() {
                             args.push(t);
+                        } else {
+                            break;
                         }
                         if self.current_token.kind == TokenKind::Comma {
                             self.advance();
+                        } else if self.current_token.span.start == pos {
+                            break;
                         }
                     }
                     self.expect(TokenKind::Greater);

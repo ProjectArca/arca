@@ -8,6 +8,10 @@ use arca_lexer::TokenKind;
 
 impl<'a> Parser<'a> {
     pub fn parse_expression(&mut self, precedence: Precedence) -> Option<Expr> {
+        self.with_depth(|p| p.parse_expression_inner(precedence))
+    }
+
+    fn parse_expression_inner(&mut self, precedence: Precedence) -> Option<Expr> {
         let mut left = self.parse_prefix_expression()?;
 
         while self.current_token.kind != TokenKind::Semicolon

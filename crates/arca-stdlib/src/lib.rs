@@ -134,6 +134,11 @@ impl StdLibResolver {
         let std_regex = vec![
             StdSymbol { name: "Regex".into(), module: "std/regex".into(), is_intrinsic: false },
         ];
+        let std_bytes = vec![
+            StdSymbol { name: "ByteBuf".into(), module: "std/bytes".into(), is_intrinsic: false },
+            StdSymbol { name: "crc16_modbus".into(), module: "std/bytes".into(), is_intrinsic: false },
+            StdSymbol { name: "crc32".into(), module: "std/bytes".into(), is_intrinsic: false },
+        ];
 
         symbols.insert("std/alloc".into(), std_alloc);
         symbols.insert("std/fs".into(), std_fs);
@@ -152,6 +157,7 @@ impl StdLibResolver {
         symbols.insert("std/compress".into(), std_compress);
         symbols.insert("std/log".into(), std_log);
         symbols.insert("std/regex".into(), std_regex);
+        symbols.insert("std/bytes".into(), std_bytes);
         let std_iterator = vec![
             StdSymbol { name: "Iterator".into(), module: "std/iterator".into(), is_intrinsic: false },
             StdSymbol { name: "filter".into(), module: "std/iterator".into(), is_intrinsic: true },

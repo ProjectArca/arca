@@ -103,66 +103,106 @@ const char* arca_path_parent(const char* path) {
 const char* arca_path_join(const char* a, const char* b) {
     if (!a) a = "";
     if (!b) b = "";
-    static char buf[4096];
+    static _Thread_local char slots[8][4096];
+    static _Thread_local int slot_idx = 0;
+    char* buf = slots[slot_idx];
+    slot_idx = (slot_idx + 1) & 7;
     size_t alen = strlen(a);
     int has_slash = alen > 0 && a[alen-1] == '/';
-    snprintf(buf, sizeof(buf), "%s%s%s", a, has_slash ? "" : "/", b);
+    snprintf(buf, 4096, "%s%s%s", a, has_slash ? "" : "/", b);
     return buf;
 }
 const char* arca_path_normalize(const char* path) {
     if (!path || !*path) return "/";
-    static char buf[4096];
-    char temp[4096];
-    strncpy(temp, path, sizeof(temp) - 1);
-    temp[sizeof(temp) - 1] = 0;
-    char* parts[256];
+    static _Thread_local char slots[8][4096];
+    static _Thread_local int slot_idx = 0;
+    char* buf = slots[slot_idx];
+    slot_idx = (slot_idx + 1) & 7;
+
+    const char* seg_ptr[256];
+    size_t seg_len[256];
     int nparts = 0;
-    char* tok = strtok(temp, "/");
-    while (tok && nparts < 256) {
-        if (strcmp(tok, ".") == 0) { tok = strtok(NULL, "/"); continue; }
-        if (strcmp(tok, "..") == 0) { if (nparts > 0) nparts--; }
-        else { parts[nparts++] = tok; }
-        tok = strtok(NULL, "/");
+    const char* p = path;
+    while (*p) {
+        while (*p == '/') p++;
+        if (!*p) break;
+        const char* next = strchr(p, '/');
+        size_t slen = next ? (size_t)(next - p) : strlen(p);
+        if (slen == 1 && p[0] == '.') {
+            /* skip */
+        } else if (slen == 2 && p[0] == '.' && p[1] == '.') {
+            if (nparts > 0) nparts--;
+        } else if (nparts < 256) {
+            seg_ptr[nparts] = p;
+            seg_len[nparts] = slen;
+            nparts++;
+        }
+        p = next ? next + 1 : p + slen;
     }
-    buf[0] = '/'; buf[1] = 0;
+    size_t pos = 0;
+    buf[pos++] = '/';
     for (int i = 0; i < nparts; i++) {
-        strcat(buf, parts[i]);
-        if (i < nparts - 1) strcat(buf, "/");
+        size_t slen = seg_len[i];
+        size_t sep = (i < nparts - 1) ? 1 : 0;
+        if (pos + slen + sep + 1 >= 4096) break;
+        memcpy(buf + pos, seg_ptr[i], slen);
+        pos += slen;
+        if (sep) buf[pos++] = '/';
     }
+    buf[pos] = '\0';
     return buf;
 }
 
 // std/encoding & net wrappers
 const char* hex_encode(const char* data) {
-    static char buf[8192];
+    static _Thread_local char slots[8][8192];
+    static _Thread_local int slot_idx = 0;
     if (!data) return "";
-    buf[0] = 0;
-    for (int i = 0; data[i] && (int)(i * 2) < (int)sizeof(buf) - 3; i++)
-        sprintf(buf + i * 2, "%02x", (unsigned char)data[i]);
+    char* buf = slots[slot_idx];
+    slot_idx = (slot_idx + 1) & 7;
+    static const char H[] = "0123456789abcdef";
+    size_t j = 0;
+    for (size_t i = 0; data[i] && j + 2 < 8192; i++) {
+        unsigned char b = (unsigned char)data[i];
+        buf[j++] = H[(b >> 4) & 0xF];
+        buf[j++] = H[b & 0xF];
+    }
+    buf[j] = 0;
     return buf;
 }
 const char* urlencode(const char* data) {
-    static char buf[8192];
+    static _Thread_local char slots[8][8192];
+    static _Thread_local int slot_idx = 0;
     if (!data) return "";
-    int pos = 0;
-    for (int i = 0; data[i] && pos < (int)sizeof(buf) - 4; i++) {
+    char* buf = slots[slot_idx];
+    slot_idx = (slot_idx + 1) & 7;
+    size_t pos = 0;
+    for (size_t i = 0; data[i] && pos + 4 < 8192; i++) {
         unsigned char c = (unsigned char)data[i];
         if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.')
             buf[pos++] = (char)c;
-        else { sprintf(buf + pos, "%%%02X", c); pos += 3; }
+        else { snprintf(buf + pos, 8192 - pos, "%%%02X", c); pos += 3; }
     }
     buf[pos] = 0;
     return buf;
 }
 const char* urldecode(const char* data) {
-    static char buf[8192];
+    static _Thread_local char slots[8][8192];
+    static _Thread_local int slot_idx = 0;
     if (!data) return "";
-    int pos = 0;
-    for (int i = 0; data[i] && pos < (int)sizeof(buf) - 1; i++) {
-        if (data[i] == '%' && data[i+1] && data[i+2]) {
-            unsigned int c; sscanf(data + i + 1, "%2x", &c);
-            buf[pos++] = (char)c; i += 2;
-        } else { buf[pos++] = data[i]; }
+    char* buf = slots[slot_idx];
+    slot_idx = (slot_idx + 1) & 7;
+    size_t pos = 0;
+    for (size_t i = 0; data[i] && pos < 8191; i++) {
+        if (data[i] == '%' && isxdigit((unsigned char)data[i + 1]) && isxdigit((unsigned char)data[i + 2])) {
+            char hx[3] = { data[i + 1], data[i + 2], '\0' };
+            unsigned int c = (unsigned int)strtoul(hx, NULL, 16);
+            if (c == 0) return ""; /* Reject %00 null-byte injection */
+            buf[pos++] = (char)c;
+            i += 2;
+        } else {
+            buf[pos++] = data[i];
+        }
     }
     buf[pos] = 0;
     return buf;
@@ -308,6 +348,7 @@ static const char* str_fill(const char* fmt, const char** args, int n) {
     size_t flen = strlen(fmt);
     size_t widest = 0;
     for (int i = 0; i < n; i++) { size_t l = strlen(args[i]); if (l > widest) widest = l; }
+    if (widest > SIZE_MAX - 1 || (flen > 0 && (SIZE_MAX - 1) / (widest + 1) < flen)) return "";
     char* out = (char*)malloc(flen * (widest + 1) + 1);
     if (!out) return "";
     size_t o = 0, next = 0;

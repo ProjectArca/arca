@@ -197,10 +197,17 @@ impl CodeGenerator {
             let rd = std::fs::read_dir(&cur).map_err(|e| e.to_string())?;
             for entry in rd.flatten() {
                 let p = entry.path();
-                if p.is_dir() {
+                let Ok(meta) = p.symlink_metadata() else { continue };
+                if meta.file_type().is_symlink() {
+                    continue;
+                }
+                if meta.is_dir() {
                     stack.push(p);
-                } else if p.is_file() {
+                } else if meta.is_file() {
                     let rel = p.strip_prefix(dir).unwrap_or(&p).to_string_lossy().replace('\\', "/");
+                    if rel.split('/').any(|seg| seg == "..") {
+                        return Err(format!("Unsafe relative path '{}' in embed_dir", rel));
+                    }
                     let bytes = std::fs::read(&p).map_err(|e| e.to_string())?;
                     let sym = format!("arca_asset_{}", idx);
                     idx += 1;
@@ -217,9 +224,10 @@ impl CodeGenerator {
         }
         c.push_str("\nconst unsigned char* arca_embedded_asset(const char* path, size_t* out_len) {\n");
         for (route, sym) in &entries {
+            let escaped = crate::c_codegen::escape_c_string_literal(route);
             c.push_str(&format!(
                 "  if (strcmp(path, \"{}\") == 0) {{ if (out_len) *out_len = {}_len; return {}; }}\n",
-                route, sym, sym
+                escaped, sym, sym
             ));
         }
         c.push_str("  if (out_len) *out_len = 0;\n  return NULL;\n}\n");

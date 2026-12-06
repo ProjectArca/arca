@@ -14,6 +14,53 @@ pub(crate) use types::{
     extern_return_by_name, is_compiler_builtin, is_string_value, legacy_needs_prototype,
 };
 
+pub(crate) fn escape_c_string_literal(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut q_run = 0u8;
+    for ch in s.chars() {
+        match ch {
+            '\\' => { out.push_str("\\\\"); q_run = 0; }
+            '"' => { out.push_str("\\\""); q_run = 0; }
+            '\n' => { out.push_str("\\n"); q_run = 0; }
+            '\r' => { out.push_str("\\r"); q_run = 0; }
+            '\t' => { out.push_str("\\t"); q_run = 0; }
+            '?' => {
+                if q_run >= 1 { out.push_str("\\?"); } else { out.push('?'); }
+                q_run += 1;
+            }
+            '\x00'..='\x1F' | '\x7F' => {
+                out.push_str(&format!("\\x{:02x}", ch as u32));
+                q_run = 0;
+            }
+            _ => { out.push(ch); q_run = 0; }
+        }
+    }
+    out
+}
+
+pub(crate) fn sanitize_c_param(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for (i, ch) in raw.chars().enumerate() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            if i == 0 && ch.is_ascii_digit() { out.push('_'); }
+            out.push(ch);
+        } else {
+            out.push('_');
+        }
+    }
+    if out.is_empty() { out.push_str("arg"); }
+    match out.as_str() {
+        "auto" | "break" | "case" | "char" | "const" | "continue" | "default" | "do"
+        | "double" | "else" | "enum" | "extern" | "float" | "for" | "goto" | "if"
+        | "inline" | "int" | "long" | "register" | "restrict" | "return" | "short"
+        | "signed" | "sizeof" | "static" | "struct" | "switch" | "typedef" | "union"
+        | "unsigned" | "void" | "volatile" | "while" | "bool" | "_Bool" | "main" => {
+            format!("arca_kw_{}", out)
+        }
+        _ => out,
+    }
+}
+
 fn push_val_fnref(val: &AirValue, module: &AirModule, queue: &mut VecDeque<String>, seen: &mut HashSet<String>) {
     if let AirValue::FnRef(name) = val {
         if module.functions.contains_key(name) && seen.insert(name.clone()) {

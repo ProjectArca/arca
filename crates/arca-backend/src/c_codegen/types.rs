@@ -220,9 +220,7 @@ impl CodeGenerator {
             AirValue::ConstFloat(f) => f.to_string(),
             AirValue::ConstBool(b) => if *b { "1".to_string() } else { "0".to_string() },
             AirValue::ConstString(str) => {
-                let e = str.replace('\\', "\\\\").replace('"', "\\\"")
-                    .replace('\r', "\\r").replace('\n', "\\n");
-                format!("\"{}\"", e)
+                format!("\"{}\"", super::escape_c_string_literal(str))
             }
             AirValue::FnRef(name) => {
                 let safe = name.replace('.', "_");

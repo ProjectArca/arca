@@ -62,17 +62,17 @@ static int read_string(const char** p, char* out, size_t cap, const char** key_e
             else if (c == 'b') emit_json_byte(out, cap, &i, '\b');
             else if (c == 'f') emit_json_byte(out, cap, &i, '\f');
             else if (c == 'u') {
-                unsigned cp = 0xFFFD;
-                hex4(s, &cp);
+                unsigned cp = 0;
+                if (!hex4(s, &cp)) return 0;
                 s += 4;
                 /* A surrogate pair is one code point outside the Basic Multilingual Plane. */
                 if (cp >= 0xD800 && cp <= 0xDBFF && s[0] == '\\' && s[1] == 'u') {
                     unsigned lo = 0;
-                    if (hex4(s + 2, &lo) && lo >= 0xDC00 && lo <= 0xDFFF) {
-                        cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
-                        s += 6;
-                    }
+                    if (!hex4(s + 2, &lo) || lo < 0xDC00 || lo > 0xDFFF) return 0;
+                    cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                    s += 6;
                 }
+                if (cp == 0) return 0; /* Reject embedded \u0000 NUL-byte injection */
                 if (cp < 0x80) {
                     emit_json_byte(out, cap, &i, (char)cp);
                 } else if (cp < 0x800) {
@@ -206,11 +206,13 @@ const char* arca_json_escape(const char* s) {
 /* `s` as a complete JSON string, quotes included. */
 const char* arca_json_quote(const char* s) {
     const char* body = arca_json_escape(s);
-    char* out = (char*)malloc(strlen(body) + 3);
+    size_t blen = strlen(body);
+    char* out = (char*)malloc(blen + 3);
     if (!out) return "\"\"";
     out[0] = '"';
-    strcpy(out + 1, body);
-    strcat(out, "\"");
+    memcpy(out + 1, body, blen);
+    out[blen + 1] = '"';
+    out[blen + 2] = '\0';
     return out;
 }
 
@@ -244,7 +246,9 @@ const char* arca_url_decode(const char* s) {
     for (size_t i = 0; s[i]; i++) {
         if (s[i] == '%' && isxdigit((unsigned char)s[i + 1]) && isxdigit((unsigned char)s[i + 2])) {
             char hex[3] = { s[i + 1], s[i + 2], '\0' };
-            out[j++] = (char)strtol(hex, NULL, 16);
+            unsigned long val = strtoul(hex, NULL, 16);
+            if (val == 0) { free(out); return own(""); }
+            out[j++] = (char)val;
             i += 2;
         } else if (s[i] == '+') {
             out[j++] = ' ';

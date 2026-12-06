@@ -160,10 +160,12 @@ const char* arca_str_trim_copy(const char* s) {
 const char* arca_str_replace_copy(const char* s, const char* from, const char* to) {
     if (!s) return "";
     if (!from || !*from || !to) return copy_bytes(s, strlen(s));
-    size_t flen = strlen(from), tlen = strlen(to), count = 0;
+    size_t slen = strlen(s), flen = strlen(from), tlen = strlen(to), count = 0;
     const char* p = s;
     while ((p = strstr(p, from)) != NULL) { count++; p += flen; }
-    char* out = (char*)malloc(strlen(s) + count * tlen - count * flen + 1);
+    if (tlen > 0 && count > (SIZE_MAX - slen - 1) / tlen) return "";
+    size_t alloc_sz = slen - count * flen + count * tlen + 1;
+    char* out = (char*)malloc(alloc_sz);
     if (!out) return "";
     size_t o = 0;
     p = s;

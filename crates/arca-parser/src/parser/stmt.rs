@@ -7,6 +7,10 @@ use arca_lexer::TokenKind;
 
 impl<'a> Parser<'a> {
     pub fn parse_block_expr(&mut self) -> Option<BlockExpr> {
+        self.with_depth(|p| p.parse_block_expr_inner())
+    }
+
+    fn parse_block_expr_inner(&mut self) -> Option<BlockExpr> {
         let start_span = self.current_token.span;
         if !self.expect(TokenKind::OpenBrace) {
             return None;
