@@ -27,10 +27,11 @@ impl ArcaFormatter {
 
             match &token.kind {
                 TokenKind::OpenBrace => {
-                    if !out.ends_with('\n') && !at_line_start {
-                        out.push('\n');
+                    if at_line_start {
+                        out.push_str(&" ".repeat(indent_level * self.indent_size));
+                    } else if !out.ends_with(' ') {
+                        out.push(' ');
                     }
-                    out.push_str(&" ".repeat(indent_level * self.indent_size));
                     out.push('{');
                     out.push('\n');
                     indent_level += 1;

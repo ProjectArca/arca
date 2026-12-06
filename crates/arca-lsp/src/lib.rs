@@ -60,10 +60,36 @@ impl LspServer {
         ]
     }
 
-    pub fn get_hover(&self, _uri: &str, _line: usize, _character: usize) -> Option<HoverInfo> {
+    pub fn get_hover(&self, uri: &str, line: usize, _character: usize) -> Option<HoverInfo> {
+        if let Some(source) = self.documents.get(uri) {
+            if let Some(src_line) = source.lines().nth(line) {
+                let trimmed = src_line.trim();
+                if !trimmed.is_empty() {
+                    return Some(HoverInfo {
+                        contents: format!("```arca\n{}\n```", trimmed),
+                    });
+                }
+            }
+        }
         Some(HoverInfo {
             contents: "Arca Standard Built-in Primitive / Signature".into(),
         })
+    }
+
+    pub fn go_to_definition(&self, uri: &str, symbol: &str) -> Option<(String, usize)> {
+        let source = self.documents.get(uri)?;
+        let patterns = [
+            format!("fn {}", symbol),
+            format!("struct {}", symbol),
+            format!("interface {}", symbol),
+            format!("enum {}", symbol),
+        ];
+        for (idx, line) in source.lines().enumerate() {
+            if patterns.iter().any(|p| line.contains(p)) {
+                return Some((uri.to_string(), idx));
+            }
+        }
+        None
     }
 
     pub fn format_document(&self, uri: &str) -> Result<String, String> {

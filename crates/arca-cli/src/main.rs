@@ -54,7 +54,30 @@ fn arca_cache_dir() -> PathBuf {
     }
 }
 
+fn auto_trim_cache() {
+    let cache = arca_cache_dir();
+    let Ok(entries) = fs::read_dir(&cache) else { return; };
+    let now = std::time::SystemTime::now();
+    let max_age = Duration::from_secs(14 * 24 * 3600);
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.file_name().and_then(|n| n.to_str()) == Some("tmp") {
+            continue;
+        }
+        if let Ok(meta) = entry.metadata() {
+            if let Ok(modified) = meta.modified() {
+                if let Ok(age) = now.duration_since(modified) {
+                    if age > max_age {
+                        let _ = fs::remove_dir_all(&path);
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn ensure_runtime_cached(cc_bin: &str, cc_args: &[String]) -> Vec<PathBuf> {
+    auto_trim_cache();
     let sources = [
         ("arca_runtime.o", "library/runtime/arca_runtime.c"),
         ("http.o", "library/net/http.c"),
