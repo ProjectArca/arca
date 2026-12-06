@@ -171,7 +171,7 @@ fn ensure_runtime_cached(cc_bin: &str, cc_args: &[String]) -> Vec<PathBuf> {
     objs
 }
 
-fn collect_manifest_c_objects(cc_bin: &str, cc_args: &[String], target_file: &str) -> Vec<PathBuf> {
+fn collect_manifest_c_objects(cc_bin: &str, cc_args: &[String], target_file: &str) -> (Vec<PathBuf>, Vec<String>) {
     let dir = Path::new(target_file)
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -191,8 +191,9 @@ fn collect_manifest_c_objects(cc_bin: &str, cc_args: &[String], target_file: &st
             break;
         }
     }
-    let Some((manifest_dir, m)) = found else { return Vec::new(); };
+    let Some((manifest_dir, m)) = found else { return (Vec::new(), Vec::new()); };
     let mut objs = Vec::new();
+    let mut link_flags = Vec::new();
 
     // Resolve Git dependencies into ~/.arca/pkg and generate arca.lock
     let mut lock_entries: Vec<(String, String, String, String)> = Vec::new();
@@ -219,6 +220,11 @@ fn collect_manifest_c_objects(cc_bin: &str, cc_args: &[String], target_file: &st
                 lock_entries.push((dep_name.clone(), git_url, tag_label.to_string(), rev));
                 if let Ok(dep_manifest) = PackageManifest::load_from_dir(&dest) {
                     if let Some(dep_cs) = dep_manifest.c_sources {
+                        for fl in &dep_cs.flags {
+                            if fl.starts_with("-l") || fl.starts_with("-L") || fl == "-framework" || (!fl.starts_with('-') && dep_cs.flags.contains(&"-framework".to_string())) {
+                                link_flags.push(fl.clone());
+                            }
+                        }
                         compile_c_sources_list(cc_bin, cc_args, &dest, &dep_cs, &mut objs);
                     }
                 }
@@ -239,9 +245,14 @@ fn collect_manifest_c_objects(cc_bin: &str, cc_args: &[String], target_file: &st
     }
 
     if let Some(cs) = m.c_sources {
+        for fl in &cs.flags {
+            if fl.starts_with("-l") || fl.starts_with("-L") || fl == "-framework" || (!fl.starts_with('-') && cs.flags.contains(&"-framework".to_string())) {
+                link_flags.push(fl.clone());
+            }
+        }
         compile_c_sources_list(cc_bin, cc_args, &manifest_dir, &cs, &mut objs);
     }
-    objs
+    (objs, link_flags)
 }
 
 
@@ -738,10 +749,13 @@ fn main() {
                         cmd.args(&["-ffreestanding", "-c", "build/output.c", "-o", "build/output.o"]);
                     } else {
                         let rt_objs = ensure_runtime_cached(&cc_bin, &cc_args);
-                        let cs_objs = collect_manifest_c_objects(&cc_bin, &cc_args, target);
+                        let (cs_objs, cs_link_flags) = collect_manifest_c_objects(&cc_bin, &cc_args, target);
                         cmd.args(&["build/output.c", "-I", "library/runtime", "-o", "build/output"]);
                         for o in rt_objs.iter().chain(cs_objs.iter()) {
                             cmd.arg(o);
+                        }
+                        for lf in &cs_link_flags {
+                            cmd.arg(lf);
                         }
                         cmd.args(&["-lpthread", "-lm"]);
                     }
@@ -810,7 +824,7 @@ fn main() {
             let bin_path = cache_dir.join(format!("output_{}", pid));
             fs::write(&c_path, &c_code).ok();
             let rt_objs = ensure_runtime_cached(&cc_bin, &cc_args);
-            let cs_objs = collect_manifest_c_objects(&cc_bin, &cc_args, target);
+            let (cs_objs, cs_link_flags) = collect_manifest_c_objects(&cc_bin, &cc_args, target);
 
             let mut cmd = std::process::Command::new(&cc_bin);
             cmd.args(&cc_args)
@@ -820,6 +834,9 @@ fn main() {
                 .arg(&bin_path);
             for o in rt_objs.iter().chain(cs_objs.iter()) {
                 cmd.arg(o);
+            }
+            for lf in &cs_link_flags {
+                cmd.arg(lf);
             }
             cmd.args(&["-lpthread", "-lm"]);
             let status = cmd.status();
