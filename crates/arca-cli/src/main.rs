@@ -53,9 +53,11 @@ EXAMPLES:
 }
 
 fn print_version() {
-    println!("arca compiler version {} (darwin/arm64)", ARCA_VERSION);
-    println!("native backend target: aarch64-apple-darwin");
-    println!("language capabilities: [ffi, comptime, actors, simd, allocators, throws]");
+    let os = if std::env::consts::OS == "macos" { "darwin" } else { std::env::consts::OS };
+    let arch = if std::env::consts::ARCH == "aarch64" { "arm64" } else { std::env::consts::ARCH };
+    println!("arca compiler version {} ({}/{})", ARCA_VERSION, os, arch);
+    println!("native backend target: {}-{}", std::env::consts::ARCH, std::env::consts::OS);
+    println!("language capabilities: [ffi, comptime, actors, simd, allocators, throws, generics]");
 }
 
 fn first_positional(args: &[String]) -> Option<&str> {

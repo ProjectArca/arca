@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process;
 use std::time::Duration;
 
-pub const ARCA_VERSION: &str = "0.2026.13";
+pub const ARCA_VERSION: &str = "0.2027.01";
 pub const SAFE_C_FLAGS: &[&str] = &["-fno-strict-aliasing", "-fwrapv"];
 pub const HARDENED_C_FLAGS: &[&str] = &["-fstack-protector-strong", "-fPIE"];
 
@@ -124,10 +124,16 @@ pub fn out_path(name: &str) -> String {
 
 /// Locate the `library` directory containing `runtime/arca_runtime.h`.
 pub fn find_library_root() -> PathBuf {
+    if let Ok(dir) = env::var("ARCA_LIB_DIR") {
+        let p = PathBuf::from(dir);
+        if p.join("runtime/arca_runtime.h").exists() {
+            return p;
+        }
+    }
     if Path::new("library/runtime/arca_runtime.h").exists() {
         return PathBuf::from("library");
     }
-    if let Ok(exe) = env::current_exe() {
+    if let Ok(exe) = env::current_exe().and_then(fs::canonicalize) {
         let mut cur = exe.parent();
         while let Some(dir) = cur {
             let direct = dir.join("library");
@@ -139,6 +145,12 @@ pub fn find_library_root() -> PathBuf {
                 return nested;
             }
             cur = dir.parent();
+        }
+    }
+    if let Ok(home) = env::var("HOME") {
+        let global_lib = PathBuf::from(home).join(".arca/library");
+        if global_lib.join("runtime/arca_runtime.h").exists() {
+            return global_lib;
         }
     }
     PathBuf::from("library")

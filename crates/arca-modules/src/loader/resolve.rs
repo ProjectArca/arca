@@ -62,11 +62,17 @@ impl ModuleLoader {
         if let Ok(dir) = std::env::var("ARCA_STD_DIR") {
             return Ok(PathBuf::from(dir));
         }
+        if let Ok(dir) = std::env::var("ARCA_LIB_DIR") {
+            let cand = PathBuf::from(dir).join("std");
+            if cand.is_dir() {
+                return Ok(cand);
+            }
+        }
         let dir = PathBuf::from("library/std");
         if dir.is_dir() {
             return Ok(dir);
         }
-        if let Ok(exe) = std::env::current_exe() {
+        if let Ok(exe) = std::env::current_exe().and_then(std::fs::canonicalize) {
             let mut cur = exe.parent();
             while let Some(p) = cur {
                 let cand = p.join("library/std");
@@ -74,6 +80,12 @@ impl ModuleLoader {
                     return Ok(cand);
                 }
                 cur = p.parent();
+            }
+        }
+        if let Ok(home) = std::env::var("HOME") {
+            let global_std = PathBuf::from(home).join(".arca/library/std");
+            if global_std.is_dir() {
+                return Ok(global_std);
             }
         }
         Err("the standard library was not found; set ARCA_STD_DIR to its directory".to_string())
