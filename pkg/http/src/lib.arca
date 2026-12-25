@@ -1,0 +1,18 @@
+/// Pure sans-I/O HTTP/1.1 protocol core (`caps = []`).
+
+/// Return the canonical HTTP reason phrase for common status codes.
+export fn reason_phrase(status: i64) -> string {
+    if status == 200 { return "OK" }
+    if status == 201 { return "Created" }
+    if status == 204 { return "No Content" }
+    if status == 400 { return "Bad Request" }
+    if status == 404 { return "Not Found" }
+    if status == 500 { return "Internal Server Error" }
+    return "Unknown"
+}
+
+/// Format a minimal HTTP/1.1 response with a plain text body.
+export fn text_response(status: i64, body: string) -> string {
+    let reason = reason_phrase(status)
+    return `HTTP/1.1 ${status} ${reason}\r\nContent-Type: text/plain\r\n\r\n${body}`
+}

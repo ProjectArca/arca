@@ -1,0 +1,11 @@
+/// Pure sans-I/O TOML formatting helpers.
+
+/// Format a TOML `[section]` header.
+export fn section(name: string) -> string {
+    return `[${name}]`
+}
+
+/// Format a TOML `key = "value"` string entry.
+export fn kv_string(key: string, value: string) -> string {
+    return `${key} = "${value}"`
+}

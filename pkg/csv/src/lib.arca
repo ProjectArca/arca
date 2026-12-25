@@ -1,0 +1,11 @@
+/// Pure sans-I/O CSV formatting helpers.
+
+/// Wrap a CSV field in double quotes.
+export fn quote_field(field: string) -> string {
+    return `"${field}"`
+}
+
+/// Join two CSV cells with a comma.
+export fn join2(a: string, b: string) -> string {
+    return `${a},${b}`
+}

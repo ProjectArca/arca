@@ -1,0 +1,14 @@
+/// Format a JSON-RPC 2.0 success response envelope.
+export fn ok_response(id: i64, result_json: string) -> string {
+    return `{"jsonrpc":"2.0","id":${id},"result":${result_json}}`
+}
+
+/// Format a JSON-RPC 2.0 error response envelope.
+export fn err_response(id: i64, code: i64, message: string) -> string {
+    return `{"jsonrpc":"2.0","id":${id},"error":{"code":${code},"message":"${message}"}}`
+}
+
+/// Format a JSON-RPC 2.0 notification envelope.
+export fn notification(method: string, params_json: string) -> string {
+    return `{"jsonrpc":"2.0","method":"${method}","params":${params_json}}`
+}

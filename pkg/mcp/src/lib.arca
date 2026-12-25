@@ -1,0 +1,12 @@
+/// Pure sans-I/O Model Context Protocol (MCP) server core.
+/// Layered on `pkg/jsonrpc` with `caps = []`.
+
+/// Return the MCP protocol version supported by this core.
+export fn protocol_version() -> string {
+    return "2025-03-26"
+}
+
+/// Build an MCP `initialize` result payload for a server name and version.
+export fn initialize_result(server_name: string, server_version: string) -> string {
+    return `{"protocolVersion":"2025-03-26","capabilities":{"tools":{}},"serverInfo":{"name":"${server_name}","version":"${server_version}"}}`
+}
