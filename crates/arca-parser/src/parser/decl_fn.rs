@@ -106,6 +106,40 @@ impl<'a> Parser<'a> {
             None
         };
 
+        let mut needs = Vec::new();
+        if let TokenKind::Identifier(s) = &self.current_token.kind {
+            if s == "needs" && self.peek_token.kind == TokenKind::OpenBrace {
+                self.advance(); // needs
+                self.advance(); // {
+                while self.current_token.kind != TokenKind::CloseBrace
+                    && self.current_token.kind != TokenKind::Eof
+                {
+                    let mut svc = String::new();
+                    while let TokenKind::Identifier(part) = &self.current_token.kind {
+                        if !svc.is_empty() {
+                            svc.push('.');
+                        }
+                        svc.push_str(part);
+                        self.advance();
+                        if self.current_token.kind == TokenKind::Dot {
+                            self.advance();
+                        } else {
+                            break;
+                        }
+                    }
+                    if !svc.is_empty() {
+                        needs.push(svc);
+                    }
+                    if self.current_token.kind == TokenKind::Comma {
+                        self.advance();
+                    } else {
+                        break;
+                    }
+                }
+                self.expect(TokenKind::CloseBrace);
+            }
+        }
+
         let throws_type = if let TokenKind::Identifier(s) = &self.current_token.kind {
             if s == "throws" {
                 self.advance();
@@ -126,6 +160,7 @@ impl<'a> Parser<'a> {
             params,
             return_type,
             throws_type,
+            needs,
             body,
             span: Span::new(start_span.start, end_span.end, start_span.start_loc, end_span.end_loc),
         })
@@ -222,6 +257,7 @@ impl<'a> Parser<'a> {
             params: Vec::new(),
             return_type: None,
             throws_type: None,
+            needs: Vec::new(),
             body,
             span: Span::new(start_span.start, end_span.end, start_span.start_loc, end_span.end_loc),
         }))

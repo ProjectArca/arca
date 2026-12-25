@@ -117,6 +117,7 @@ impl<'a> Parser<'a> {
                     params: Vec::new(),
                     return_type: Some(ret_type),
                     throws_type: None,
+                    needs: Vec::new(),
                     body: BlockExpr {
                         statements: Vec::new(),
                         final_expr: Some(Box::new(init_val)),

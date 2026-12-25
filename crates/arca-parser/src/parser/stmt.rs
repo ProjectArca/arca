@@ -67,6 +67,25 @@ impl<'a> Parser<'a> {
 
     pub(crate) fn parse_statement(&mut self) -> Option<Stmt> {
         match &self.current_token.kind {
+            TokenKind::Identifier(name) if name == "provide" && self.peek_token.kind == TokenKind::OpenBrace => {
+                let start_span = self.current_token.span;
+                self.advance(); // provide
+                self.advance(); // {
+                // Parse comma-separated service layer names (e.g. `MemFs`, `std.sys.MemFs`)
+                while self.current_token.kind != TokenKind::CloseBrace
+                    && self.current_token.kind != TokenKind::Eof
+                {
+                    self.advance();
+                }
+                self.expect(TokenKind::CloseBrace);
+                let body = self.parse_block_expr()?;
+                let end_span = body.span;
+                Some(Stmt::Expr {
+                    expr: Expr::Block(body),
+                    has_semicolon: false,
+                    span: Span::new(start_span.start, end_span.end, start_span.start_loc, end_span.end_loc),
+                })
+            }
             TokenKind::Identifier(name) if self.peek_token.kind == TokenKind::Assign => {
                 let start_span = self.current_token.span;
                 let target = name.clone();

@@ -24,6 +24,7 @@ pub struct FnDecl {
     pub params: Vec<ParamDef>,
     pub return_type: Option<TypeAnnotation>,
     pub throws_type: Option<TypeAnnotation>,
+    pub needs: Vec<String>,
     pub body: BlockExpr,
     pub span: Span,
 }
