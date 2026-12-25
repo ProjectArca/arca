@@ -96,6 +96,7 @@ pub enum TokenKind {
     Semicolon,     // ;
     Comma,         // ,
     Dot,           // .
+    At,            // @
 
     // Delimiters
     OpenParen,     // (
@@ -208,6 +209,7 @@ impl fmt::Display for TokenKind {
             TokenKind::CloseBrace => write!(f, "}}"),
             TokenKind::OpenBracket => write!(f, "["),
             TokenKind::CloseBracket => write!(f, "]"),
+            TokenKind::At => write!(f, "@"),
             TokenKind::Eof => write!(f, "EOF"),
             TokenKind::Error(e) => write!(f, "Error({})", e),
         }

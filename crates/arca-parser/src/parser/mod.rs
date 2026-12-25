@@ -110,6 +110,34 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_declaration(&mut self) -> Option<Decl> {
+        // Consume leading `@attr` / `@derive(Json, Eq, Show)` attributes before a declaration.
+        while self.current_token.kind == TokenKind::At {
+            self.advance(); // @
+            while matches!(self.current_token.kind, TokenKind::Identifier(_)) {
+                self.advance();
+                if self.current_token.kind == TokenKind::Dot {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
+            if self.current_token.kind == TokenKind::OpenParen {
+                let mut depth = 0usize;
+                while self.current_token.kind != TokenKind::Eof {
+                    if self.current_token.kind == TokenKind::OpenParen {
+                        depth += 1;
+                    } else if self.current_token.kind == TokenKind::CloseParen {
+                        depth -= 1;
+                        self.advance();
+                        if depth == 0 {
+                            break;
+                        }
+                        continue;
+                    }
+                    self.advance();
+                }
+            }
+        }
         match &self.current_token.kind {
             TokenKind::Struct | TokenKind::Actor => self.parse_struct_decl(),
             TokenKind::Impl => self.parse_impl_decl(),

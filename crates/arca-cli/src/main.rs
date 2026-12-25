@@ -118,6 +118,9 @@ fn main() {
                     "--watch" => { watch = true; i += 1; }
                     "--coverage" => { coverage = true; i += 1; }
                     "--junit" if i + 1 < args.len() => { junit = args[i + 1].clone(); i += 2; }
+                    "--seed" if i + 1 < args.len() => { env::set_var("ARCA_TEST_SEED", &args[i + 1]); i += 2; }
+                    "--trials" if i + 1 < args.len() => { env::set_var("ARCA_TEST_TRIALS", &args[i + 1]); i += 2; }
+                    "--replay" if i + 1 < args.len() => { env::set_var("ARCA_TEST_REPLAY", &args[i + 1]); i += 2; }
                     _ => { target = args[i].clone(); i += 1; }
                 }
             }

@@ -134,6 +134,7 @@ impl<'a> Lexer<'a> {
                 }
             }
             '%' => TokenKind::Percent,
+            '@' => TokenKind::At,
 
             '-' => {
                 if self.peek_char() == Some('=') {
