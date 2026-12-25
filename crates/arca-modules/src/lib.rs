@@ -4,4 +4,4 @@ pub mod loader;
 pub mod manifest;
 
 pub use loader::{LoadError, LoadedProgram, ModuleLoader};
-pub use manifest::{CSourcesConfig, DependencySource, PackageManifest, PackageMetadata};
+pub use manifest::{CSourcesConfig, DependencySource, ManifestGrant, PackageManifest, PackageMetadata};

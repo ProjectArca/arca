@@ -128,6 +128,18 @@ fn resolve_dep_dir(
         return Ok(None);
     };
     match src {
+        DependencySource::Arca => {
+            // Look for first-party monorepo package in `./pkg/<dep_name>` or ancestor `pkg/<dep_name>`
+            let mut cur = Some(manifest_dir);
+            while let Some(d) = cur {
+                let cand = d.join("pkg").join(dep_name);
+                if cand.exists() {
+                    return Ok(Some(cand));
+                }
+                cur = d.parent();
+            }
+            Ok(None)
+        }
         DependencySource::Path(rel) => Ok(Some(manifest_dir.join(rel))),
         DependencySource::Git { url, tag } => {
             if !valid_pkg_segment(dep_name) {

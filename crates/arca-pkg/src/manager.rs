@@ -1,9 +1,13 @@
 //! Package Manager commands for managing Arca dependencies, lockfiles, and publishing.
 
 use crate::lockfile::{LockPackage, Lockfile};
-use arca_modules::PackageManifest;
+use arca_capabilities::{
+    CapViolation, CapabilityGrant, CapabilityGraph, DepCapSpec, HostCap, PackageCapNode,
+};
+use arca_modules::{DependencySource, PackageManifest};
+use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub struct PackageManager;
 
@@ -127,6 +131,147 @@ impl PackageManager {
         }
 
         Ok(resolved)
+    }
+
+    /// Audit the full direct + transitive capability graph of a package directory.
+    pub fn audit_capabilities<P: AsRef<Path>>(dir: P) -> Result<(), Vec<CapViolation>> {
+        let root_dir = dir.as_ref();
+        let root_manifest = match PackageManifest::load_from_dir(root_dir) {
+            Ok(m) => m,
+            Err(e) => {
+                return Err(vec![CapViolation {
+                    code: "E0900".into(),
+                    package: "<root>".into(),
+                    via: vec![],
+                    missing_caps: vec![],
+                    missing_ffi: false,
+                    message: e,
+                    suggestion: "Ensure arca.toml exists in this directory.".into(),
+                }])
+            }
+        };
+
+        let mut nodes: HashMap<String, PackageCapNode> = HashMap::new();
+        let mut visited: HashSet<String> = HashSet::new();
+        Self::collect_cap_nodes(root_dir, &root_manifest, &mut nodes, &mut visited);
+
+        CapabilityGraph::verify(&root_manifest.package.name, &nodes)
+    }
+
+    fn collect_cap_nodes(
+        dir: &Path,
+        manifest: &PackageManifest,
+        nodes: &mut HashMap<String, PackageCapNode>,
+        visited: &mut HashSet<String>,
+    ) {
+        if !visited.insert(manifest.package.name.clone()) {
+            return;
+        }
+        let declared_caps = manifest
+            .package
+            .caps
+            .as_ref()
+            .map(|list| list.iter().filter_map(|s| HostCap::parse(s)).collect());
+
+        let mut deps = Vec::new();
+        let mut sub_dirs: Vec<(String, PathBuf)> = Vec::new();
+
+        for (dep_name, dep_raw) in &manifest.dependencies {
+            let (raw_caps, allow_ffi) = PackageManifest::parse_dependency_caps(dep_raw);
+            let caps = raw_caps.iter().filter_map(|s| HostCap::parse(s)).collect();
+            deps.push(DepCapSpec {
+                name: dep_name.clone(),
+                caps,
+                allow_ffi,
+            });
+            if let Some(sub_dir) = Self::locate_dep_dir(dir, dep_name, dep_raw) {
+                sub_dirs.push((dep_name.clone(), sub_dir));
+            }
+        }
+
+        let grants = manifest
+            .grants
+            .iter()
+            .map(|g| CapabilityGrant {
+                via: g.via.clone(),
+                caps: g.caps.iter().filter_map(|s| HostCap::parse(s)).collect(),
+                allow_ffi: g.allow_ffi,
+            })
+            .collect();
+
+        let uses_ffi = manifest.package.allow_ffi || manifest.c_sources.is_some();
+
+        nodes.insert(
+            manifest.package.name.clone(),
+            PackageCapNode {
+                name: manifest.package.name.clone(),
+                declared_caps,
+                uses_ffi,
+                deps,
+                grants,
+            },
+        );
+
+        for (_dep_name, sub_dir) in sub_dirs {
+            if let Ok(sub_manifest) = PackageManifest::load_from_dir(&sub_dir) {
+                Self::collect_cap_nodes(&sub_dir, &sub_manifest, nodes, visited);
+            }
+        }
+    }
+
+    fn locate_dep_dir(manifest_dir: &Path, dep_name: &str, dep_raw: &str) -> Option<PathBuf> {
+        match PackageManifest::parse_dependency(dep_raw)? {
+            DependencySource::Path(rel) => {
+                let p = manifest_dir.join(rel);
+                if p.exists() { Some(p) } else { None }
+            }
+            DependencySource::Arca => {
+                let mut cur = Some(manifest_dir);
+                while let Some(d) = cur {
+                    let cand = d.join("pkg").join(dep_name);
+                    if cand.exists() {
+                        return Some(cand);
+                    }
+                    cur = d.parent();
+                }
+                None
+            }
+            DependencySource::Git { .. } => None,
+        }
+    }
+
+    /// Explain why a dependency is in the graph (direct or transitive chain).
+    pub fn why_dependency<P: AsRef<Path>>(dir: P, target: &str) -> Result<Vec<Vec<String>>, String> {
+        let root_dir = dir.as_ref();
+        let root_manifest = PackageManifest::load_from_dir(root_dir)?;
+        let mut chains = Vec::new();
+        let mut path = vec![root_manifest.package.name.clone()];
+        let mut visited = HashSet::new();
+        Self::find_dep_chains(root_dir, &root_manifest, target, &mut path, &mut visited, &mut chains);
+        Ok(chains)
+    }
+
+    fn find_dep_chains(
+        dir: &Path,
+        manifest: &PackageManifest,
+        target: &str,
+        path: &mut Vec<String>,
+        visited: &mut HashSet<String>,
+        chains: &mut Vec<Vec<String>>,
+    ) {
+        for (dep_name, dep_raw) in &manifest.dependencies {
+            path.push(dep_name.clone());
+            if dep_name == target {
+                chains.push(path.clone());
+            } else if visited.insert(format!("{}->{}", manifest.package.name, dep_name)) {
+                if let Some(sub_dir) = Self::locate_dep_dir(dir, dep_name, dep_raw) {
+                    if let Ok(sub_manifest) = PackageManifest::load_from_dir(&sub_dir) {
+                        Self::find_dep_chains(&sub_dir, &sub_manifest, target, path, visited, chains);
+                    }
+                }
+            }
+            path.pop();
+        }
     }
 }
 

@@ -34,6 +34,19 @@ impl ModuleLoader {
             format!("dependency `{}` has no `path` or `git` source in arca.toml", package)
         })?;
         let root = match &dep_source {
+            DependencySource::Arca => {
+                let mut found = manifest_dir.join("pkg").join(package);
+                let mut cur = Some(manifest_dir.as_path());
+                while let Some(d) = cur {
+                    let cand = d.join("pkg").join(package);
+                    if cand.is_dir() {
+                        found = cand;
+                        break;
+                    }
+                    cur = d.parent();
+                }
+                found
+            }
             DependencySource::Path(path) => manifest_dir.join(path),
             DependencySource::Git { tag, .. } => {
                 package_cache_dir().join(format!("{}-{}", package, tag.clone().unwrap_or_else(|| "head".to_string())))
@@ -41,6 +54,10 @@ impl ModuleLoader {
         };
         if !root.is_dir() {
             return Err(match dep_source {
+                DependencySource::Arca => format!(
+                    "first-party Arca package `{}` not found under `pkg/{}`",
+                    package, package
+                ),
                 DependencySource::Path(_) => format!("dependency directory `{}` does not exist", display(&root)),
                 DependencySource::Git { .. } => format!(
                     "dependency `{}` has not been fetched into {}",

@@ -5,7 +5,7 @@ mod deps;
 mod toolchain;
 mod toolchain_exec;
 
-use cmd::{bench, build, check, project, test_runner};
+use cmd::{bench, build, check, pkg, project, test_runner};
 use std::env;
 use std::process;
 use toolchain::ARCA_VERSION;
@@ -83,6 +83,7 @@ fn main() {
         "version" | "-v" | "--version" => print_version(),
         "help" | "-h" | "--help" => print_usage(),
         "init" | "new" => project::handle_init(require_arg(&args, &args[1])),
+        "pkg" => pkg::handle_pkg(&args),
         "add" => {
             let name = require_arg(&args, "add");
             let version = args.get(3).map(|s| s.as_str());

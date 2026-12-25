@@ -11,6 +11,14 @@ pub struct PackageMetadata {
     pub version: String,
     pub arca: Option<String>,
     pub edition: String,
+    #[serde(default)]
+    pub entry: Option<String>,
+    #[serde(default)]
+    pub caps: Option<Vec<String>>,
+    #[serde(default)]
+    pub test_caps: Option<Vec<String>>,
+    #[serde(default)]
+    pub allow_ffi: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -81,10 +89,21 @@ pub struct LanguageConfig {
 /// How a dependency is obtained.
 #[derive(Debug, Clone, PartialEq)]
 pub enum DependencySource {
+    /// A first-party package bundled in the Arca monorepo (`pkg/<name>`).
+    Arca,
     /// A directory on this machine, relative to the manifest that declares it.
     Path(String),
     /// A git repository, optionally at a tag or branch.
     Git { url: String, tag: Option<String> },
+}
+
+/// Transitive capability grant in `arca.toml` (`[[grant]]`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ManifestGrant {
+    pub via: Vec<String>,
+    pub caps: Vec<String>,
+    #[serde(default)]
+    pub allow_ffi: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -92,6 +111,10 @@ pub struct PackageManifest {
     pub package: PackageMetadata,
     pub language: LanguageConfig,
     pub dependencies: HashMap<String, String>,
+    #[serde(default)]
+    pub test_dependencies: HashMap<String, String>,
+    #[serde(default)]
+    pub grants: Vec<ManifestGrant>,
     pub c_sources: Option<CSourcesConfig>,
     pub workspace: Option<Vec<String>>,
 }
@@ -108,10 +131,16 @@ fn parse_string_array(raw: &str) -> Vec<String> {
 impl PackageManifest {
     pub fn parse<S: AsRef<str>>(content: S) -> Result<Self, String> {
         let mut name = String::new();
-        let mut version = "0.2026.12".to_string();
+        let mut version = "0.2027.01".to_string();
         let mut arca: Option<String> = None;
         let mut edition = "2026".to_string();
+        let mut entry: Option<String> = None;
+        let mut caps: Option<Vec<String>> = None;
+        let mut test_caps: Option<Vec<String>> = None;
+        let mut allow_ffi = false;
         let mut dependencies = HashMap::new();
+        let mut test_dependencies = HashMap::new();
+        let mut grants: Vec<ManifestGrant> = Vec::new();
         let mut c_sources: Option<CSourcesConfig> = None;
         let mut workspace: Option<Vec<String>> = None;
 
@@ -123,6 +152,12 @@ impl PackageManifest {
         for line in content.as_ref().lines() {
             let trimmed = line.trim();
             if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+
+            if trimmed == "[[grant]]" {
+                current_section = "grant";
+                grants.push(ManifestGrant::default());
                 continue;
             }
 
@@ -141,6 +176,10 @@ impl PackageManifest {
                         "version" => version = v.to_string(),
                         "arca" => arca = Some(v.to_string()),
                         "edition" => edition = v.to_string(),
+                        "entry" => entry = Some(v.to_string()),
+                        "caps" => caps = Some(parse_string_array(val)),
+                        "test_caps" => test_caps = Some(parse_string_array(val)),
+                        "allow_ffi" => allow_ffi = v == "true",
                         _ => {}
                     },
                     "language" => match k {
@@ -149,6 +188,19 @@ impl PackageManifest {
                     },
                     "dependencies" => {
                         dependencies.insert(k.to_string(), val.trim().trim_matches('"').trim_matches('\'').to_string());
+                    }
+                    "test_dependencies" | "dev-dependencies" => {
+                        test_dependencies.insert(k.to_string(), val.trim().trim_matches('"').trim_matches('\'').to_string());
+                    }
+                    "grant" => {
+                        if let Some(g) = grants.last_mut() {
+                            match k {
+                                "via" => g.via = parse_string_array(val),
+                                "caps" => g.caps = parse_string_array(val),
+                                "allow_ffi" => g.allow_ffi = v == "true",
+                                _ => {}
+                            }
+                        }
                     }
                     "c_sources" => {
                         let cs = c_sources.get_or_insert_with(CSourcesConfig::default);
@@ -186,12 +238,18 @@ impl PackageManifest {
                 version,
                 arca,
                 edition,
+                entry,
+                caps,
+                test_caps,
+                allow_ffi,
             },
             language: LanguageConfig {
                 version: lang_version,
                 capabilities,
             },
             dependencies,
+            test_dependencies,
+            grants,
             c_sources,
             workspace,
         })
@@ -200,12 +258,34 @@ impl PackageManifest {
     pub fn parse_git_dependency(raw: &str) -> Option<(String, Option<String>)> {
         match Self::parse_dependency(raw)? {
             DependencySource::Git { url, tag } => Some((url, tag)),
-            DependencySource::Path(_) => None,
+            DependencySource::Path(_) | DependencySource::Arca => None,
         }
+    }
+
+    /// Parse `caps = [...]` and `allow_ffi = true` from an inline dependency table.
+    pub fn parse_dependency_caps(raw: &str) -> (Vec<String>, bool) {
+        let trimmed = raw.trim();
+        if !trimmed.starts_with('{') {
+            return (Vec::new(), false);
+        }
+        let inner = trimmed.trim_start_matches('{').trim_end_matches('}');
+        let mut caps = Vec::new();
+        let mut allow_ffi = false;
+        if let Some(idx) = inner.find("caps") {
+            let rest = &inner[idx..];
+            if let (Some(lb), Some(rb)) = (rest.find('['), rest.find(']')) {
+                caps = parse_string_array(&rest[lb..=rb]);
+            }
+        }
+        if inner.contains("allow_ffi") && inner.contains("true") {
+            allow_ffi = true;
+        }
+        (caps, allow_ffi)
     }
 
     /// The source of a `[dependencies]` entry:
     ///
+    /// * `csv = { source = "arca" }` — first-party monorepo package under `pkg/<name>`
     /// * `arca-web = { path = "../libs/arca-web" }` — a directory on this machine
     /// * `arca-sqlite = { git = "https://...", branch = "main" }` — a git repository
     ///   at a tag or branch (`tag` / `branch` mean the same thing here)
@@ -220,17 +300,22 @@ impl PackageManifest {
         let mut git_url: Option<String> = None;
         let mut tag: Option<String> = None;
         let mut path: Option<String> = None;
+        let mut is_arca = false;
         for part in inner.split(',') {
             if let Some((k, v)) = part.split_once('=') {
                 let key = k.trim();
                 let val = v.trim().trim_matches('"').trim_matches('\'').to_string();
                 match key {
+                    "source" if val == "arca" => is_arca = true,
                     "git" => git_url = Some(val),
-                    "tag" | "branch" => tag = Some(val),
+                    "tag" | "branch" | "rev" => tag = Some(val),
                     "path" => path = Some(val),
                     _ => {}
                 }
             }
+        }
+        if is_arca {
+            return Some(DependencySource::Arca);
         }
         if let Some(p) = path {
             return Some(DependencySource::Path(p));
