@@ -3,6 +3,7 @@
 pub mod bench;
 pub mod build;
 pub mod check;
+pub mod inspect;
 pub mod pkg;
 pub mod project;
 pub mod test_c_harness;
