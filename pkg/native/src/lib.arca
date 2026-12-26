@@ -1,0 +1,28 @@
+/// Unified Native Host Layer (`caps = ["Ffi", "Tty", "Process"]`, `allow_ffi = true`):
+/// Apple Metal GPU + Liquid Glass + CoreText + Cocoa Desktop OS + WKWebView + POSIX TTY.
+
+extern fn arca_native_metal_available() -> i64
+extern fn arca_native_measure_text_width(text: string, font_size: f64) -> f64
+extern fn arca_native_clipboard_write(text: string) -> i64
+extern fn arca_native_clipboard_change_count() -> i64
+extern fn arca_native_set_dock_badge(label: string) -> i64
+extern fn arca_native_is_dark_mode() -> i64
+extern fn arca_native_open_url(url: string) -> i64
+extern fn arca_native_webview_create(width: i64, height: i64) -> i64
+extern fn arca_native_term_enter_raw() -> i64
+extern fn arca_native_term_leave_raw() -> i64
+extern fn arca_native_term_cols() -> i64
+extern fn arca_native_term_rows() -> i64
+
+export fn metal_available() -> bool needs { Ffi } { return arca_native_metal_available() == 1 }
+export fn measure_text_width(text: string, font_size: f64) -> f64 needs { Ffi } { return arca_native_measure_text_width(text, font_size) }
+export fn clipboard_write(text: string) -> bool needs { Ffi } { return arca_native_clipboard_write(text) == 1 }
+export fn clipboard_change_count() -> i64 needs { Ffi } { return arca_native_clipboard_change_count() }
+export fn set_dock_badge(label: string) -> bool needs { Ffi } { return arca_native_set_dock_badge(label) == 1 }
+export fn is_dark_mode() -> bool needs { Ffi } { return arca_native_is_dark_mode() == 1 }
+export fn open_url(url: string) -> bool needs { Ffi } { return arca_native_open_url(url) == 1 }
+export fn webview_create(width: i64, height: i64) -> bool needs { Ffi } { return arca_native_webview_create(width, height) == 1 }
+export fn term_enter_raw() -> bool needs { Tty } { return arca_native_term_enter_raw() == 1 }
+export fn term_leave_raw() -> bool needs { Tty } { return arca_native_term_leave_raw() == 1 }
+export fn term_cols() -> i64 needs { Tty } { return arca_native_term_cols() }
+export fn term_rows() -> i64 needs { Tty } { return arca_native_term_rows() }

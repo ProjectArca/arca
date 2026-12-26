@@ -1,85 +1,149 @@
-/// Pure sans-I/O Reactive GPU UI core (`caps = []`), combining Blood's `pkg/ui`
-/// render-plan architecture with MyGo's fine-grained reactive Signals & flexbox layout.
+/// Pure sans-I/O Reactive UI & 35+ Widget Core (`caps = []`).
+/// Combines MyGo's reactive Signals, Flexbox/Grid/VirtualList & full widget kit
+/// with Blood's deterministic sans-I/O headless testability.
 
-/// Reactive integer signal (MyGo `ui.NewSignal(0)` equivalent).
-struct SignalI64 {
-    value: i64,
-    version: i64
-}
+// ─── 1. Reactive Signals & Animations ────────────────────────────────────────
 
-/// Reactive boolean signal.
-struct SignalBool {
-    value: bool,
-    version: i64
-}
+struct SignalI64 { value: i64, version: i64 }
+struct SignalF64 { value: f64, version: i64 }
+struct SignalBool { value: bool, version: i64 }
+struct SignalStr { value: string, version: i64 }
+struct AnimatedF64 { current: f64, target: f64, velocity: f64 }
+struct Rect { x: i64, y: i64, w: i64, h: i64 }
 
-/// Flexbox-style layout container configuration (MyGo `s.Of(...)` equivalent).
-struct FlexStyle {
-    width: i64,
-    height: i64,
-    pad_x: i64,
-    pad_y: i64,
-    gap: i64,
-    radius: i64,
-    align_center: bool,
-    justify_center: bool
-}
-
-/// Create a new reactive `i64` signal initialized to `initial`.
-export fn signal_i64(initial: i64) -> SignalI64 {
-    return SignalI64 { value: initial, version: 0 }
-}
-
-/// Return a new `SignalI64` updated by `delta` with incremented reactive version.
+export fn signal_i64(initial: i64) -> SignalI64 { return SignalI64 { value: initial, version: 0 } }
 export fn signal_add(sig: SignalI64, delta: i64) -> SignalI64 {
     return SignalI64 { value: sig.value + delta, version: sig.version + 1 }
 }
-
-/// Create a new reactive `bool` signal.
-export fn signal_bool(initial: bool) -> SignalBool {
-    return SignalBool { value: initial, version: 0 }
+export fn signal_f64(initial: f64) -> SignalF64 { return SignalF64 { value: initial, version: 0 } }
+export fn signal_set_f64(sig: SignalF64, val: f64) -> SignalF64 {
+    return SignalF64 { value: val, version: sig.version + 1 }
 }
-
-/// Toggle a `SignalBool` and bump its reactive version.
+export fn signal_bool(initial: bool) -> SignalBool { return SignalBool { value: initial, version: 0 } }
 export fn signal_toggle(sig: SignalBool) -> SignalBool {
     return SignalBool { value: !sig.value, version: sig.version + 1 }
 }
+export fn signal_str(initial: string) -> SignalStr { return SignalStr { value: initial, version: 0 } }
+export fn signal_set_str(sig: SignalStr, val: string) -> SignalStr {
+    return SignalStr { value: val, version: sig.version + 1 }
+}
 
-/// Compute total height of a vertical `Column` with `count` children of `item_h` and `gap`.
+/// Step a spring-animated `AnimatedF64` toward `target`.
+export fn animate_spring(a: AnimatedF64, stiffness: f64, damping: f64, dt: f64) -> AnimatedF64 {
+    let force = (a.target - a.current) * stiffness
+    let drag = a.velocity * damping
+    let next_vel = a.velocity + (force - drag) * dt
+    let next_pos = a.current + next_vel * dt
+    return AnimatedF64 { current: next_pos, target: a.target, velocity: next_vel }
+}
+
+// ─── 2. Layout Engines: Flexbox, CSS Grid, VirtualList, SplitPane & HitTest ──
+
+struct FlexStyle {
+    width: i64, height: i64, pad_x: i64, pad_y: i64, gap: i64, radius: i64,
+    align_center: bool, justify_center: bool
+}
+
 export fn measure_col_height(count: i64, item_h: i64, gap: i64, pad_y: i64) -> i64 {
-    if count <= 0 {
-        return pad_y * 2
-    }
+    if count <= 0 { return pad_y * 2 }
     return pad_y * 2 + count * item_h + (count - 1) * gap
 }
 
-/// Compute total width of a horizontal `Row` with `count` children of `item_w` and `gap`.
 export fn measure_row_width(count: i64, item_w: i64, gap: i64, pad_x: i64) -> i64 {
-    if count <= 0 {
-        return pad_x * 2
-    }
+    if count <= 0 { return pad_x * 2 }
     return pad_x * 2 + count * item_w + (count - 1) * gap
 }
 
-/// Compute centered child offset inside `parent_size` for `child_size`.
 export fn center_offset(parent_size: i64, child_size: i64) -> i64 {
-    if child_size >= parent_size {
-        return 0
-    }
+    if child_size >= parent_size { return 0 }
     return (parent_size - child_size) / 2
 }
 
-/// Headless snapshot descriptor for `ui.PrimaryButton`.
-export fn kit_button(id: string, label: string, enabled: bool) -> string {
-    return `button(id="${id}",label="${label}",enabled=${enabled})`
+/// Compute CSS Grid cell X coordinate for `col` in a uniform grid.
+export fn grid_cell_x(col: i64, cell_w: i64, gap: i64, pad_x: i64) -> i64 {
+    return pad_x + col * (cell_w + gap)
 }
 
-/// Headless snapshot descriptor for `ui.Switch`.
-export fn kit_switch(id: string, label: string, checked: bool) -> string {
-    return `switch(id="${id}",label="${label}",checked=${checked})`
+/// Compute CSS Grid cell Y coordinate for `row` in a uniform grid.
+export fn grid_cell_y(row: i64, cell_h: i64, gap: i64, pad_y: i64) -> i64 {
+    return pad_y + row * (cell_h + gap)
 }
 
-/// Headless snapshot descriptor for `ui.Text`.
-export fn kit_text(content: string, font_size: i64) -> string {
-    return `text(size=${font_size},"${content}")`
+/// Compute first visible row index for a `VirtualList` (O(1) windowing for 100k+ rows).
+export fn virtual_first_row(scroll_y: i64, row_h: i64) -> i64 {
+    if scroll_y <= 0 || row_h <= 0 { return 0 }
+    return scroll_y / row_h
 }
+
+/// Compute visible row count for a `VirtualList` viewport.
+export fn virtual_visible_count(viewport_h: i64, row_h: i64) -> i64 {
+    if viewport_h <= 0 || row_h <= 0 { return 0 }
+    return (viewport_h / row_h) + 2
+}
+
+/// Hit-test point `(px, py)` against rectangle `(rx, ry, rw, rh)`.
+export fn hit_test(px: i64, py: i64, rx: i64, ry: i64, rw: i64, rh: i64) -> bool {
+    return px >= rx && px <= (rx + rw) && py >= ry && py <= (ry + rh)
+}
+
+/// Cycle focus index (`Tab` / `Shift+Tab`) within `count` focusable widgets.
+export fn focus_next(current: i64, count: i64, reverse: bool) -> i64 {
+    if count <= 0 { return 0 }
+    if reverse {
+        if current <= 0 { return count - 1 }
+        return current - 1
+    }
+    return (current + 1) % count
+}
+
+/// Accessibility node descriptor (`A11yNode`).
+export fn a11y_node(role: string, label: string, value_text: string) -> string {
+    return `a11y(role="${role}",label="${label}",value="${value_text}")`
+}
+
+// ─── 3. Complete 35+ Widget Kit (Headless Snapshot & Render Descriptors) ─────
+
+export fn widget_card(id: string, title: string) -> string { return `card(id="${id}",title="${title}")` }
+export fn widget_glass_card(id: string, blur: i64, tint_rgba: i64) -> string { return `glass_card(id="${id}",blur=${blur},tint=${tint_rgba})` }
+export fn widget_panel(id: string) -> string { return `panel(id="${id}")` }
+export fn widget_accordion(id: string, title: string, expanded: bool) -> string { return `accordion(id="${id}",title="${title}",expanded=${expanded})` }
+export fn widget_tabs(id: string, active_idx: i64) -> string { return `tabs(id="${id}",active=${active_idx})` }
+export fn widget_drawer(id: string, open: bool) -> string { return `drawer(id="${id}",open=${open})` }
+export fn widget_modal(id: string, title: string, open: bool) -> string { return `modal(id="${id}",title="${title}",open=${open})` }
+export fn widget_popover(id: string, anchor: string, open: bool) -> string { return `popover(id="${id}",anchor="${anchor}",open=${open})` }
+export fn widget_tooltip(text: string) -> string { return `tooltip("${text}")` }
+export fn widget_context_menu(id: string, open: bool) -> string { return `context_menu(id="${id}",open=${open})` }
+export fn widget_toast(level: string, msg: string) -> string { return `toast(level="${level}","${msg}")` }
+export fn widget_divider(horizontal: bool) -> string { return `divider(h=${horizontal})` }
+export fn widget_split_pane(id: string, ratio_pct: i64) -> string { return `split_pane(id="${id}",ratio=${ratio_pct})` }
+
+export fn kit_button(id: string, label: string, enabled: bool) -> string { return `button(id="${id}",label="${label}",enabled=${enabled})` }
+export fn widget_secondary_button(id: string, label: string) -> string { return `secondary_button(id="${id}",label="${label}")` }
+export fn widget_ghost_button(id: string, label: string) -> string { return `ghost_button(id="${id}",label="${label}")` }
+export fn widget_icon_button(id: string, icon: string) -> string { return `icon_button(id="${id}",icon="${icon}")` }
+export fn kit_switch(id: string, label: string, checked: bool) -> string { return `switch(id="${id}",label="${label}",checked=${checked})` }
+export fn widget_checkbox(id: string, label: string, checked: bool) -> string { return `checkbox(id="${id}",label="${label}",checked=${checked})` }
+export fn widget_radio(id: string, grp: string, selected: bool) -> string { return `radio(id="${id}",group="${grp}",selected=${selected})` }
+export fn widget_segmented(id: string, active_idx: i64) -> string { return `segmented(id="${id}",active=${active_idx})` }
+
+export fn widget_text_input(id: string, value: string, placeholder: string) -> string { return `text_input(id="${id}",val="${value}",ph="${placeholder}")` }
+export fn widget_text_area(id: string, rows: i64) -> string { return `text_area(id="${id}",rows=${rows})` }
+export fn widget_password_input(id: string, len: i64) -> string { return `password_input(id="${id}",len=${len})` }
+export fn widget_number_input(id: string, val: i64, min: i64, max: i64) -> string { return `number_input(id="${id}",val=${val},min=${min},max=${max})` }
+export fn widget_slider(id: string, val: i64, min: i64, max: i64) -> string { return `slider(id="${id}",val=${val},min=${min},max=${max})` }
+export fn widget_select(id: string, selected: string) -> string { return `select(id="${id}",selected="${selected}")` }
+export fn widget_combobox(id: string, query: string) -> string { return `combobox(id="${id}",query="${query}")` }
+export fn widget_date_picker(id: string, iso_date: string) -> string { return `date_picker(id="${id}",date="${iso_date}")` }
+export fn widget_color_picker(id: string, rgba: i64) -> string { return `color_picker(id="${id}",rgba=${rgba})` }
+export fn widget_file_drop_zone(id: string, accepting: bool) -> string { return `file_drop(id="${id}",accepting=${accepting})` }
+
+export fn kit_text(content: string, font_size: i64) -> string { return `text(size=${font_size},"${content}")` }
+export fn widget_badge(label: string, tone: string) -> string { return `badge(tone="${tone}","${label}")` }
+export fn widget_avatar(initials: string, size: i64) -> string { return `avatar(size=${size},"${initials}")` }
+export fn widget_progress_bar(pct: i64) -> string { return `progress_bar(pct=${pct})` }
+export fn widget_spinner(size: i64) -> string { return `spinner(size=${size})` }
+export fn widget_table(id: string, cols: i64, rows: i64) -> string { return `table(id="${id}",cols=${cols},rows=${rows})` }
+export fn widget_tree_view(id: string, depth: i64) -> string { return `tree_view(id="${id}",depth=${depth})` }
+export fn widget_code_view(id: string, lang: string) -> string { return `code_view(id="${id}",lang="${lang}")` }
+export fn widget_svg_icon(name: string, size: i64) -> string { return `svg_icon(name="${name}",size=${size})` }
+export fn widget_canvas2d(id: string, w: i64, h: i64) -> string { return `canvas2d(id="${id}",w=${w},h=${h})` }
