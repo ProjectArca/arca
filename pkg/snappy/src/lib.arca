@@ -1,0 +1,5 @@
+/// Pure sans-I/O Snappy max compressed length (`caps = []`).
+
+export fn max_compressed_len(src_len: i64) -> i64 {
+    return 32 + src_len + src_len / 6
+}

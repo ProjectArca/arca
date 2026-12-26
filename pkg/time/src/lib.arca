@@ -1,0 +1,5 @@
+/// Pure sans-I/O timezone offset & duration helpers (`caps = []`).
+
+export fn secs_to_ms(secs: i64) -> i64 {
+    return secs * 1000
+}

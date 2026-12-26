@@ -1,0 +1,5 @@
+/// Pure sans-I/O PCM audio frame helpers (`caps = []`).
+
+export fn samples_for_ms(sample_rate: i64, ms: i64) -> i64 {
+    return (sample_rate * ms) / 1000
+}

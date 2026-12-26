@@ -1,0 +1,5 @@
+/// Pure sans-I/O SVG path/rect builders (`caps = []`).
+
+export fn svg_rect(x: i64, y: i64, w: i64, h: i64) -> string {
+    return `<rect x="${x}" y="${y}" width="${w}" height="${h}" />`
+}

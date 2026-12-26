@@ -1,0 +1,5 @@
+/// Pure sans-I/O XZ/LZMA2 stream helpers (`caps = []`).
+
+export fn stream_header_len() -> i64 {
+    return 12
+}

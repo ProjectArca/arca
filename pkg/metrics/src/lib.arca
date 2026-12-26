@@ -1,0 +1,5 @@
+/// Pure sans-I/O Prometheus metric line formatter (`caps = []`).
+
+export fn counter_line(name: string, val: i64) -> string {
+    return `${name} ${val}`
+}

@@ -1,0 +1,5 @@
+/// Pure sans-I/O LZ4 frame magic helpers (`caps = []`).
+
+export fn frame_magic() -> i64 {
+    return 407708164
+}

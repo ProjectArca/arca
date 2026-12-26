@@ -1,0 +1,5 @@
+/// Pure sans-I/O bounded LRU/TinyLFU cache helpers (`caps = []`).
+
+export fn should_evict(len: i64, cap: i64) -> bool {
+    return len >= cap
+}

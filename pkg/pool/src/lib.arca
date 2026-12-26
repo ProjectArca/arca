@@ -1,0 +1,6 @@
+/// Pure sans-I/O bounded resource pool helpers (`caps = []`).
+
+export fn available(max_size: i64, in_use: i64) -> i64 {
+    if in_use >= max_size { return 0 }
+    return max_size - in_use
+}

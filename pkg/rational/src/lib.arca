@@ -1,0 +1,5 @@
+/// Pure sans-I/O exact rational number helpers (`caps = []`).
+
+export fn format_frac(num: i64, den: i64) -> string {
+    return `${num}/${den}`
+}

@@ -1,0 +1,5 @@
+/// Pure sans-I/O JWT header/claim helpers (`caps = []`).
+
+export fn alg_header(alg: string) -> string {
+    return `{"alg":"${alg}","typ":"JWT"}`
+}

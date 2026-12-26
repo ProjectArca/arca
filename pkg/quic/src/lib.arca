@@ -1,0 +1,5 @@
+/// QUIC transport adapter (`caps = ["Net", "Clock"]`).
+
+export fn alpn_h3() -> string {
+    return "h3"
+}

@@ -1,0 +1,5 @@
+/// TLS socket adapter (`caps = ["Fs", "Net"]`).
+
+export fn sni_label(host: string) -> string needs { Net } {
+    return `sni:${host}`
+}

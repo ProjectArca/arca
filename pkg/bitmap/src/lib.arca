@@ -1,0 +1,5 @@
+/// Pure sans-I/O dense/Roaring bitmap word helpers (`caps = []`).
+
+export fn word_index(bit: i64) -> i64 {
+    return bit / 64
+}

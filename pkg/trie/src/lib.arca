@@ -1,0 +1,5 @@
+/// Pure sans-I/O radix trie helpers (`caps = []`).
+
+export fn prefix_depth(depth: i64) -> i64 {
+    return depth + 1
+}

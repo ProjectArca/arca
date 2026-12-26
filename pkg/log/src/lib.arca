@@ -1,0 +1,5 @@
+/// Structured logging sink (`caps = ["Stdio"]`).
+
+export fn format_line(level: string, msg: string) -> string {
+    return `[${level}] ${msg}`
+}

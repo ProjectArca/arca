@@ -1,0 +1,5 @@
+/// Pure sans-I/O ELF/Mach-O/PE header helpers (`caps = []`).
+
+export fn is_elf_magic(b0: i64, b1: i64, b2: i64, b3: i64) -> bool {
+    return b0 == 127 && b1 == 69 && b2 == 76 && b3 == 70
+}

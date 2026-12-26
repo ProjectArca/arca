@@ -1,0 +1,5 @@
+/// Pure sans-I/O exact fixed-scale decimal arithmetic (`caps = []`).
+
+export fn add_cents(a: i64, b: i64) -> i64 {
+    return a + b
+}

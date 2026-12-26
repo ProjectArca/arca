@@ -1,0 +1,7 @@
+/// Pure sans-I/O token-bucket rate limiter (`caps = []`).
+
+export fn refill_tokens(current: i64, cap: i64, added: i64) -> i64 {
+    let next = current + added
+    if next > cap { return cap }
+    return next
+}

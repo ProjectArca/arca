@@ -1,0 +1,5 @@
+/// Pure sans-I/O image buffer stride & pixel helpers (`caps = []`).
+
+export fn rgba_stride(width: i64) -> i64 {
+    return width * 4
+}

@@ -1,0 +1,5 @@
+/// Directory walker respecting .gitignore (`caps = ["Fs"]`).
+
+export fn is_hidden(name: string) -> bool {
+    return name == ".git"
+}

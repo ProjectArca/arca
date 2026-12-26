@@ -1,0 +1,5 @@
+/// Pure sans-I/O ZIP archive signature helpers (`caps = []`).
+
+export fn local_file_sig() -> i64 {
+    return 67324752
+}

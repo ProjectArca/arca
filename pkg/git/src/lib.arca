@@ -1,0 +1,5 @@
+/// Local Git repository reader (`caps = ["Fs"]`).
+
+export fn ref_path(branch: string) -> string {
+    return `refs/heads/${branch}`
+}

@@ -1,0 +1,5 @@
+/// Pure sans-I/O USTAR/PAX tar block helpers (`caps = []`).
+
+export fn padded_blocks(size: i64) -> i64 {
+    return (size + 511) / 512
+}

@@ -1,0 +1,5 @@
+/// Pure sans-I/O Brotli window size helper (`caps = []`).
+
+export fn window_bits_valid(bits: i64) -> bool {
+    return bits >= 10 && bits <= 24
+}

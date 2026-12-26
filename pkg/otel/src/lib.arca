@@ -1,0 +1,5 @@
+/// Pure sans-I/O OpenTelemetry span/trace helpers (`caps = []`).
+
+export fn span_label(service: string, op: string) -> string {
+    return `${service}.${op}`
+}

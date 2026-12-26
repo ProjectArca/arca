@@ -1,0 +1,5 @@
+/// gRPC client/server transport (`caps = ["Net"]`).
+
+export fn content_type() -> string {
+    return "application/grpc"
+}

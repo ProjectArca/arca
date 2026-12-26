@@ -1,0 +1,5 @@
+/// Filesystem watch adapter (`caps = ["Fs"]`).
+
+export fn event_label(kind: string, path: string) -> string {
+    return `${kind}:${path}`
+}

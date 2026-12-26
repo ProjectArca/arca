@@ -1,0 +1,5 @@
+/// Pure sans-I/O sandboxed Lua 5.1 bytecode helpers (`caps = []`).
+
+export fn lua_version_byte() -> i64 {
+    return 81
+}

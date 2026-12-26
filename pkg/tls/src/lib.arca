@@ -1,0 +1,5 @@
+/// Pure sans-I/O TLS 1.3 handshake state helpers (`caps = []`).
+
+export fn tls_version_hex() -> i64 {
+    return 772
+}
