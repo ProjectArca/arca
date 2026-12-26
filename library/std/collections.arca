@@ -141,3 +141,23 @@ extend HashSet {
   fn len(self) -> i64 { arca_set_len(self.handle) }
   fn free(self) { arca_set_free(self.handle) }
 }
+
+extern fn arca_svec_new() -> i64
+extern fn arca_svec_push(h: i64, s: string)
+extern fn arca_svec_get(h: i64, idx: i64) -> string
+extern fn arca_svec_set(h: i64, idx: i64, s: string)
+extern fn arca_svec_len(h: i64) -> i64
+extern fn arca_svec_clear(h: i64)
+extern fn arca_svec_free(h: i64)
+
+export struct StringVec { handle: i64 }
+
+extend StringVec {
+  export fn new() -> StringVec { StringVec { handle: arca_svec_new() } }
+  export fn push(self, s: string) { arca_svec_push(self.handle, s) }
+  export fn get(self, idx: i64) -> string { arca_svec_get(self.handle, idx) }
+  export fn set(self, idx: i64, s: string) { arca_svec_set(self.handle, idx, s) }
+  export fn len(self) -> i64 { arca_svec_len(self.handle) }
+  export fn clear(self) { arca_svec_clear(self.handle) }
+  export fn free(self) { arca_svec_free(self.handle) }
+}

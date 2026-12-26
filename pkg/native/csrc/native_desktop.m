@@ -33,6 +33,41 @@ int64_t arca_native_is_dark_mode(void) {
     }
 }
 
+static char g_desktop_ret[16384];
+
+const char *arca_native_clipboard_read(void) {
+    g_desktop_ret[0] = '\0';
+    @autoreleasepool {
+        NSString *s = [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString];
+        if (s) {
+            const char *u = [s UTF8String];
+            if (u) {
+                strncpy(g_desktop_ret, u, sizeof(g_desktop_ret) - 1);
+                g_desktop_ret[sizeof(g_desktop_ret) - 1] = '\0';
+            }
+        }
+    }
+    return g_desktop_ret;
+}
+
+const char *arca_native_open_file_dialog_path(const char *title) {
+    g_desktop_ret[0] = '\0';
+    @autoreleasepool {
+        NSOpenPanel *panel = [NSOpenPanel openPanel];
+        panel.canChooseFiles = YES;
+        panel.canChooseDirectories = NO;
+        if (title && title[0]) panel.title = [NSString stringWithUTF8String:title];
+        if ([panel runModal] == NSModalResponseOK && panel.URL && panel.URL.path) {
+            const char *u = [panel.URL.path UTF8String];
+            if (u) {
+                strncpy(g_desktop_ret, u, sizeof(g_desktop_ret) - 1);
+                g_desktop_ret[sizeof(g_desktop_ret) - 1] = '\0';
+            }
+        }
+    }
+    return g_desktop_ret;
+}
+
 int64_t arca_native_open_url(const char *url) {
     @autoreleasepool {
         if (!url) return 0;

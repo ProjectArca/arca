@@ -66,3 +66,20 @@ export fn ui_textview(win_h: i64, x: f64, y: f64, w: f64, h: f64) -> i64 needs {
 export fn ui_set_text(widget_h: i64, text: string) needs { Ffi } { arca_native_ui_set_text(widget_h, text) }
 export fn ui_get_text(widget_h: i64) -> string needs { Ffi } { return arca_native_ui_get_text(widget_h) }
 export fn ui_take_action() -> i64 needs { Ffi } { return arca_native_ui_take_action() }
+extern fn arca_native_clipboard_read() -> string
+extern fn arca_native_open_file_dialog_path(title: string) -> string
+extern fn arca_native_http_stream_open(url: string, auth: string, body: string) -> i64
+extern fn arca_native_http_stream_has_line(h: i64) -> i64
+extern fn arca_native_http_stream_poll_line(h: i64) -> string
+extern fn arca_native_http_stream_status(h: i64) -> i64
+extern fn arca_native_http_stream_error(h: i64) -> string
+extern fn arca_native_http_stream_close(h: i64)
+
+export fn clipboard_read() -> string needs { Ffi } { return arca_native_clipboard_read() }
+export fn open_file_dialog_path(title: string) -> string needs { Ffi, Fs } { return arca_native_open_file_dialog_path(title) }
+export fn http_stream_open(url: string, auth: string, body: string) -> i64 needs { Net } { return arca_native_http_stream_open(url, auth, body) }
+export fn http_stream_has_line(h: i64) -> bool needs { Net } { return arca_native_http_stream_has_line(h) != 0 }
+export fn http_stream_poll_line(h: i64) -> string needs { Net } { return arca_native_http_stream_poll_line(h) }
+export fn http_stream_status(h: i64) -> i64 needs { Net } { return arca_native_http_stream_status(h) }
+export fn http_stream_error(h: i64) -> string needs { Net } { return arca_native_http_stream_error(h) }
+export fn http_stream_close(h: i64) needs { Net } { arca_native_http_stream_close(h) }

@@ -313,10 +313,22 @@ int64_t arca_process_spawn(const char* const argv[]);
 
 /* arca_json.c */
 const char* arca_json_get(const char* json, const char* key);
+int32_t arca_json_is_array(const char* json);
+int64_t arca_json_array_len(const char* json);
+const char* arca_json_array_get(const char* json, int64_t index);
 const char* arca_json_escape(const char* s);
 const char* arca_json_quote(const char* s);
 const char* arca_url_encode(const char* s);
 const char* arca_url_decode(const char* s);
+
+/* arca_collections.c (StringVec) */
+int64_t arca_svec_new(void);
+void arca_svec_push(int64_t handle, const char* s);
+const char* arca_svec_get(int64_t handle, int64_t idx);
+void arca_svec_set(int64_t handle, int64_t idx, const char* s);
+int64_t arca_svec_len(int64_t handle);
+void arca_svec_clear(int64_t handle);
+void arca_svec_free(int64_t handle);
 
 /* arca_system.c */
 int64_t arca_random_u64(void);

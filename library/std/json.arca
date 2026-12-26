@@ -4,6 +4,9 @@
 // services exchange, not a validator: on malformed input it returns "".
 
 extern fn arca_json_get(json: string, key: string) -> string
+extern fn arca_json_is_array(json: string) -> i32
+extern fn arca_json_array_len(json: string) -> i64
+extern fn arca_json_array_get(json: string, index: i64) -> string
 extern fn arca_json_escape(s: string) -> string
 extern fn arca_json_quote(s: string) -> string
 extern fn arca_url_encode(s: string) -> string
@@ -14,6 +17,21 @@ extern fn arca_url_decode(s: string) -> string
 // `null`, or a nested object or array. "" when `key` is absent.
 export fn get(json: string, key: string) -> string {
   arca_json_get(json, key)
+}
+
+// True when `json` begins with `[` after optional whitespace.
+export fn is_array(json: string) -> bool {
+  arca_json_is_array(json) != 0
+}
+
+// Number of elements in JSON array `json`, or 0 when not an array.
+export fn array_len(json: string) -> i64 {
+  arca_json_array_len(json)
+}
+
+// Element at `index` in JSON array `json` (decoded if string, raw JSON otherwise). "" when out of range.
+export fn array_get(json: string, index: i64) -> string {
+  arca_json_array_get(json, index)
 }
 
 // `s` as the inside of a JSON string: quotes and backslashes are escaped and

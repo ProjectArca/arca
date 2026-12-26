@@ -266,6 +266,69 @@ int64_t arca_list_pop_front(int64_t handle) { return arca_queue_pop(handle); }
 int64_t arca_list_len(int64_t handle) { return arca_vec_len(handle); }
 void arca_list_free(int64_t handle) { arca_vec_free(handle); }
 
+typedef struct {
+    char** data;
+    int64_t len;
+    int64_t cap;
+} ArcaStringVec;
+
+int64_t arca_svec_new(void) {
+    ArcaStringVec* v = (ArcaStringVec*)calloc(1, sizeof(ArcaStringVec));
+    return (int64_t)v;
+}
+
+void arca_svec_push(int64_t handle, const char* s) {
+    if (!handle) return;
+    ArcaStringVec* v = (ArcaStringVec*)handle;
+    if (v->len >= v->cap) {
+        int64_t ncap = v->cap == 0 ? 16 : v->cap * 2;
+        v->data = (char**)realloc(v->data, (size_t)ncap * sizeof(char*));
+        v->cap = ncap;
+    }
+    const char* src = s ? s : "";
+    char* dup = (char*)malloc(strlen(src) + 1);
+    strcpy(dup, src);
+    v->data[v->len++] = dup;
+}
+
+const char* arca_svec_get(int64_t handle, int64_t idx) {
+    if (!handle) return "";
+    ArcaStringVec* v = (ArcaStringVec*)handle;
+    if (idx < 0 || idx >= v->len) return "";
+    return v->data[idx];
+}
+
+void arca_svec_set(int64_t handle, int64_t idx, const char* s) {
+    if (!handle) return;
+    ArcaStringVec* v = (ArcaStringVec*)handle;
+    if (idx < 0 || idx >= v->len) return;
+    free(v->data[idx]);
+    const char* src = s ? s : "";
+    char* dup = (char*)malloc(strlen(src) + 1);
+    strcpy(dup, src);
+    v->data[idx] = dup;
+}
+
+int64_t arca_svec_len(int64_t handle) {
+    if (!handle) return 0;
+    return ((ArcaStringVec*)handle)->len;
+}
+
+void arca_svec_clear(int64_t handle) {
+    if (!handle) return;
+    ArcaStringVec* v = (ArcaStringVec*)handle;
+    for (int64_t i = 0; i < v->len; i++) free(v->data[i]);
+    v->len = 0;
+}
+
+void arca_svec_free(int64_t handle) {
+    if (!handle) return;
+    ArcaStringVec* v = (ArcaStringVec*)handle;
+    arca_svec_clear(handle);
+    free(v->data);
+    free(v);
+}
+
 typedef struct { int32_t ready; int64_t val; pthread_mutex_t lock; pthread_cond_t cond; } ArcaFuture;
 
 void arca_scheduler_spawn(void (*func)(void*), void* arg) {

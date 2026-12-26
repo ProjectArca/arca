@@ -182,6 +182,70 @@ const char* arca_json_get(const char* json, const char* key) {
     }
 }
 
+int32_t arca_json_is_array(const char* json) {
+    if (!json) return 0;
+    const char* p = json;
+    skip_ws(&p);
+    return *p == '[' ? 1 : 0;
+}
+
+int64_t arca_json_array_len(const char* json) {
+    if (!json) return 0;
+    const char* p = json;
+    skip_ws(&p);
+    if (*p != '[') return 0;
+    p++;
+    skip_ws(&p);
+    if (*p == ']') return 0;
+    int64_t count = 0;
+    while (*p) {
+        skip_ws(&p);
+        const char* vs = NULL;
+        const char* ve = NULL;
+        if (!skip_value(&p, &vs, &ve)) return count;
+        count++;
+        skip_ws(&p);
+        if (*p == ',') { p++; continue; }
+        if (*p == ']') return count;
+        return count;
+    }
+    return count;
+}
+
+const char* arca_json_array_get(const char* json, int64_t index) {
+    if (!json || index < 0) return own("");
+    const char* p = json;
+    skip_ws(&p);
+    if (*p != '[') return own("");
+    p++;
+    skip_ws(&p);
+    if (*p == ']') return own("");
+    int64_t i = 0;
+    while (*p) {
+        skip_ws(&p);
+        const char* vs = NULL;
+        const char* ve = NULL;
+        if (!skip_value(&p, &vs, &ve)) return own("");
+        if (i == index) {
+            if (*vs == '"') {
+                size_t cap = (size_t)(ve - vs) + 1;
+                char* decoded = (char*)malloc(cap);
+                if (!decoded) return own("");
+                const char* s = vs;
+                if (!read_string(&s, decoded, cap, NULL)) { free(decoded); return own(""); }
+                return decoded;
+            }
+            return raw(vs, ve);
+        }
+        i++;
+        skip_ws(&p);
+        if (*p == ',') { p++; continue; }
+        if (*p == ']') return own("");
+        return own("");
+    }
+    return own("");
+}
+
 /* `s` as the inside of a JSON string: `"` and `\` are escaped, control
  * characters become `\u00XX`. */
 const char* arca_json_escape(const char* s) {
