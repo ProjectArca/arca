@@ -185,7 +185,7 @@ impl AirBuilder {
                 AirValue::Register(target)
             }
             HirExpr::Move(inner) => self.lower_expr(inner, ctx, var_map),
-            HirExpr::Comptime(b) | HirExpr::GroupBlock(b) => {
+            HirExpr::Comptime(b) | HirExpr::GroupBlock(b) | HirExpr::Provide { body: b, .. } => {
                 for stmt in &b.statements { self.lower_stmt(stmt, ctx, var_map); }
                 b.final_expr.as_ref().map(|fe| self.lower_expr(fe, ctx, var_map)).unwrap_or(AirValue::ConstInt(0))
             }

@@ -260,6 +260,11 @@ pub enum Expr {
         body: BlockExpr,
         span: Span,
     },
+    Provide {
+        layers: Vec<String>,
+        body: BlockExpr,
+        span: Span,
+    },
 }
 
 impl Expr {
@@ -285,7 +290,8 @@ impl Expr {
                 | Expr::IntrinsicCall { span, .. }
                 | Expr::Throw { span, .. }
                 | Expr::ForLoop { span, .. }
-                | Expr::ForIn { span, .. } => *span,
+                | Expr::ForIn { span, .. }
+                | Expr::Provide { span, .. } => *span,
             Expr::Template { span, .. } => *span,
             Expr::Array(..) => Span::default(),
             Expr::Block(b) => b.span,

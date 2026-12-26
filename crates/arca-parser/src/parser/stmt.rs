@@ -85,19 +85,40 @@ impl<'a> Parser<'a> {
                 let start_span = self.current_token.span;
                 self.advance(); // provide
                 self.advance(); // {
-                // Parse comma-separated service layer names (e.g. `MemFs`, `std.sys.MemFs`)
+                let mut layers = Vec::new();
                 while self.current_token.kind != TokenKind::CloseBrace
                     && self.current_token.kind != TokenKind::Eof
                 {
-                    self.advance();
+                    let mut layer = String::new();
+                    while let TokenKind::Identifier(part) = &self.current_token.kind {
+                        if !layer.is_empty() {
+                            layer.push('.');
+                        }
+                        layer.push_str(part);
+                        self.advance();
+                        if self.current_token.kind == TokenKind::Dot {
+                            self.advance();
+                        } else {
+                            break;
+                        }
+                    }
+                    if !layer.is_empty() {
+                        layers.push(layer);
+                    }
+                    if self.current_token.kind == TokenKind::Comma {
+                        self.advance();
+                    } else {
+                        break;
+                    }
                 }
                 self.expect(TokenKind::CloseBrace);
                 let body = self.parse_block_expr()?;
                 let end_span = body.span;
+                let span = Span::new(start_span.start, end_span.end, start_span.start_loc, end_span.end_loc);
                 Some(Stmt::Expr {
-                    expr: Expr::Block(body),
+                    expr: Expr::Provide { layers, body, span },
                     has_semicolon: false,
-                    span: Span::new(start_span.start, end_span.end, start_span.start_loc, end_span.end_loc),
+                    span,
                 })
             }
             TokenKind::Identifier(name) if self.peek_token.kind == TokenKind::Assign => {

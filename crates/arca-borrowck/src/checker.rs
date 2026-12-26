@@ -150,7 +150,7 @@ impl BorrowChecker {
             HirExpr::Block(b) => {
                 self.check_block(b);
             }
-            HirExpr::Comptime(b) => {
+            HirExpr::Comptime(b) | HirExpr::Provide { body: b, .. } => {
                 self.check_block(b);
             }
             HirExpr::GroupBlock(b) => {

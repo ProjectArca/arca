@@ -340,6 +340,10 @@ impl Lowerer {
             Expr::Block(b) => HirExpr::Block(self.lower_block(b)),
             Expr::Loop { body, .. } => HirExpr::Loop(self.lower_block(b_ref(body))),
             Expr::ComptimeBlock { body, .. } => HirExpr::Comptime(self.lower_block(body)),
+            Expr::Provide { layers, body, .. } => HirExpr::Provide {
+                layers: layers.clone(),
+                body: self.lower_block(body),
+            },
             Expr::SpawnBlock { body, .. } => HirExpr::Spawn(self.lower_block(body)),
             Expr::TryBlock { body, catch_var, catch_body, .. } => HirExpr::TryBlock {
                 body: self.lower_block(body),

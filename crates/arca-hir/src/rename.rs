@@ -261,7 +261,7 @@ impl<'a, F: Fn(&str) -> Option<String>> Renamer<'a, F> {
                     self.scopes.pop();
                 }
             }
-            HirExpr::Block(b) | HirExpr::Comptime(b) | HirExpr::Spawn(b) | HirExpr::Loop(b) | HirExpr::GroupBlock(b) => {
+            HirExpr::Block(b) | HirExpr::Comptime(b) | HirExpr::Spawn(b) | HirExpr::Loop(b) | HirExpr::GroupBlock(b) | HirExpr::Provide { body: b, .. } => {
                 self.block(b)
             }
             HirExpr::TryBlock { body, catch_var, catch_body } => {

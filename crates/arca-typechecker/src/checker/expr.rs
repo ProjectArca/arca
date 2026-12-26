@@ -179,7 +179,7 @@ impl TypeChecker {
                 }
                 first_arm_ty
             }
-            HirExpr::Block(b) | HirExpr::Comptime(b) | HirExpr::GroupBlock(b)
+            HirExpr::Block(b) | HirExpr::Comptime(b) | HirExpr::GroupBlock(b) | HirExpr::Provide { body: b, .. }
             | HirExpr::Spawn(b) | HirExpr::Loop(b) => self.check_nested_block(b),
             HirExpr::Borrow(inner) => Type::Reference { is_mut: false, inner: Box::new(self.infer_expr(inner)) },
             HirExpr::Move(inner) => self.infer_expr(inner),

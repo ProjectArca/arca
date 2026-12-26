@@ -1,4 +1,4 @@
-//! Compile-time effect propagation checker (`needs { Service }`).
+//! Compile-time effect propagation and `provide` service-binding checker (`needs` / `provide`).
 
 use arca_diagnostics::Diagnostic;
 use arca_hir::{HirBlock, HirExpr, HirProgram, HirStmt};
@@ -7,8 +7,8 @@ use std::collections::{HashMap, HashSet};
 pub struct EffectChecker;
 
 impl EffectChecker {
-    /// Verify that any function calling a callee with `needs { ... }` also declares
-    /// those required services (unless the caller is `main` or a `test_` entry).
+    /// Verify that any function calling a callee with `needs { ... }` either declares
+    /// those services in its own `needs` or wraps the call in a matching `provide { ... }` block.
     pub fn check_program(hir: &HirProgram) -> Vec<Diagnostic> {
         let mut fn_needs: HashMap<&str, HashSet<&str>> = HashMap::new();
         for (name, f) in &hir.functions {
@@ -20,100 +20,129 @@ impl EffectChecker {
             if caller_name == "main" || caller_name.starts_with("test_") {
                 continue;
             }
-            let caller_needs: HashSet<&str> = caller_fn.needs.iter().map(|s| s.as_str()).collect();
-            let mut called = Vec::new();
-            Self::collect_calls_in_block(&caller_fn.body, &mut called);
-
-            for callee_name in called {
-                if let Some(req_set) = fn_needs.get(callee_name.as_str()) {
-                    let mut missing: Vec<&str> = req_set
-                        .iter()
-                        .copied()
-                        .filter(|svc| !caller_needs.contains(svc))
-                        .collect();
-                    missing.sort();
-                    if !missing.is_empty() {
-                        diags.push(
-                            Diagnostic::error(format!(
-                                "Function '{}' calls '{}' which needs {{ {} }}, but '{}' does not declare those effects",
-                                caller_name,
-                                callee_name,
-                                missing.join(", "),
-                                caller_name
-                            ))
-                            .with_code("E0910")
-                            .with_hint(format!(
-                                "Add `needs {{ {} }}` to function '{}'",
-                                missing.join(", "),
-                                caller_name
-                            )),
-                        );
-                    }
-                }
-            }
+            let mut active: Vec<String> = caller_fn.needs.clone();
+            Self::check_block(caller_name, &caller_fn.body, &fn_needs, &mut active, &mut diags);
         }
         diags
     }
 
-    fn collect_calls_in_block(block: &HirBlock, out: &mut Vec<String>) {
+    fn is_satisfied(required: &str, active: &[String]) -> bool {
+        let req_leaf = required.rsplit('.').next().unwrap_or(required);
+        active.iter().any(|provided| {
+            let prov_leaf = provided.rsplit('.').next().unwrap_or(provided);
+            provided == required
+                || prov_leaf == req_leaf
+                || prov_leaf.ends_with(req_leaf) // e.g. `MemFs` satisfies `Fs`, `MockClock` satisfies `Clock`
+        })
+    }
+
+    fn check_block(
+        caller_name: &str,
+        block: &HirBlock,
+        fn_needs: &HashMap<&str, HashSet<&str>>,
+        active: &mut Vec<String>,
+        diags: &mut Vec<Diagnostic>,
+    ) {
         for stmt in &block.statements {
             match stmt {
-                HirStmt::VarDecl { init: Some(e), .. } => Self::collect_calls_in_expr(e, out),
-                HirStmt::Destructure { init, .. } => Self::collect_calls_in_expr(init, out),
-                HirStmt::Return(Some(e)) | HirStmt::Defer(e) | HirStmt::Expr(e) => {
-                    Self::collect_calls_in_expr(e, out)
+                HirStmt::VarDecl { init: Some(e), .. } => {
+                    Self::check_expr(caller_name, e, fn_needs, active, diags);
                 }
-                HirStmt::Assign { value, .. } => Self::collect_calls_in_expr(value, out),
+                HirStmt::Destructure { init, .. } => {
+                    Self::check_expr(caller_name, init, fn_needs, active, diags);
+                }
+                HirStmt::Return(Some(e)) | HirStmt::Defer(e) | HirStmt::Expr(e) => {
+                    Self::check_expr(caller_name, e, fn_needs, active, diags);
+                }
+                HirStmt::Assign { value, .. } => {
+                    Self::check_expr(caller_name, value, fn_needs, active, diags);
+                }
                 _ => {}
             }
         }
         if let Some(final_e) = &block.final_expr {
-            Self::collect_calls_in_expr(final_e, out);
+            Self::check_expr(caller_name, final_e, fn_needs, active, diags);
         }
     }
 
-    fn collect_calls_in_expr(expr: &HirExpr, out: &mut Vec<String>) {
+    fn check_expr(
+        caller_name: &str,
+        expr: &HirExpr,
+        fn_needs: &HashMap<&str, HashSet<&str>>,
+        active: &mut Vec<String>,
+        diags: &mut Vec<Diagnostic>,
+    ) {
         match expr {
+            HirExpr::Provide { layers, body } => {
+                let prev_len = active.len();
+                active.extend(layers.iter().cloned());
+                Self::check_block(caller_name, body, fn_needs, active, diags);
+                active.truncate(prev_len);
+            }
             HirExpr::Call { callee, args, .. } => {
-                if let HirExpr::VarRef(name) = callee.as_ref() {
-                    out.push(name.clone());
+                if let HirExpr::VarRef(callee_name) = callee.as_ref() {
+                    if let Some(req_set) = fn_needs.get(callee_name.as_str()) {
+                        let mut missing: Vec<&str> = req_set
+                            .iter()
+                            .copied()
+                            .filter(|svc| !Self::is_satisfied(svc, active))
+                            .collect();
+                        missing.sort();
+                        if !missing.is_empty() {
+                            diags.push(
+                                Diagnostic::error(format!(
+                                    "Function '{}' calls '{}' which needs {{ {} }}, but '{}' does not declare or provide those effects",
+                                    caller_name,
+                                    callee_name,
+                                    missing.join(", "),
+                                    caller_name
+                                ))
+                                .with_code("E0910")
+                                .with_hint(format!(
+                                    "Add `needs {{ {} }}` to '{}' or wrap the call in `provide {{ ... }}`",
+                                    missing.join(", "),
+                                    caller_name
+                                )),
+                            );
+                        }
+                    }
                 } else {
-                    Self::collect_calls_in_expr(callee, out);
+                    Self::check_expr(caller_name, callee, fn_needs, active, diags);
                 }
                 for a in args {
-                    Self::collect_calls_in_expr(a, out);
+                    Self::check_expr(caller_name, a, fn_needs, active, diags);
                 }
             }
             HirExpr::Binary { left, right, .. } => {
-                Self::collect_calls_in_expr(left, out);
-                Self::collect_calls_in_expr(right, out);
+                Self::check_expr(caller_name, left, fn_needs, active, diags);
+                Self::check_expr(caller_name, right, fn_needs, active, diags);
             }
             HirExpr::Unary { expr: e, .. }
             | HirExpr::Member { object: e, .. }
             | HirExpr::Borrow(e)
             | HirExpr::Move(e)
             | HirExpr::TryPropagate(e)
-            | HirExpr::Throw(e) => Self::collect_calls_in_expr(e, out),
+            | HirExpr::Throw(e) => Self::check_expr(caller_name, e, fn_needs, active, diags),
             HirExpr::Block(b)
             | HirExpr::Comptime(b)
             | HirExpr::Spawn(b)
             | HirExpr::GroupBlock(b)
-            | HirExpr::Loop(b) => Self::collect_calls_in_block(b, out),
+            | HirExpr::Loop(b) => Self::check_block(caller_name, b, fn_needs, active, diags),
             HirExpr::If { cond, then_branch, else_branch } => {
-                Self::collect_calls_in_expr(cond, out);
-                Self::collect_calls_in_block(then_branch, out);
+                Self::check_expr(caller_name, cond, fn_needs, active, diags);
+                Self::check_block(caller_name, then_branch, fn_needs, active, diags);
                 if let Some(eb) = else_branch {
-                    Self::collect_calls_in_expr(eb, out);
+                    Self::check_expr(caller_name, eb, fn_needs, active, diags);
                 }
             }
             HirExpr::Array(items) => {
                 for item in items {
-                    Self::collect_calls_in_expr(item, out);
+                    Self::check_expr(caller_name, item, fn_needs, active, diags);
                 }
             }
             HirExpr::StructInit { fields, .. } => {
                 for (_, v) in fields {
-                    Self::collect_calls_in_expr(v, out);
+                    Self::check_expr(caller_name, v, fn_needs, active, diags);
                 }
             }
             _ => {}
@@ -189,6 +218,44 @@ mod tests {
                         callee: Box::new(HirExpr::VarRef("read_cfg".into())),
                         type_args: vec![],
                         args: vec![],
+                    })],
+                    final_expr: None,
+                },
+            ),
+        );
+        let hir = HirProgram {
+            structs: HashMap::new(),
+            enums: HashMap::new(),
+            enum_payloads: HashMap::new(),
+            functions,
+            externs: vec![],
+        };
+        assert!(EffectChecker::check_program(&hir).is_empty());
+    }
+
+    #[test]
+    fn allows_calling_effectful_fn_inside_provide_block() {
+        let mut functions = HashMap::new();
+        functions.insert(
+            "read_cfg".into(),
+            make_fn("read_cfg", vec!["Fs"], HirBlock { statements: vec![], final_expr: None }),
+        );
+        functions.insert(
+            "tested_caller".into(),
+            make_fn(
+                "tested_caller",
+                vec![],
+                HirBlock {
+                    statements: vec![HirStmt::Expr(HirExpr::Provide {
+                        layers: vec!["std.sys.MemFs".into()],
+                        body: HirBlock {
+                            statements: vec![HirStmt::Expr(HirExpr::Call {
+                                callee: Box::new(HirExpr::VarRef("read_cfg".into())),
+                                type_args: vec![],
+                                args: vec![],
+                            })],
+                            final_expr: None,
+                        },
                     })],
                     final_expr: None,
                 },

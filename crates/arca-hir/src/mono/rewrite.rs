@@ -106,7 +106,7 @@ impl MonoCtx {
                     env.pop();
                 }
             }
-            HirExpr::Block(b) | HirExpr::Comptime(b) | HirExpr::Spawn(b) | HirExpr::GroupBlock(b) | HirExpr::Loop(b) => {
+            HirExpr::Block(b) | HirExpr::Comptime(b) | HirExpr::Spawn(b) | HirExpr::GroupBlock(b) | HirExpr::Loop(b) | HirExpr::Provide { body: b, .. } => {
                 self.rewrite_block(b, subs, env);
             }
             HirExpr::TryBlock { body, catch_body, .. } => {

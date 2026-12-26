@@ -62,6 +62,10 @@ pub enum HirExpr {
     Borrow(Box<HirExpr>),
     Move(Box<HirExpr>),
     Comptime(HirBlock),
+    Provide {
+        layers: Vec<String>,
+        body: HirBlock,
+    },
     Spawn(HirBlock),
     TryBlock {
         body: HirBlock,
