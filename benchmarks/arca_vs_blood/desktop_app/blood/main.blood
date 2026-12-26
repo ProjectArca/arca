@@ -1,0 +1,37 @@
+// Blood Desktop UI Benchmark App: 10,000 frames of 64-widget layout + spring physics + quad plan.
+
+fn step_desktop_frame(frame: i64, widgets: i64) -> f64 {
+    let dt: f64 = 0.016
+    let stiffness: f64 = 180.0
+    let damping: f64 = 18.0
+    let pos: f64 = 0.0
+    let vel: f64 = 0.0
+    let acc: f64 = 0.0
+    let i: i64 = 0
+    while i < widgets {
+        let target = 100.0 + ((frame + i) % 50).to_f64() * 2.0
+        let force = (target - pos) * stiffness
+        let drag = vel * damping
+        vel += (force - drag) * dt
+        pos += vel * dt
+        let w = 240.0 + (i % 4).to_f64() * 32.0
+        let h: f64 = 44.0
+        acc += pos + w + h
+        i += 1
+    }
+    acc
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let frames: i64 = 10000
+        let total: f64 = 0.0
+        let f: i64 = 0
+        while f < frames {
+            total += step_desktop_frame(f, 64)
+            f += 1
+        }
+        std.sys.Stdio.write_out("blood-desktop frames=${frames} acc=${total}\n")?
+    }
+    0
+}

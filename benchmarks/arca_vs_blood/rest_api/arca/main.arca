@@ -1,0 +1,29 @@
+/// Arca REST API Benchmark App: 50,000 HTTP/1.1 JSON route dispatches.
+
+fn handle_request(route_id: i64, user_id: i64) -> i64 {
+    if route_id == 0 {
+        // GET /health -> 200 OK {"status":"ok"}
+        return 200 + 15
+    }
+    if route_id == 1 {
+        // GET /users/:id -> 200 OK {"id":user_id,"active":true}
+        return 200 + 28 + (user_id % 1000)
+    }
+    if route_id == 2 {
+        // POST /items -> 201 Created {"created":true}
+        return 201 + 16 + (user_id % 100)
+    }
+    return 404 + 19
+}
+
+fn main() -> i32 {
+    let reqs = 5000000
+    let mut checksum = 0
+    let mut i = 0
+    while i < reqs {
+        checksum += handle_request(i % 4, i)
+        i += 1
+    }
+    println(`arca-rest reqs=${reqs} checksum=${checksum}`)
+    return 0
+}

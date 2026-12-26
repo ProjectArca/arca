@@ -1,0 +1,30 @@
+// Blood TUI Benchmark App: 10,000 frames of an 80x24 ANSI dashboard.
+
+fn render_frame(frame: i64, cols: i64, rows: i64) -> i64 {
+    let checksum: i64 = 0
+    let r: i64 = 0
+    while r < rows {
+        let c: i64 = 0
+        while c < cols {
+            let cell = (frame + r * 31 + c * 17) % 95 + 32
+            checksum += cell
+            c += 1
+        }
+        r += 1
+    }
+    checksum
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let frames: i64 = 10000
+        let total: i64 = 0
+        let f: i64 = 0
+        while f < frames {
+            total += render_frame(f, 80, 24)
+            f += 1
+        }
+        std.sys.Stdio.write_out("blood-tui frames=${frames} checksum=${total}\n")?
+    }
+    0
+}

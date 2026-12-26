@@ -1,0 +1,28 @@
+// Blood REST API Benchmark App: 5,000,000 HTTP/1.1 JSON route dispatches.
+
+fn handle_request(route_id: i64, user_id: i64) -> i64 {
+    if route_id == 0 {
+        return 200 + 15
+    }
+    if route_id == 1 {
+        return 200 + 28 + (user_id % 1000)
+    }
+    if route_id == 2 {
+        return 201 + 16 + (user_id % 100)
+    }
+    404 + 19
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let reqs: i64 = 5000000
+        let checksum: i64 = 0
+        let i: i64 = 0
+        while i < reqs {
+            checksum += handle_request(i % 4, i)
+            i += 1
+        }
+        std.sys.Stdio.write_out("blood-rest reqs=${reqs} checksum=${checksum}\n")?
+    }
+    0
+}

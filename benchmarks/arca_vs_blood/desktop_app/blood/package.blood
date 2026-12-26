@@ -1,0 +1,5 @@
+Package {
+    name: "blood_desktop_bench"
+    entry: "main"
+    caps: [.Stdio]
+}

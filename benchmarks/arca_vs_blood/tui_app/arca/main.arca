@@ -1,0 +1,28 @@
+/// Arca TUI Benchmark App: 10,000 frames of an 80x24 ANSI dashboard.
+
+fn render_frame(frame: i64, cols: i64, rows: i64) -> i64 {
+    let mut checksum = 0
+    let mut r = 0
+    while r < rows {
+        let mut c = 0
+        while c < cols {
+            let cell = (frame + r * 31 + c * 17) % 95 + 32
+            checksum += cell
+            c += 1
+        }
+        r += 1
+    }
+    return checksum
+}
+
+fn main() -> i32 {
+    let frames = 10000
+    let mut total = 0
+    let mut f = 0
+    while f < frames {
+        total += render_frame(f, 80, 24)
+        f += 1
+    }
+    println(`arca-tui frames=${frames} checksum=${total}`)
+    return 0
+}

@@ -1,0 +1,5 @@
+Package {
+    name: "blood_tui_bench"
+    entry: "main"
+    caps: [.Stdio]
+}
