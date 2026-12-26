@@ -1,68 +1,555 @@
-// Unified Apple Metal GPU renderer for Arca `pkg/native`:
-// Interactive NSWindow + CAMetalLayer + Rounded-Rect SDF / Liquid Glass + CoreText + Event Pump.
+// Unified Apple Metal GPU Renderer for Arca `pkg/native` (Blood + MyGo Architecture).
+// Renders ALL UI primitives in strict painter's order inside ONE Metal render pass:
+//   1. Rounded-rect SDF Quads (fill + crisp inner border + corner radius)
+//   2. CoreText R8 Glyph Atlas (4 system/mono font faces, Retina 2x, word-wrapping + measurement)
+//   3. Tabler SVG Vector Icon Atlas (CoreGraphics path + exact W3C SVG elliptical arc rasterizer)
+//   4. Persistent Shared MTLBuffers (no 4KB setVertexBytes limit), Scissor Clip Stack, Full Event Queue
+// Zero Cocoa widget overlays; flush dark macOS titlebar with integrated traffic lights.
+
 #import <Cocoa/Cocoa.h>
+#import <CoreGraphics/CoreGraphics.h>
 #import <CoreText/CoreText.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
+#include <ctype.h>
+#include <math.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
-#define NATIVE_MAX_QUADS 4096
+#define MAX_QUADS       16384
+#define MAX_GLYPHS      65536
+#define MAX_ICONS_FRAME 4096
+#define MAX_DRAW_OPS    65536
+#define MAX_CLIP_STACK  64
+#define ATLAS_W         2048
+#define ATLAS_H         2048
+#define GLYPH_HASH_CAP  16384
+#define ICON_MAX        128
+#define ICON_TILE       48
+#define ICON_ATLAS_W    768
+#define ICON_ATLAS_H    384
 
+// Exact 48-byte 16-byte-aligned Quad instance (C == MSL)
 typedef struct __attribute__((aligned(16))) {
-    float rect[4];
+    float rect[4];       // x, y, w, h (logical pts)
     float radius;
-    uint32_t rgba;
-    uint32_t _pad0;
-    uint32_t _pad1;
-} NativeQuad;
+    float border_w;
+    uint32_t fill_rgba;
+    uint32_t border_rgba;
+    float _pad[4];
+} QuadInst;
+_Static_assert(sizeof(QuadInst) == 48, "QuadInst must be 48 bytes");
 
-static const char *NATIVE_GLASS_MSL =
+// Exact 48-byte 16-byte-aligned Textured Alpha Quad (used for both Glyphs and Icons)
+typedef struct __attribute__((aligned(16))) {
+    float rect[4];       // x, y, w, h
+    float uv[4];         // u0, v0, u1, v1
+    uint32_t rgba;
+    uint32_t _p0, _p1, _p2;
+} GlyphInst;
+_Static_assert(sizeof(GlyphInst) == 48, "GlyphInst must be 48 bytes");
+
+static const char *ARCA_UI_MSL =
 "#include <metal_stdlib>\n"
 "using namespace metal;\n"
-"struct NativeQuad { float4 rect; float radius; uint rgba; uint _pad0; uint _pad1; };\n"
-"struct VSOut { float4 pos [[position]]; float2 local; float2 size; float radius; float4 tint; };\n"
-"vertex VSOut vs_glass(uint vid [[vertex_id]], uint iid [[instance_id]],\n"
-"                      constant NativeQuad *quads [[buffer(0)]], constant float2 &vp [[buffer(1)]]) {\n"
+"struct QuadInst { float4 rect; float radius; float border_w; uint fill_rgba; uint border_rgba; float4 _pad; };\n"
+"struct GlyphInst { float4 rect; float4 uv; uint rgba; uint _p0; uint _p1; uint _p2; };\n"
+"static float4 unpack_rgba(uint c) {\n"
+"    return float4(((c>>24)&255)/255.0, ((c>>16)&255)/255.0, ((c>>8)&255)/255.0, (c&255)/255.0);\n"
+"}\n"
+"struct QuadVS { float4 pos [[position]]; float2 local; float2 size; float radius; float border_w; float4 fill; float4 border; };\n"
+"vertex QuadVS vs_quad(uint vid [[vertex_id]], uint iid [[instance_id]],\n"
+"                      constant QuadInst *quads [[buffer(0)]], constant float2 &vp [[buffer(1)]]) {\n"
 "    const float2 c[6] = { {0,0},{1,0},{0,1},{1,0},{1,1},{0,1} };\n"
-"    NativeQuad q = quads[iid]; float2 uv = c[vid];\n"
+"    QuadInst q = quads[iid]; float2 uv = c[vid];\n"
 "    float2 px = q.rect.xy + uv * q.rect.zw;\n"
-"    VSOut o; o.pos = float4((px.x/vp.x)*2.0-1.0, 1.0-(px.y/vp.y)*2.0, 0.0, 1.0);\n"
-"    o.local = uv * q.rect.zw; o.size = q.rect.zw; o.radius = q.radius;\n"
-"    o.tint = float4(((q.rgba>>24)&255)/255.0, ((q.rgba>>16)&255)/255.0,\n"
-"                    ((q.rgba>>8)&255)/255.0, (q.rgba&255)/255.0);\n"
+"    QuadVS o;\n"
+"    o.pos = float4((px.x/vp.x)*2.0 - 1.0, 1.0 - (px.y/vp.y)*2.0, 0.0, 1.0);\n"
+"    o.local = uv * q.rect.zw; o.size = q.rect.zw; o.radius = q.radius; o.border_w = q.border_w;\n"
+"    o.fill = unpack_rgba(q.fill_rgba); o.border = unpack_rgba(q.border_rgba);\n"
 "    return o;\n"
 "}\n"
-"fragment float4 fs_glass(VSOut in [[stage_in]]) {\n"
+"fragment float4 fs_quad(QuadVS in [[stage_in]]) {\n"
 "    float2 h = in.size * 0.5;\n"
-"    float2 p = abs(in.local - h) - (h - in.radius);\n"
-"    float d = length(max(p, 0.0)) + min(max(p.x, p.y), 0.0) - in.radius;\n"
-"    float fill = 1.0 - smoothstep(-0.75, 0.75, d);\n"
-"    float spec = (1.0 - smoothstep(-1.5, 0.0, abs(d))) * 0.18;\n"
-"    return float4(in.tint.rgb + spec, in.tint.a * fill);\n"
+"    float r = min(in.radius, min(h.x, h.y));\n"
+"    float2 p = abs(in.local - h) - (h - r);\n"
+"    float d = length(max(p, 0.0)) + min(max(p.x, p.y), 0.0) - r;\n"
+"    float outer = 1.0 - smoothstep(-0.5, 0.5, d);\n"
+"    float4 col = in.fill;\n"
+"    if (in.border_w > 0.0) {\n"
+"        float inner = 1.0 - smoothstep(-0.5, 0.5, d + in.border_w);\n"
+"        float bmask = clamp(outer - inner, 0.0, 1.0);\n"
+"        float fa = in.fill.a * inner;\n"
+"        float ba = in.border.a * bmask;\n"
+"        float oa = ba + fa * (1.0 - ba);\n"
+"        if (oa < 0.0001) return float4(0.0);\n"
+"        float3 rgb = (in.border.rgb * ba + in.fill.rgb * fa * (1.0 - ba)) / oa;\n"
+"        return float4(rgb, oa);\n"
+"    }\n"
+"    return float4(col.rgb, col.a * outer);\n"
+"}\n"
+"struct GlyphVS { float4 pos [[position]]; float2 uv; float4 col; };\n"
+"vertex GlyphVS vs_glyph(uint vid [[vertex_id]], uint iid [[instance_id]],\n"
+"                        constant GlyphInst *gs [[buffer(0)]], constant float2 &vp [[buffer(1)]]) {\n"
+"    const float2 c[6] = { {0,0},{1,0},{0,1},{1,0},{1,1},{0,1} };\n"
+"    GlyphInst g = gs[iid]; float2 k = c[vid];\n"
+"    float2 px = g.rect.xy + k * g.rect.zw;\n"
+"    GlyphVS o;\n"
+"    o.pos = float4((px.x/vp.x)*2.0 - 1.0, 1.0 - (px.y/vp.y)*2.0, 0.0, 1.0);\n"
+"    o.uv = mix(g.uv.xy, g.uv.zw, k);\n"
+"    o.col = unpack_rgba(g.rgba);\n"
+"    return o;\n"
+"}\n"
+"fragment float4 fs_glyph(GlyphVS in [[stage_in]], texture2d<float> atlas [[texture(0)]]) {\n"
+"    constexpr sampler s(mag_filter::linear, min_filter::linear);\n"
+"    float a = atlas.sample(s, in.uv).r;\n"
+"    return float4(in.col.rgb, in.col.a * a);\n"
 "}\n";
+
+typedef enum { OP_QUAD = 1, OP_GLYPH = 2, OP_ICON = 3, OP_CLIP = 4 } DrawOpKind;
+typedef struct {
+    uint8_t kind;
+    uint32_t start;
+    uint32_t count;
+    float cx, cy, cw, ch; // for OP_CLIP
+} DrawOp;
+
+typedef struct {
+    uint64_t key;
+    uint16_t ax, ay, w, h;
+    int16_t bx, by;
+    uint8_t used;
+} GlyphEntry;
+
+typedef struct {
+    uint8_t loaded;
+    float u0, v0, u1, v1;
+} IconSlot;
 
 typedef struct {
     NSWindow *window;
     CAMetalLayer *layer;
     id<MTLDevice> device;
     id<MTLCommandQueue> queue;
-    id<MTLRenderPipelineState> pipeline;
-    NativeQuad quads[NATIVE_MAX_QUADS];
+    id<MTLRenderPipelineState> quad_pipe;
+    id<MTLRenderPipelineState> glyph_pipe;
+    id<MTLTexture> glyph_atlas;
+    id<MTLTexture> icon_atlas;
+
+    // Persistent shared GPU vertex buffers (avoids Metal's 4KB setVertexBytes limit)
+    id<MTLBuffer> quad_buf;
+    id<MTLBuffer> glyph_buf;
+    id<MTLBuffer> icon_buf;
+
+    // Glyph atlas shelf packer
+    GlyphEntry glyph_map[GLYPH_HASH_CAP];
+    int shelf_x, shelf_y, shelf_h;
+    CTFontRef font_cache[4][64]; // [face 0..3][size_px 0..63]
+
+    // Icon atlas
+    IconSlot icons[ICON_MAX];
+
+    // Frame draw lists (strict painter's order!)
+    QuadInst quads[MAX_QUADS];
     uint32_t quad_count;
+    GlyphInst glyphs[MAX_GLYPHS];
+    uint32_t glyph_count;
+    GlyphInst icon_insts[MAX_ICONS_FRAME];
+    uint32_t icon_inst_count;
+    DrawOp ops[MAX_DRAW_OPS];
+    uint32_t op_count;
+
+    float clip_stack[MAX_CLIP_STACK][4];
+    int clip_depth;
+
     uint32_t clear_rgba;
     float width;
     float height;
+    float scale;
     int closed;
-} NativeMetalWin;
+
+    // Last polled event state
+    double ev_x, ev_y, ev_dx, ev_dy;
+    int64_t ev_key, ev_mods;
+    char ev_text[128];
+} ArcaMetalWin;
+
+static CTFontRef get_font(ArcaMetalWin *w, int face, int size_pt) {
+    if (face < 0 || face > 3) face = 0;
+    if (size_pt < 8) size_pt = 8;
+    if (size_pt > 63) size_pt = 63;
+    if (!w->font_cache[face][size_pt]) {
+        NSFont *nf = nil;
+        if (face == 0) nf = [NSFont systemFontOfSize:(CGFloat)size_pt weight:NSFontWeightRegular];
+        else if (face == 1) nf = [NSFont systemFontOfSize:(CGFloat)size_pt weight:NSFontWeightMedium];
+        else if (face == 2) nf = [NSFont systemFontOfSize:(CGFloat)size_pt weight:NSFontWeightSemibold];
+        else nf = [NSFont monospacedSystemFontOfSize:(CGFloat)size_pt weight:NSFontWeightRegular];
+        w->font_cache[face][size_pt] = (__bridge_retained CTFontRef)nf;
+    }
+    return w->font_cache[face][size_pt];
+}
+
+static void push_op_batch(ArcaMetalWin *w, uint8_t kind, uint32_t idx) {
+    if (w->op_count > 0 && w->ops[w->op_count - 1].kind == kind &&
+        w->ops[w->op_count - 1].start + w->ops[w->op_count - 1].count == idx) {
+        w->ops[w->op_count - 1].count++;
+        return;
+    }
+    if (w->op_count < MAX_DRAW_OPS) {
+        DrawOp *op = &w->ops[w->op_count++];
+        op->kind = kind; op->start = idx; op->count = 1;
+    }
+}
+
+static GlyphEntry *lookup_or_raster_glyph(ArcaMetalWin *w, CTFontRef font, int face, int size_pt, CGGlyph glyph) {
+    uint64_t key = ((uint64_t)face << 40) | ((uint64_t)size_pt << 24) | (uint64_t)glyph;
+    uint32_t slot = (uint32_t)((key * 11400714819323198485ULL) >> 50) & (GLYPH_HASH_CAP - 1);
+    for (uint32_t probe = 0; probe < 64; probe++) {
+        uint32_t idx = (slot + probe) & (GLYPH_HASH_CAP - 1);
+        GlyphEntry *e = &w->glyph_map[idx];
+        if (e->used && e->key == key) return e;
+        if (!e->used) {
+            CGRect bbox = CTFontGetBoundingRectsForGlyphs(font, kCTFontOrientationHorizontal, &glyph, NULL, 1);
+            float sc = w->scale;
+            int gw = (int)ceilf((float)bbox.size.width * sc) + 4;
+            int gh = (int)ceilf((float)bbox.size.height * sc) + 4;
+            if (gw <= 4 || gh <= 4 || gw > 256 || gh > 256) {
+                e->key = key; e->used = 1; e->w = 0; e->h = 0;
+                return e;
+            }
+            if (w->shelf_x + gw + 1 >= ATLAS_W) {
+                w->shelf_x = 1;
+                w->shelf_y += w->shelf_h + 1;
+                w->shelf_h = 0;
+            }
+            if (w->shelf_y + gh + 1 >= ATLAS_H) {
+                memset(w->glyph_map, 0, sizeof(w->glyph_map));
+                w->shelf_x = 1; w->shelf_y = 1; w->shelf_h = 0;
+                idx = slot;
+                e = &w->glyph_map[idx];
+            }
+            uint8_t *buf = (uint8_t *)calloc((size_t)gw * (size_t)gh, 1);
+            CGColorSpaceRef cs = CGColorSpaceCreateDeviceGray();
+            CGContextRef ctx = CGBitmapContextCreate(buf, (size_t)gw, (size_t)gh, 8, (size_t)gw, cs, (CGBitmapInfo)kCGImageAlphaNone);
+            CGContextSetAllowsAntialiasing(ctx, true);
+            CGContextSetShouldAntialias(ctx, true);
+            CGContextSetShouldSmoothFonts(ctx, false);
+            CGContextSetGrayFillColor(ctx, 1.0, 1.0);
+            CGContextScaleCTM(ctx, sc, sc);
+            CGPoint pos = CGPointMake(-bbox.origin.x + 2.0 / sc, -bbox.origin.y + 2.0 / sc);
+            CTFontDrawGlyphs(font, &glyph, &pos, 1, ctx);
+            CGContextRelease(ctx);
+            CGColorSpaceRelease(cs);
+
+            MTLRegion reg = MTLRegionMake2D((NSUInteger)w->shelf_x, (NSUInteger)w->shelf_y, (NSUInteger)gw, (NSUInteger)gh);
+            [w->glyph_atlas replaceRegion:reg mipmapLevel:0 withBytes:buf bytesPerRow:(NSUInteger)gw];
+            free(buf);
+
+            e->key = key;
+            e->ax = (uint16_t)w->shelf_x;
+            e->ay = (uint16_t)w->shelf_y;
+            e->w = (uint16_t)gw;
+            e->h = (uint16_t)gh;
+            e->bx = (int16_t)floorf((float)bbox.origin.x * sc - 2.0f);
+            e->by = (int16_t)floorf((float)bbox.origin.y * sc - 2.0f);
+            e->used = 1;
+
+            w->shelf_x += gw + 1;
+            if (gh > w->shelf_h) w->shelf_h = gh;
+            return e;
+        }
+    }
+    return NULL;
+}
+
+// ─── Complete Tabler SVG Stroke Rasterizer (24x24 viewBox -> 48x48 Retina tile) ─
+// Implements W3C SVG 1.1 F.6.5 endpoint-to-center elliptical arc conversion so
+// circles and rounded paths in Tabler SVGs render accurately.
+
+static float parse_num(const char **p) {
+    while (**p && (isspace((unsigned char)**p) || **p == ',')) (*p)++;
+    char *end = NULL;
+    float v = strtof(*p, &end);
+    if (end == *p) return 0.0f;
+    *p = end;
+    return v;
+}
+
+static int parse_flag(const char **p) {
+    while (**p && (isspace((unsigned char)**p) || **p == ',')) (*p)++;
+    if (**p == '0' || **p == '1') {
+        int v = (**p == '1') ? 1 : 0;
+        (*p)++;
+        return v;
+    }
+    return 0;
+}
+
+static void add_svg_arc(CGMutablePathRef path, float x1, float y1, float rx, float ry,
+                        float phi_deg, int large_arc, int sweep, float x2, float y2) {
+    if (fabsf(x1 - x2) < 1e-5f && fabsf(y1 - y2) < 1e-5f) return;
+    rx = fabsf(rx); ry = fabsf(ry);
+    if (rx < 1e-5f || ry < 1e-5f) { CGPathAddLineToPoint(path, NULL, x2, y2); return; }
+
+    double phi = (double)phi_deg * M_PI / 180.0;
+    double cphi = cos(phi), sphi = sin(phi);
+    double dx2 = (x1 - x2) * 0.5, dy2 = (y1 - y2) * 0.5;
+    double x1p = cphi * dx2 + sphi * dy2;
+    double y1p = -sphi * dx2 + cphi * dy2;
+
+    double rx2 = (double)rx * rx, ry2 = (double)ry * ry;
+    double x1p2 = x1p * x1p, y1p2 = y1p * y1p;
+    double lam = x1p2 / rx2 + y1p2 / ry2;
+    if (lam > 1.0) {
+        double sl = sqrt(lam);
+        rx = (float)(rx * sl); ry = (float)(ry * sl);
+        rx2 = (double)rx * rx; ry2 = (double)ry * ry;
+    }
+
+    double num = rx2 * ry2 - rx2 * y1p2 - ry2 * x1p2;
+    double den = rx2 * y1p2 + ry2 * x1p2;
+    double sq = (den > 1e-12 && num > 0.0) ? sqrt(num / den) : 0.0;
+    if (large_arc == sweep) sq = -sq;
+
+    double cxp = sq * (rx * y1p / ry);
+    double cyp = sq * -(ry * x1p / rx);
+    double cx = cphi * cxp - sphi * cyp + (x1 + x2) * 0.5;
+    double cy = sphi * cxp + cphi * cyp + (y1 + y2) * 0.5;
+
+    double ux = (x1p - cxp) / rx, uy = (y1p - cyp) / ry;
+    double vx = (-x1p - cxp) / rx, vy = (-y1p - cyp) / ry;
+
+    double n1 = sqrt(ux * ux + uy * uy);
+    double theta1 = acos(fmax(-1.0, fmin(1.0, ux / (n1 > 1e-12 ? n1 : 1.0))));
+    if (uy < 0.0) theta1 = -theta1;
+
+    double n2 = sqrt((ux * ux + uy * uy) * (vx * vx + vy * vy));
+    double dtheta = acos(fmax(-1.0, fmin(1.0, (ux * vx + uy * vy) / (n2 > 1e-12 ? n2 : 1.0))));
+    if (ux * vy - uy * vx < 0.0) dtheta = -dtheta;
+    if (!sweep && dtheta > 0.0) dtheta -= 2.0 * M_PI;
+    else if (sweep && dtheta < 0.0) dtheta += 2.0 * M_PI;
+
+    int segs = (int)ceil(fabs(dtheta) / (M_PI * 0.5));
+    if (segs < 1) segs = 1;
+    double delta = dtheta / segs;
+    double alpha = (4.0 / 3.0) * tan(delta * 0.25);
+
+    double t1 = theta1;
+    for (int i = 0; i < segs; i++) {
+        double t2 = t1 + delta;
+        double ct1 = cos(t1), st1 = sin(t1);
+        double ct2 = cos(t2), st2 = sin(t2);
+
+        double p1x = ct1 - alpha * st1, p1y = st1 + alpha * ct1;
+        double p2x = ct2 + alpha * st2, p2y = st2 - alpha * ct2;
+        double e2x = ct2, e2y = st2;
+
+        double c1x = cphi * (rx * p1x) - sphi * (ry * p1y) + cx;
+        double c1y = sphi * (rx * p1x) + cphi * (ry * p1y) + cy;
+        double c2x = cphi * (rx * p2x) - sphi * (ry * p2y) + cx;
+        double c2y = sphi * (rx * p2x) + cphi * (ry * p2y) + cy;
+        double ex  = cphi * (rx * e2x) - sphi * (ry * e2y) + cx;
+        double ey  = sphi * (rx * e2x) + cphi * (ry * e2y) + cy;
+
+        CGPathAddCurveToPoint(path, NULL, (CGFloat)c1x, (CGFloat)c1y, (CGFloat)c2x, (CGFloat)c2y, (CGFloat)ex, (CGFloat)ey);
+        t1 = t2;
+    }
+}
+
+static void add_svg_path_d(CGMutablePathRef path, const char *d) {
+    const char *p = d;
+    float cx = 0, cy = 0, sx = 0, sy = 0;
+    float last_c2x = 0, last_c2y = 0;
+    char cmd = 0, prev_cmd = 0;
+    while (*p) {
+        while (*p && (isspace((unsigned char)*p) || *p == ',')) p++;
+        if (!*p) break;
+        if (isalpha((unsigned char)*p)) { cmd = *p++; }
+        switch (cmd) {
+            case 'M': case 'm': {
+                float x = parse_num(&p), y = parse_num(&p);
+                if (cmd == 'm') { x += cx; y += cy; }
+                CGPathMoveToPoint(path, NULL, x, y);
+                cx = sx = x; cy = sy = y;
+                prev_cmd = cmd;
+                cmd = (cmd == 'M') ? 'L' : 'l';
+                break;
+            }
+            case 'L': case 'l': {
+                float x = parse_num(&p), y = parse_num(&p);
+                if (cmd == 'l') { x += cx; y += cy; }
+                CGPathAddLineToPoint(path, NULL, x, y);
+                cx = x; cy = y;
+                prev_cmd = cmd;
+                break;
+            }
+            case 'H': case 'h': {
+                float x = parse_num(&p);
+                if (cmd == 'h') x += cx;
+                CGPathAddLineToPoint(path, NULL, x, cy);
+                cx = x;
+                prev_cmd = cmd;
+                break;
+            }
+            case 'V': case 'v': {
+                float y = parse_num(&p);
+                if (cmd == 'v') y += cy;
+                CGPathAddLineToPoint(path, NULL, cx, y);
+                cy = y;
+                prev_cmd = cmd;
+                break;
+            }
+            case 'C': case 'c': {
+                float x1 = parse_num(&p), y1 = parse_num(&p);
+                float x2 = parse_num(&p), y2 = parse_num(&p);
+                float x = parse_num(&p), y = parse_num(&p);
+                if (cmd == 'c') { x1 += cx; y1 += cy; x2 += cx; y2 += cy; x += cx; y += cy; }
+                CGPathAddCurveToPoint(path, NULL, x1, y1, x2, y2, x, y);
+                last_c2x = x2; last_c2y = y2;
+                cx = x; cy = y;
+                prev_cmd = cmd;
+                break;
+            }
+            case 'S': case 's': {
+                float x1 = (prev_cmd == 'C' || prev_cmd == 'c' || prev_cmd == 'S' || prev_cmd == 's') ? (2.0f * cx - last_c2x) : cx;
+                float y1 = (prev_cmd == 'C' || prev_cmd == 'c' || prev_cmd == 'S' || prev_cmd == 's') ? (2.0f * cy - last_c2y) : cy;
+                float x2 = parse_num(&p), y2 = parse_num(&p);
+                float x = parse_num(&p), y = parse_num(&p);
+                if (cmd == 's') { x2 += cx; y2 += cy; x += cx; y += cy; }
+                CGPathAddCurveToPoint(path, NULL, x1, y1, x2, y2, x, y);
+                last_c2x = x2; last_c2y = y2;
+                cx = x; cy = y;
+                prev_cmd = cmd;
+                break;
+            }
+            case 'Q': case 'q': {
+                float x1 = parse_num(&p), y1 = parse_num(&p);
+                float x = parse_num(&p), y = parse_num(&p);
+                if (cmd == 'q') { x1 += cx; y1 += cy; x += cx; y += cy; }
+                CGPathAddQuadCurveToPoint(path, NULL, x1, y1, x, y);
+                cx = x; cy = y;
+                prev_cmd = cmd;
+                break;
+            }
+            case 'A': case 'a': {
+                float rx = parse_num(&p), ry = parse_num(&p);
+                float rot = parse_num(&p);
+                int la = parse_flag(&p), sw = parse_flag(&p);
+                float x = parse_num(&p), y = parse_num(&p);
+                if (cmd == 'a') { x += cx; y += cy; }
+                add_svg_arc(path, cx, cy, rx, ry, rot, la, sw, x, y);
+                cx = x; cy = y;
+                prev_cmd = cmd;
+                break;
+            }
+            case 'Z': case 'z':
+                CGPathCloseSubpath(path);
+                cx = sx; cy = sy;
+                prev_cmd = cmd;
+                cmd = 0;
+                break;
+            default:
+                p++;
+                break;
+        }
+    }
+}
+
+int64_t arca_native_load_svg_icon(int64_t handle, int64_t icon_id, const char *svg_path) {
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
+    if (!w || icon_id < 0 || icon_id >= ICON_MAX || !svg_path) return 0;
+    @autoreleasepool {
+        NSString *svg = [NSString stringWithContentsOfFile:[NSString stringWithUTF8String:svg_path]
+                                                  encoding:NSUTF8StringEncoding error:nil];
+        if (!svg) return 0;
+        const char *s = [svg UTF8String];
+        CGMutablePathRef path = CGPathCreateMutable();
+        const char *cur = s;
+        while ((cur = strstr(cur, "<path")) != NULL) {
+            const char *end = strchr(cur, '>');
+            if (!end) break;
+            const char *snone = strstr(cur, "stroke=\"none\"");
+            if (!snone || snone > end) {
+                const char *dp = strstr(cur, "d=\"");
+                if (dp && dp < end) {
+                    dp += 3;
+                    const char *de = strchr(dp, '"');
+                    if (de && de < end) {
+                        size_t n = (size_t)(de - dp);
+                        char *tmp = (char *)malloc(n + 1);
+                        memcpy(tmp, dp, n); tmp[n] = '\0';
+                        add_svg_path_d(path, tmp);
+                        free(tmp);
+                    }
+                }
+            }
+            cur = end + 1;
+        }
+        cur = s;
+        while ((cur = strstr(cur, "<circle")) != NULL) {
+            const char *end = strchr(cur, '>'); if (!end) break;
+            const char *cxp = strstr(cur, "cx=\""); const char *cyp = strstr(cur, "cy=\""); const char *rp = strstr(cur, "r=\"");
+            if (cxp && cyp && rp && cxp < end && cyp < end && rp < end) {
+                float cx = strtof(cxp + 4, NULL), cy = strtof(cyp + 4, NULL), r = strtof(rp + 3, NULL);
+                CGPathAddEllipseInRect(path, NULL, CGRectMake(cx - r, cy - r, r * 2, r * 2));
+            }
+            cur = end + 1;
+        }
+        cur = s;
+        while ((cur = strstr(cur, "<line")) != NULL) {
+            const char *end = strchr(cur, '>'); if (!end) break;
+            const char *x1p = strstr(cur, "x1=\""); const char *y1p = strstr(cur, "y1=\"");
+            const char *x2p = strstr(cur, "x2=\""); const char *y2p = strstr(cur, "y2=\"");
+            if (x1p && y1p && x2p && y2p && x1p < end && y1p < end && x2p < end && y2p < end) {
+                CGPathMoveToPoint(path, NULL, strtof(x1p + 4, NULL), strtof(y1p + 4, NULL));
+                CGPathAddLineToPoint(path, NULL, strtof(x2p + 4, NULL), strtof(y2p + 4, NULL));
+            }
+            cur = end + 1;
+        }
+
+        uint8_t *buf = (uint8_t *)calloc(ICON_TILE * ICON_TILE, 1);
+        CGColorSpaceRef cs = CGColorSpaceCreateDeviceGray();
+        CGContextRef ctx = CGBitmapContextCreate(buf, ICON_TILE, ICON_TILE, 8, ICON_TILE, cs, (CGBitmapInfo)kCGImageAlphaNone);
+        CGContextSetAllowsAntialiasing(ctx, true);
+        CGContextSetShouldAntialias(ctx, true);
+        CGContextTranslateCTM(ctx, 0, ICON_TILE);
+        CGContextScaleCTM(ctx, (CGFloat)ICON_TILE / 24.0, -(CGFloat)ICON_TILE / 24.0);
+        CGContextSetGrayStrokeColor(ctx, 1.0, 1.0);
+        CGContextSetLineWidth(ctx, 1.85);
+        CGContextSetLineCap(ctx, kCGLineCapRound);
+        CGContextSetLineJoin(ctx, kCGLineJoinRound);
+        CGContextAddPath(ctx, path);
+        CGContextStrokePath(ctx);
+        CGContextRelease(ctx);
+        CGColorSpaceRelease(cs);
+        CGPathRelease(path);
+
+        int col = (int)(icon_id % 16);
+        int row = (int)(icon_id / 16);
+        int ox = col * ICON_TILE;
+        int oy = row * ICON_TILE;
+        MTLRegion reg = MTLRegionMake2D((NSUInteger)ox, (NSUInteger)oy, ICON_TILE, ICON_TILE);
+        [w->icon_atlas replaceRegion:reg mipmapLevel:0 withBytes:buf bytesPerRow:ICON_TILE];
+        free(buf);
+
+        IconSlot *slot = &w->icons[icon_id];
+        slot->loaded = 1;
+        slot->u0 = (float)ox / (float)ICON_ATLAS_W;
+        slot->v0 = (float)oy / (float)ICON_ATLAS_H;
+        slot->u1 = (float)(ox + ICON_TILE) / (float)ICON_ATLAS_W;
+        slot->v1 = (float)(oy + ICON_TILE) / (float)ICON_ATLAS_H;
+        return 1;
+    }
+}
+
+// ─── Public C ABI for Arca `pkg/native` ──────────────────────────────────────
 
 int64_t arca_native_metal_available(void) {
     @autoreleasepool {
         id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
-        if (!dev) return 0;
-        NSError *err = nil;
-        id<MTLLibrary> lib = [dev newLibraryWithSource:[NSString stringWithUTF8String:NATIVE_GLASS_MSL] options:nil error:&err];
-        return lib ? 1 : 0;
+        return dev ? 1 : 0;
     }
 }
 
@@ -70,73 +557,310 @@ int64_t arca_native_window_open(const char *title, int64_t width, int64_t height
     @autoreleasepool {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        [NSApp setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua]];
+
         id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
         if (!dev) return 0;
 
         NSError *err = nil;
-        id<MTLLibrary> lib = [dev newLibraryWithSource:[NSString stringWithUTF8String:NATIVE_GLASS_MSL] options:nil error:&err];
-        if (!lib) return 0;
+        id<MTLLibrary> lib = [dev newLibraryWithSource:[NSString stringWithUTF8String:ARCA_UI_MSL] options:nil error:&err];
+        if (!lib) { fprintf(stderr, "MSL compile error: %s\n", [[err localizedDescription] UTF8String]); return 0; }
 
-        MTLRenderPipelineDescriptor *desc = [[MTLRenderPipelineDescriptor alloc] init];
-        desc.vertexFunction = [lib newFunctionWithName:@"vs_glass"];
-        desc.fragmentFunction = [lib newFunctionWithName:@"fs_glass"];
-        desc.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
-        desc.colorAttachments[0].blendingEnabled = YES;
-        desc.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
-        desc.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
-        id<MTLRenderPipelineState> pipe = [dev newRenderPipelineStateWithDescriptor:desc error:&err];
-        if (!pipe) return 0;
+        MTLRenderPipelineDescriptor *qd = [[MTLRenderPipelineDescriptor alloc] init];
+        qd.vertexFunction = [lib newFunctionWithName:@"vs_quad"];
+        qd.fragmentFunction = [lib newFunctionWithName:@"fs_quad"];
+        qd.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
+        qd.colorAttachments[0].blendingEnabled = YES;
+        qd.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
+        qd.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+        id<MTLRenderPipelineState> qpipe = [dev newRenderPipelineStateWithDescriptor:qd error:&err];
+        if (!qpipe) return 0;
 
-        NativeMetalWin *w = (NativeMetalWin *)calloc(1, sizeof(NativeMetalWin));
-        w->device = dev;
-        w->queue = [dev newCommandQueue];
-        w->pipeline = pipe;
-        w->width = (float)width;
-        w->height = (float)height;
+        MTLRenderPipelineDescriptor *gd = [[MTLRenderPipelineDescriptor alloc] init];
+        gd.vertexFunction = [lib newFunctionWithName:@"vs_glyph"];
+        gd.fragmentFunction = [lib newFunctionWithName:@"fs_glyph"];
+        gd.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
+        gd.colorAttachments[0].blendingEnabled = YES;
+        gd.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
+        gd.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+        id<MTLRenderPipelineState> gpipe = [dev newRenderPipelineStateWithDescriptor:gd error:&err];
+        if (!gpipe) return 0;
 
         NSRect frame = NSMakeRect(0, 0, (CGFloat)width, (CGFloat)height);
-        NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable;
-        w->window = [[NSWindow alloc] initWithContentRect:frame styleMask:style backing:NSBackingStoreBuffered defer:NO];
-        [w->window setTitle:[NSString stringWithUTF8String:(title ? title : "Arca Native App")]];
-        [w->window center];
+        NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
+                                  NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable |
+                                  NSWindowStyleMaskFullSizeContentView;
+        NSWindow *win = [[NSWindow alloc] initWithContentRect:frame styleMask:style backing:NSBackingStoreBuffered defer:NO];
+        [win setTitle:[NSString stringWithUTF8String:(title ? title : "Arca")]];
+        win.titleVisibility = NSWindowTitleHidden;
+        win.titlebarAppearsTransparent = YES;
+        win.acceptsMouseMovedEvents = YES;
+        [win center];
 
-        CGFloat scale = w->window.backingScaleFactor > 0 ? w->window.backingScaleFactor : 2.0;
-        w->layer = [CAMetalLayer layer];
-        w->layer.device = dev;
-        w->layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
-        w->layer.contentsScale = scale;
-        w->layer.frame = w->window.contentView.bounds;
-        w->layer.drawableSize = CGSizeMake((CGFloat)width * scale, (CGFloat)height * scale);
-        w->window.contentView.layer = w->layer;
-        w->window.contentView.wantsLayer = YES;
+        NSView *cv = win.contentView;
+        CGFloat scale = win.backingScaleFactor > 0 ? win.backingScaleFactor : 2.0;
+        CAMetalLayer *layer = [CAMetalLayer layer];
+        layer.device = dev;
+        layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+        layer.framebufferOnly = YES;
+        layer.contentsScale = scale;
+        layer.frame = cv.bounds;
+        layer.drawableSize = CGSizeMake(cv.bounds.size.width * scale, cv.bounds.size.height * scale);
+        cv.layer = layer;
+        cv.wantsLayer = YES;
 
-        [w->window makeKeyAndOrderFront:nil];
+        MTLTextureDescriptor *atd = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm
+                                                                                       width:ATLAS_W height:ATLAS_H mipmapped:NO];
+        atd.usage = MTLTextureUsageShaderRead;
+        id<MTLTexture> gatlas = [dev newTextureWithDescriptor:atd];
+
+        MTLTextureDescriptor *itd = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm
+                                                                                       width:ICON_ATLAS_W height:ICON_ATLAS_H mipmapped:NO];
+        itd.usage = MTLTextureUsageShaderRead;
+        id<MTLTexture> iatlas = [dev newTextureWithDescriptor:itd];
+
+        id<MTLBuffer> qbuf = [dev newBufferWithLength:MAX_QUADS * sizeof(QuadInst) options:MTLResourceStorageModeShared];
+        id<MTLBuffer> gbuf = [dev newBufferWithLength:MAX_GLYPHS * sizeof(GlyphInst) options:MTLResourceStorageModeShared];
+        id<MTLBuffer> ibuf = [dev newBufferWithLength:MAX_ICONS_FRAME * sizeof(GlyphInst) options:MTLResourceStorageModeShared];
+
+        [win makeKeyAndOrderFront:nil];
         [NSApp activateIgnoringOtherApps:YES];
+
+        ArcaMetalWin *w = (ArcaMetalWin *)calloc(1, sizeof(ArcaMetalWin));
+        w->window = win;
+        w->layer = layer;
+        w->device = dev;
+        w->queue = [dev newCommandQueue];
+        w->quad_pipe = qpipe;
+        w->glyph_pipe = gpipe;
+        w->glyph_atlas = gatlas;
+        w->icon_atlas = iatlas;
+        w->quad_buf = qbuf;
+        w->glyph_buf = gbuf;
+        w->icon_buf = ibuf;
+        w->shelf_x = 1; w->shelf_y = 1; w->shelf_h = 0;
+        w->width = (float)cv.bounds.size.width;
+        w->height = (float)cv.bounds.size.height;
+        w->scale = (float)scale;
         return (int64_t)(intptr_t)w;
     }
 }
 
+double arca_native_win_width(int64_t h) { ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)h; return w ? (double)w->width : 0.0; }
+double arca_native_win_height(int64_t h) { ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)h; return w ? (double)w->height : 0.0; }
+
 void arca_native_begin_frame(int64_t handle, int64_t clear_rgba) {
-    NativeMetalWin *w = (NativeMetalWin *)(intptr_t)handle;
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
     if (!w) return;
     w->quad_count = 0;
+    w->glyph_count = 0;
+    w->icon_inst_count = 0;
+    w->op_count = 0;
+    w->clip_depth = 0;
     w->clear_rgba = (uint32_t)clear_rgba;
+    NSRect b = w->window.contentView.bounds;
+    float sc = w->window.backingScaleFactor > 0 ? (float)w->window.backingScaleFactor : 2.0f;
+    w->width = (float)b.size.width;
+    w->height = (float)b.size.height;
+    w->scale = sc;
+    w->layer.contentsScale = sc;
+    w->layer.frame = b;
+    w->layer.drawableSize = CGSizeMake(b.size.width * sc, b.size.height * sc);
+}
+
+void arca_native_push_quad_ex(int64_t handle, double x, double y, double ww, double hh, double radius, double border_w, int64_t fill_rgba, int64_t border_rgba) {
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
+    if (!w || w->quad_count >= MAX_QUADS || ww <= 0.0 || hh <= 0.0) return;
+    uint32_t idx = w->quad_count++;
+    QuadInst *q = &w->quads[idx];
+    q->rect[0] = (float)x; q->rect[1] = (float)y; q->rect[2] = (float)ww; q->rect[3] = (float)hh;
+    q->radius = (float)radius; q->border_w = (float)border_w;
+    q->fill_rgba = (uint32_t)fill_rgba; q->border_rgba = (uint32_t)border_rgba;
+    memset(q->_pad, 0, sizeof(q->_pad));
+    push_op_batch(w, OP_QUAD, idx);
 }
 
 void arca_native_push_quad(int64_t handle, double x, double y, double ww, double hh, double radius, int64_t rgba) {
-    NativeMetalWin *w = (NativeMetalWin *)(intptr_t)handle;
-    if (!w || w->quad_count >= NATIVE_MAX_QUADS) return;
-    NativeQuad *q = &w->quads[w->quad_count++];
-    q->rect[0] = (float)x; q->rect[1] = (float)y; q->rect[2] = (float)ww; q->rect[3] = (float)hh;
-    q->radius = (float)radius; q->rgba = (uint32_t)rgba; q->_pad0 = 0; q->_pad1 = 0;
+    arca_native_push_quad_ex(handle, x, y, ww, hh, radius, 0.0, rgba, 0);
+}
+
+void arca_native_push_clip(int64_t handle, double x, double y, double ww, double hh) {
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
+    if (!w || w->clip_depth >= MAX_CLIP_STACK || w->op_count >= MAX_DRAW_OPS) return;
+    float nx = (float)x, ny = (float)y, nw = (float)ww, nh = (float)hh;
+    if (w->clip_depth > 0) {
+        float *p = w->clip_stack[w->clip_depth - 1];
+        float x1 = fmaxf(nx, p[0]), y1 = fmaxf(ny, p[1]);
+        float x2 = fminf(nx + nw, p[0] + p[2]), y2 = fminf(ny + nh, p[1] + p[3]);
+        nx = x1; ny = y1; nw = fmaxf(0.0f, x2 - x1); nh = fmaxf(0.0f, y2 - y1);
+    }
+    w->clip_stack[w->clip_depth][0] = nx; w->clip_stack[w->clip_depth][1] = ny;
+    w->clip_stack[w->clip_depth][2] = nw; w->clip_stack[w->clip_depth][3] = nh;
+    w->clip_depth++;
+    DrawOp *op = &w->ops[w->op_count++];
+    op->kind = OP_CLIP; op->cx = nx; op->cy = ny; op->cw = nw; op->ch = nh;
+}
+
+void arca_native_pop_clip(int64_t handle) {
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
+    if (!w || w->clip_depth <= 0 || w->op_count >= MAX_DRAW_OPS) return;
+    w->clip_depth--;
+    DrawOp *op = &w->ops[w->op_count++];
+    op->kind = OP_CLIP;
+    if (w->clip_depth > 0) {
+        float *p = w->clip_stack[w->clip_depth - 1];
+        op->cx = p[0]; op->cy = p[1]; op->cw = p[2]; op->ch = p[3];
+    } else {
+        op->cx = 0; op->cy = 0; op->cw = w->width; op->ch = w->height;
+    }
+}
+
+void arca_native_draw_icon(int64_t handle, int64_t icon_id, double x, double y, double size, int64_t rgba) {
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
+    if (!w || icon_id < 0 || icon_id >= ICON_MAX || !w->icons[icon_id].loaded || w->icon_inst_count >= MAX_ICONS_FRAME) return;
+    IconSlot *s = &w->icons[icon_id];
+    uint32_t idx = w->icon_inst_count++;
+    GlyphInst *g = &w->icon_insts[idx];
+    g->rect[0] = (float)x; g->rect[1] = (float)y; g->rect[2] = (float)size; g->rect[3] = (float)size;
+    g->uv[0] = s->u0; g->uv[1] = s->v0; g->uv[2] = s->u1; g->uv[3] = s->v1;
+    g->rgba = (uint32_t)rgba; g->_p0 = g->_p1 = g->_p2 = 0;
+    push_op_batch(w, OP_ICON, idx);
+}
+
+static void emit_ctline(ArcaMetalWin *w, CTLineRef line, int face, int size_pt, float x, float baseline_y, uint32_t rgba) {
+    CFArrayRef runs = CTLineGetGlyphRuns(line);
+    CFIndex runCount = CFArrayGetCount(runs);
+    float sc = w->scale;
+    for (CFIndex r = 0; r < runCount; r++) {
+        CTRunRef run = (CTRunRef)CFArrayGetValueAtIndex(runs, r);
+        CFDictionaryRef attrs = CTRunGetAttributes(run);
+        CTFontRef runFont = (CTFontRef)CFDictionaryGetValue(attrs, kCTFontAttributeName);
+        if (!runFont) runFont = get_font(w, face, size_pt);
+        CFIndex n = CTRunGetGlyphCount(run);
+        if (n <= 0) continue;
+        CGGlyph *gs = (CGGlyph *)malloc((size_t)n * sizeof(CGGlyph));
+        CGPoint *ps = (CGPoint *)malloc((size_t)n * sizeof(CGPoint));
+        CTRunGetGlyphs(run, CFRangeMake(0, n), gs);
+        CTRunGetPositions(run, CFRangeMake(0, n), ps);
+        for (CFIndex i = 0; i < n; i++) {
+            if (w->glyph_count >= MAX_GLYPHS) break;
+            GlyphEntry *e = lookup_or_raster_glyph(w, runFont, face, size_pt, gs[i]);
+            if (!e || e->w == 0 || e->h == 0) continue;
+            uint32_t idx = w->glyph_count++;
+            GlyphInst *inst = &w->glyphs[idx];
+            float gx = x + (float)ps[i].x + (float)e->bx / sc;
+            float gy = baseline_y - ((float)e->by + (float)e->h) / sc;
+            inst->rect[0] = gx; inst->rect[1] = gy;
+            inst->rect[2] = (float)e->w / sc; inst->rect[3] = (float)e->h / sc;
+            inst->uv[0] = (float)e->ax / (float)ATLAS_W;
+            inst->uv[1] = (float)e->ay / (float)ATLAS_H;
+            inst->uv[2] = (float)(e->ax + e->w) / (float)ATLAS_W;
+            inst->uv[3] = (float)(e->ay + e->h) / (float)ATLAS_H;
+            inst->rgba = rgba; inst->_p0 = inst->_p1 = inst->_p2 = 0;
+            push_op_batch(w, OP_GLYPH, idx);
+        }
+        free(gs); free(ps);
+    }
+}
+
+void arca_native_draw_text(int64_t handle, const char *text, double x, double y, double size, int64_t face, int64_t rgba) {
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
+    if (!w || !text || !text[0]) return;
+    @autoreleasepool {
+        int sz = (int)(size + 0.5);
+        CTFontRef font = get_font(w, (int)face, sz);
+        NSString *ns = [NSString stringWithUTF8String:text];
+        if (!ns) return;
+        NSDictionary *attrs = @{ (id)kCTFontAttributeName: (__bridge id)font };
+        NSAttributedString *as = [[NSAttributedString alloc] initWithString:ns attributes:attrs];
+        CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)as);
+        CGFloat ascent = CTFontGetAscent(font);
+        emit_ctline(w, line, (int)face, sz, (float)x, (float)y + (float)ascent, (uint32_t)rgba);
+        CFRelease(line);
+    }
+}
+
+static double layout_text_wrapped_internal(ArcaMetalWin *w, const char *text, double x, double y,
+                                           double max_w, double size, int64_t face, double line_h,
+                                           uint32_t rgba, int do_draw) {
+    if (!w || !text || !text[0] || max_w <= 10.0) return 0.0;
+    @autoreleasepool {
+        int sz = (int)(size + 0.5);
+        CTFontRef font = get_font(w, (int)face, sz);
+        NSString *ns = [NSString stringWithUTF8String:text];
+        if (!ns) return 0.0;
+        NSArray<NSString *> *paras = [ns componentsSeparatedByString:@"\n"];
+        NSDictionary *attrs = @{ (id)kCTFontAttributeName: (__bridge id)font };
+        CGFloat ascent = CTFontGetAscent(font);
+        float cur_y = (float)y;
+
+        for (NSString *para in paras) {
+            if (para.length == 0) {
+                cur_y += (float)line_h;
+                continue;
+            }
+            NSAttributedString *as = [[NSAttributedString alloc] initWithString:para attributes:attrs];
+            CTTypesetterRef ts = CTTypesetterCreateWithAttributedString((__bridge CFAttributedStringRef)as);
+            CFIndex len = (CFIndex)para.length;
+            CFIndex pos = 0;
+            while (pos < len) {
+                CFIndex cnt = CTTypesetterSuggestLineBreak(ts, pos, max_w);
+                if (cnt <= 0) cnt = 1;
+                if (do_draw && cur_y > -line_h * 2.0 && cur_y < w->height + line_h * 2.0) {
+                    CTLineRef line = CTTypesetterCreateLine(ts, CFRangeMake(pos, cnt));
+                    emit_ctline(w, line, (int)face, sz, (float)x, cur_y + (float)ascent, rgba);
+                    CFRelease(line);
+                }
+                pos += cnt;
+                cur_y += (float)line_h;
+            }
+            CFRelease(ts);
+        }
+        return (double)(cur_y - (float)y);
+    }
+}
+
+double arca_native_draw_text_wrapped(int64_t handle, const char *text, double x, double y, double max_w, double size, int64_t face, double line_h, int64_t rgba) {
+    return layout_text_wrapped_internal((ArcaMetalWin *)(intptr_t)handle, text, x, y, max_w, size, face, line_h, (uint32_t)rgba, 1);
+}
+
+double arca_native_measure_text_wrapped(int64_t handle, const char *text, double max_w, double size, int64_t face, double line_h) {
+    return layout_text_wrapped_internal((ArcaMetalWin *)(intptr_t)handle, text, 0.0, 0.0, max_w, size, face, line_h, 0, 0);
+}
+
+double arca_native_measure_text_width(const char *text, double font_size) {
+    @autoreleasepool {
+        if (!text || !text[0]) return 0.0;
+        NSFont *nf = [NSFont systemFontOfSize:(CGFloat)font_size weight:NSFontWeightRegular];
+        NSDictionary *attrs = @{ NSFontAttributeName: nf };
+        NSString *ns = [NSString stringWithUTF8String:text];
+        if (!ns) return 0.0;
+        NSAttributedString *as = [[NSAttributedString alloc] initWithString:ns attributes:attrs];
+        CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)as);
+        double w = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
+        CFRelease(line);
+        return w;
+    }
 }
 
 void arca_native_end_frame(int64_t handle) {
-    NativeMetalWin *w = (NativeMetalWin *)(intptr_t)handle;
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
     if (!w) return;
     @autoreleasepool {
         id<CAMetalDrawable> drawable = [w->layer nextDrawable];
         if (!drawable) return;
+
+        // Upload frame instance arrays to persistent shared GPU buffers
+        if (w->quad_count > 0) {
+            memcpy([w->quad_buf contents], w->quads, w->quad_count * sizeof(QuadInst));
+        }
+        if (w->glyph_count > 0) {
+            memcpy([w->glyph_buf contents], w->glyphs, w->glyph_count * sizeof(GlyphInst));
+        }
+        if (w->icon_inst_count > 0) {
+            memcpy([w->icon_buf contents], w->icon_insts, w->icon_inst_count * sizeof(GlyphInst));
+        }
+
         id<MTLCommandBuffer> cmd = [w->queue commandBuffer];
         MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
         rp.colorAttachments[0].texture = drawable.texture;
@@ -148,12 +872,48 @@ void arca_native_end_frame(int64_t handle) {
             ((c >> 8) & 255) / 255.0, (c & 255) / 255.0
         );
         id<MTLRenderCommandEncoder> enc = [cmd renderCommandEncoderWithDescriptor:rp];
-        if (w->quad_count > 0) {
-            [enc setRenderPipelineState:w->pipeline];
-            float vp[2] = { w->width, w->height };
-            [enc setVertexBytes:w->quads length:w->quad_count * sizeof(NativeQuad) atIndex:0];
-            [enc setVertexBytes:vp length:sizeof(vp) atIndex:1];
-            [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:w->quad_count];
+        float vp[2] = { w->width, w->height };
+        NSUInteger dw = drawable.texture.width;
+        NSUInteger dh = drawable.texture.height;
+        float sc = w->scale;
+        int clip_empty = 0;
+
+        for (uint32_t i = 0; i < w->op_count; i++) {
+            DrawOp *op = &w->ops[i];
+            if (op->kind == OP_CLIP) {
+                NSInteger sx = (NSInteger)floorf(op->cx * sc);
+                NSInteger sy = (NSInteger)floorf(op->cy * sc);
+                NSInteger sw = (NSInteger)ceilf(op->cw * sc);
+                NSInteger sh = (NSInteger)ceilf(op->ch * sc);
+                if (sx < 0) { sw += sx; sx = 0; }
+                if (sy < 0) { sh += sy; sy = 0; }
+                if (sx + sw > (NSInteger)dw) sw = (NSInteger)dw - sx;
+                if (sy + sh > (NSInteger)dh) sh = (NSInteger)dh - sy;
+                if (sw <= 0 || sh <= 0 || sx >= (NSInteger)dw || sy >= (NSInteger)dh) {
+                    clip_empty = 1;
+                } else {
+                    clip_empty = 0;
+                    MTLScissorRect sr = { (NSUInteger)sx, (NSUInteger)sy, (NSUInteger)sw, (NSUInteger)sh };
+                    [enc setScissorRect:sr];
+                }
+            } else if (!clip_empty && op->kind == OP_QUAD) {
+                [enc setRenderPipelineState:w->quad_pipe];
+                [enc setVertexBuffer:w->quad_buf offset:(NSUInteger)op->start * sizeof(QuadInst) atIndex:0];
+                [enc setVertexBytes:vp length:sizeof(vp) atIndex:1];
+                [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:op->count];
+            } else if (!clip_empty && op->kind == OP_GLYPH) {
+                [enc setRenderPipelineState:w->glyph_pipe];
+                [enc setVertexBuffer:w->glyph_buf offset:(NSUInteger)op->start * sizeof(GlyphInst) atIndex:0];
+                [enc setVertexBytes:vp length:sizeof(vp) atIndex:1];
+                [enc setFragmentTexture:w->glyph_atlas atIndex:0];
+                [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:op->count];
+            } else if (!clip_empty && op->kind == OP_ICON) {
+                [enc setRenderPipelineState:w->glyph_pipe];
+                [enc setVertexBuffer:w->icon_buf offset:(NSUInteger)op->start * sizeof(GlyphInst) atIndex:0];
+                [enc setVertexBytes:vp length:sizeof(vp) atIndex:1];
+                [enc setFragmentTexture:w->icon_atlas atIndex:0];
+                [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:op->count];
+            }
         }
         [enc endEncoding];
         [cmd presentDrawable:drawable];
@@ -161,41 +921,69 @@ void arca_native_end_frame(int64_t handle) {
     }
 }
 
+// Event kinds: 0=wake/idle, 1=close, 2=mouse_down, 3=mouse_up, 4=mouse_move, 5=scroll, 6=key_down, 7=resize
 int64_t arca_native_poll_event(int64_t handle) {
-    NativeMetalWin *w = (NativeMetalWin *)(intptr_t)handle;
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
     if (!w || w->closed) return 1;
     @autoreleasepool {
+        w->ev_dx = 0; w->ev_dy = 0; w->ev_key = 0; w->ev_mods = 0; w->ev_text[0] = '\0';
+        float prev_w = w->width, prev_h = w->height;
         NSEvent *ev = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate distantFuture] inMode:NSDefaultRunLoopMode dequeue:YES];
-        if (ev) {
-            [NSApp sendEvent:ev];
-            if (ev.type == NSEventTypeLeftMouseDown) return 2;
-            if (ev.type == NSEventTypeKeyDown) return 3;
+        if (!ev) return 0;
+
+        NSEventType t = ev.type;
+        NSPoint pt = [ev locationInWindow];
+        float ch = (float)w->window.contentView.bounds.size.height;
+        if (t == NSEventTypeMouseMoved || t == NSEventTypeLeftMouseDown || t == NSEventTypeLeftMouseUp || t == NSEventTypeLeftMouseDragged || t == NSEventTypeScrollWheel) {
+            w->ev_x = pt.x;
+            w->ev_y = ch - pt.y;
         }
+        if (t == NSEventTypeKeyDown) {
+            NSEventModifierFlags f = ev.modifierFlags;
+            int64_t mods = 0;
+            if (f & NSEventModifierFlagCommand) mods |= 1;
+            if (f & NSEventModifierFlagShift)   mods |= 2;
+            if (f & NSEventModifierFlagOption)  mods |= 4;
+            if (f & NSEventModifierFlagControl) mods |= 8;
+            w->ev_mods = mods;
+            w->ev_key = (int64_t)ev.keyCode;
+            if ((mods & 1) && ev.keyCode == 12) { w->closed = 1; return 1; } // Cmd+Q
+            NSString *chars = ev.characters;
+            if (chars && !(mods & 1) && !(mods & 8)) {
+                const char *u = [chars UTF8String];
+                if (u) { strncpy(w->ev_text, u, sizeof(w->ev_text) - 1); w->ev_text[sizeof(w->ev_text) - 1] = '\0'; }
+            }
+            return 6;
+        }
+        [NSApp sendEvent:ev];
         if (![w->window isVisible]) { w->closed = 1; return 1; }
+        NSRect b = w->window.contentView.bounds;
+        if (fabsf((float)b.size.width - prev_w) > 0.5f || fabsf((float)b.size.height - prev_h) > 0.5f) {
+            w->width = (float)b.size.width;
+            w->height = (float)b.size.height;
+            return 7;
+        }
+        if (t == NSEventTypeLeftMouseDown) return 2;
+        if (t == NSEventTypeLeftMouseUp)   return 3;
+        if (t == NSEventTypeMouseMoved || t == NSEventTypeLeftMouseDragged) return 4;
+        if (t == NSEventTypeScrollWheel) { w->ev_dx = ev.scrollingDeltaX; w->ev_dy = ev.scrollingDeltaY; return 5; }
         return 0;
     }
 }
 
+double arca_native_ev_x(int64_t h) { ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)h; return w ? w->ev_x : 0.0; }
+double arca_native_ev_y(int64_t h) { ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)h; return w ? w->ev_y : 0.0; }
+double arca_native_ev_dy(int64_t h) { ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)h; return w ? w->ev_dy : 0.0; }
+int64_t arca_native_ev_key(int64_t h) { ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)h; return w ? w->ev_key : 0; }
+int64_t arca_native_ev_mods(int64_t h) { ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)h; return w ? w->ev_mods : 0; }
+const char *arca_native_ev_text(int64_t h) { ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)h; return w ? w->ev_text : ""; }
+
 void arca_native_window_close(int64_t handle) {
-    NativeMetalWin *w = (NativeMetalWin *)(intptr_t)handle;
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
     if (!w) return;
     @autoreleasepool {
+        for (int f = 0; f < 4; f++) for (int s = 0; s < 64; s++) if (w->font_cache[f][s]) CFRelease(w->font_cache[f][s]);
         [w->window close];
         free(w);
-    }
-}
-
-double arca_native_measure_text_width(const char *text, double font_size) {
-    @autoreleasepool {
-        if (!text) return 0.0;
-        CTFontRef font = CTFontCreateWithName(CFSTR("SFProText-Regular"), (CGFloat)font_size, NULL);
-        if (!font) font = CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, (CGFloat)font_size, NULL);
-        NSDictionary *attrs = @{ (id)kCTFontAttributeName: (__bridge id)font };
-        NSAttributedString *astr = [[NSAttributedString alloc] initWithString:[NSString stringWithUTF8String:text] attributes:attrs];
-        CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)astr);
-        double w = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
-        CFRelease(line);
-        CFRelease(font);
-        return w;
     }
 }

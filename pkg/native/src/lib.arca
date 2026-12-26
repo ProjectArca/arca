@@ -1,19 +1,39 @@
-/// Unified Native Host Layer (`caps = ["Ffi", "Fs", "Process", "Tty", "Stdio"]`, `allow_ffi = true`):
-/// Apple Metal GPU + Interactive Window + CoreText + Cocoa Desktop OS + WKWebView + OS/Git + PTY + Stdio.
+/// Unified Native Host Layer (`caps = ["Ffi", "Fs", "Net", "Process", "Tty", "Stdio"]`, `allow_ffi = true`):
+/// Unified Apple Metal GPU Renderer (SDF Quads + Borders + CoreText R8 Atlas + Tabler SVG Icons + Clipping + Events),
+/// Async HTTPS/SSE Streaming, Cocoa Desktop OS APIs, WKWebView, and POSIX TTY/PTY.
 
 extern fn arca_native_metal_available() -> i64
 extern fn arca_native_window_open(title: string, width: i64, height: i64) -> i64
-extern fn arca_native_begin_frame(handle: i64, clear_rgba: i64)
-extern fn arca_native_push_quad(handle: i64, x: f64, y: f64, w: f64, h: f64, radius: f64, rgba: i64)
-extern fn arca_native_end_frame(handle: i64)
-extern fn arca_native_poll_event(handle: i64) -> i64
-extern fn arca_native_window_close(handle: i64)
+extern fn arca_native_win_width(h: i64) -> f64
+extern fn arca_native_win_height(h: i64) -> f64
+extern fn arca_native_begin_frame(h: i64, clear_rgba: i64)
+extern fn arca_native_push_quad(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, rgba: i64)
+extern fn arca_native_push_quad_ex(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, border_w: f64, fill_rgba: i64, border_rgba: i64)
+extern fn arca_native_push_clip(h: i64, x: f64, y: f64, w: f64, hh: f64)
+extern fn arca_native_pop_clip(h: i64)
+extern fn arca_native_load_svg_icon(h: i64, icon_id: i64, svg_path: string) -> i64
+extern fn arca_native_draw_icon(h: i64, icon_id: i64, x: f64, y: f64, size: f64, rgba: i64)
+extern fn arca_native_draw_text(h: i64, text: string, x: f64, y: f64, size: f64, face: i64, rgba: i64)
+extern fn arca_native_draw_text_wrapped(h: i64, text: string, x: f64, y: f64, max_w: f64, size: f64, face: i64, line_h: f64, rgba: i64) -> f64
+extern fn arca_native_measure_text_wrapped(h: i64, text: string, max_w: f64, size: f64, face: i64, line_h: f64) -> f64
 extern fn arca_native_measure_text_width(text: string, font_size: f64) -> f64
+extern fn arca_native_end_frame(h: i64)
+extern fn arca_native_poll_event(h: i64) -> i64
+extern fn arca_native_ev_x(h: i64) -> f64
+extern fn arca_native_ev_y(h: i64) -> f64
+extern fn arca_native_ev_dy(h: i64) -> f64
+extern fn arca_native_ev_key(h: i64) -> i64
+extern fn arca_native_ev_mods(h: i64) -> i64
+extern fn arca_native_ev_text(h: i64) -> string
+extern fn arca_native_window_close(h: i64)
+
 extern fn arca_native_clipboard_write(text: string) -> i64
+extern fn arca_native_clipboard_read() -> string
 extern fn arca_native_clipboard_change_count() -> i64
 extern fn arca_native_set_dock_badge(label: string) -> i64
 extern fn arca_native_is_dark_mode() -> i64
 extern fn arca_native_open_url(url: string) -> i64
+extern fn arca_native_open_file_dialog_path(title: string) -> string
 extern fn arca_native_webview_create(width: i64, height: i64) -> i64
 extern fn arca_native_term_enter_raw() -> i64
 extern fn arca_native_term_leave_raw() -> i64
@@ -26,27 +46,45 @@ extern fn arca_native_file_exists(path: string) -> i64
 extern fn arca_native_exec_capture(cmd: string) -> string
 extern fn arca_native_read_stdin_line() -> string
 extern fn arca_native_write_stdout_line(line: string) -> i64
-extern fn arca_native_ui_button(win_h: i64, action_id: i64, title: string, x: f64, y: f64, w: f64, h: f64) -> i64
-extern fn arca_native_ui_label(win_h: i64, text: string, x: f64, y: f64, w: f64, h: f64, size: f64) -> i64
-extern fn arca_native_ui_input(win_h: i64, action_id: i64, placeholder: string, x: f64, y: f64, w: f64, h: f64) -> i64
-extern fn arca_native_ui_textview(win_h: i64, x: f64, y: f64, w: f64, h: f64) -> i64
-extern fn arca_native_ui_set_text(widget_h: i64, text: string)
-extern fn arca_native_ui_get_text(widget_h: i64) -> string
-extern fn arca_native_ui_take_action() -> i64
+extern fn arca_native_http_stream_open(url: string, auth: string, body: string) -> i64
+extern fn arca_native_http_stream_has_line(h: i64) -> i64
+extern fn arca_native_http_stream_poll_line(h: i64) -> string
+extern fn arca_native_http_stream_status(h: i64) -> i64
+extern fn arca_native_http_stream_error(h: i64) -> string
+extern fn arca_native_http_stream_close(h: i64)
 
 export fn metal_available() -> bool needs { Ffi } { return arca_native_metal_available() == 1 }
 export fn window_open(title: string, width: i64, height: i64) -> i64 needs { Ffi } { return arca_native_window_open(title, width, height) }
-export fn begin_frame(handle: i64, clear_rgba: i64) needs { Ffi } { arca_native_begin_frame(handle, clear_rgba) }
-export fn push_quad(handle: i64, x: f64, y: f64, w: f64, h: f64, radius: f64, rgba: i64) needs { Ffi } { arca_native_push_quad(handle, x, y, w, h, radius, rgba) }
-export fn end_frame(handle: i64) needs { Ffi } { arca_native_end_frame(handle) }
-export fn poll_event(handle: i64) -> i64 needs { Ffi } { return arca_native_poll_event(handle) }
-export fn window_close(handle: i64) needs { Ffi } { arca_native_window_close(handle) }
+export fn win_width(h: i64) -> f64 needs { Ffi } { return arca_native_win_width(h) }
+export fn win_height(h: i64) -> f64 needs { Ffi } { return arca_native_win_height(h) }
+export fn begin_frame(h: i64, clear_rgba: i64) needs { Ffi } { arca_native_begin_frame(h, clear_rgba) }
+export fn push_quad(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, rgba: i64) needs { Ffi } { arca_native_push_quad(h, x, y, w, hh, radius, rgba) }
+export fn push_quad_ex(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, border_w: f64, fill_rgba: i64, border_rgba: i64) needs { Ffi } { arca_native_push_quad_ex(h, x, y, w, hh, radius, border_w, fill_rgba, border_rgba) }
+export fn push_clip(h: i64, x: f64, y: f64, w: f64, hh: f64) needs { Ffi } { arca_native_push_clip(h, x, y, w, hh) }
+export fn pop_clip(h: i64) needs { Ffi } { arca_native_pop_clip(h) }
+export fn load_svg_icon(h: i64, icon_id: i64, svg_path: string) -> bool needs { Ffi, Fs } { return arca_native_load_svg_icon(h, icon_id, svg_path) == 1 }
+export fn draw_icon(h: i64, icon_id: i64, x: f64, y: f64, size: f64, rgba: i64) needs { Ffi } { arca_native_draw_icon(h, icon_id, x, y, size, rgba) }
+export fn draw_text(h: i64, text: string, x: f64, y: f64, size: f64, face: i64, rgba: i64) needs { Ffi } { arca_native_draw_text(h, text, x, y, size, face, rgba) }
+export fn draw_text_wrapped(h: i64, text: string, x: f64, y: f64, max_w: f64, size: f64, face: i64, line_h: f64, rgba: i64) -> f64 needs { Ffi } { return arca_native_draw_text_wrapped(h, text, x, y, max_w, size, face, line_h, rgba) }
+export fn measure_text_wrapped(h: i64, text: string, max_w: f64, size: f64, face: i64, line_h: f64) -> f64 needs { Ffi } { return arca_native_measure_text_wrapped(h, text, max_w, size, face, line_h) }
 export fn measure_text_width(text: string, font_size: f64) -> f64 needs { Ffi } { return arca_native_measure_text_width(text, font_size) }
+export fn end_frame(h: i64) needs { Ffi } { arca_native_end_frame(h) }
+export fn poll_event(h: i64) -> i64 needs { Ffi } { return arca_native_poll_event(h) }
+export fn ev_x(h: i64) -> f64 needs { Ffi } { return arca_native_ev_x(h) }
+export fn ev_y(h: i64) -> f64 needs { Ffi } { return arca_native_ev_y(h) }
+export fn ev_dy(h: i64) -> f64 needs { Ffi } { return arca_native_ev_dy(h) }
+export fn ev_key(h: i64) -> i64 needs { Ffi } { return arca_native_ev_key(h) }
+export fn ev_mods(h: i64) -> i64 needs { Ffi } { return arca_native_ev_mods(h) }
+export fn ev_text(h: i64) -> string needs { Ffi } { return arca_native_ev_text(h) }
+export fn window_close(h: i64) needs { Ffi } { arca_native_window_close(h) }
+
 export fn clipboard_write(text: string) -> bool needs { Ffi } { return arca_native_clipboard_write(text) == 1 }
+export fn clipboard_read() -> string needs { Ffi } { return arca_native_clipboard_read() }
 export fn clipboard_change_count() -> i64 needs { Ffi } { return arca_native_clipboard_change_count() }
 export fn set_dock_badge(label: string) -> bool needs { Ffi } { return arca_native_set_dock_badge(label) == 1 }
 export fn is_dark_mode() -> bool needs { Ffi } { return arca_native_is_dark_mode() == 1 }
 export fn open_url(url: string) -> bool needs { Ffi } { return arca_native_open_url(url) == 1 }
+export fn open_file_dialog_path(title: string) -> string needs { Ffi, Fs } { return arca_native_open_file_dialog_path(title) }
 export fn webview_create(width: i64, height: i64) -> bool needs { Ffi } { return arca_native_webview_create(width, height) == 1 }
 export fn term_enter_raw() -> bool needs { Tty } { return arca_native_term_enter_raw() == 1 }
 export fn term_leave_raw() -> bool needs { Tty } { return arca_native_term_leave_raw() == 1 }
@@ -59,24 +97,6 @@ export fn file_exists(path: string) -> bool needs { Fs } { return arca_native_fi
 export fn exec_capture(cmd: string) -> string needs { Process } { return arca_native_exec_capture(cmd) }
 export fn read_stdin_line() -> string needs { Stdio } { return arca_native_read_stdin_line() }
 export fn write_stdout_line(line: string) -> bool needs { Stdio } { return arca_native_write_stdout_line(line) == 1 }
-export fn ui_button(win_h: i64, action_id: i64, title: string, x: f64, y: f64, w: f64, h: f64) -> i64 needs { Ffi } { return arca_native_ui_button(win_h, action_id, title, x, y, w, h) }
-export fn ui_label(win_h: i64, text: string, x: f64, y: f64, w: f64, h: f64, size: f64) -> i64 needs { Ffi } { return arca_native_ui_label(win_h, text, x, y, w, h, size) }
-export fn ui_input(win_h: i64, action_id: i64, placeholder: string, x: f64, y: f64, w: f64, h: f64) -> i64 needs { Ffi } { return arca_native_ui_input(win_h, action_id, placeholder, x, y, w, h) }
-export fn ui_textview(win_h: i64, x: f64, y: f64, w: f64, h: f64) -> i64 needs { Ffi } { return arca_native_ui_textview(win_h, x, y, w, h) }
-export fn ui_set_text(widget_h: i64, text: string) needs { Ffi } { arca_native_ui_set_text(widget_h, text) }
-export fn ui_get_text(widget_h: i64) -> string needs { Ffi } { return arca_native_ui_get_text(widget_h) }
-export fn ui_take_action() -> i64 needs { Ffi } { return arca_native_ui_take_action() }
-extern fn arca_native_clipboard_read() -> string
-extern fn arca_native_open_file_dialog_path(title: string) -> string
-extern fn arca_native_http_stream_open(url: string, auth: string, body: string) -> i64
-extern fn arca_native_http_stream_has_line(h: i64) -> i64
-extern fn arca_native_http_stream_poll_line(h: i64) -> string
-extern fn arca_native_http_stream_status(h: i64) -> i64
-extern fn arca_native_http_stream_error(h: i64) -> string
-extern fn arca_native_http_stream_close(h: i64)
-
-export fn clipboard_read() -> string needs { Ffi } { return arca_native_clipboard_read() }
-export fn open_file_dialog_path(title: string) -> string needs { Ffi, Fs } { return arca_native_open_file_dialog_path(title) }
 export fn http_stream_open(url: string, auth: string, body: string) -> i64 needs { Net } { return arca_native_http_stream_open(url, auth, body) }
 export fn http_stream_has_line(h: i64) -> bool needs { Net } { return arca_native_http_stream_has_line(h) != 0 }
 export fn http_stream_poll_line(h: i64) -> string needs { Net } { return arca_native_http_stream_poll_line(h) }
