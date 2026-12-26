@@ -3,7 +3,7 @@
 /// with Blood's deterministic sans-I/O headless testability and real GPU-ready
 /// layout, hit-testing, scroll clamping, popover positioning, and text-input helpers.
 
-import { len as str_len, left as str_left, right as str_right, replace as str_replace } from "std/string"
+import { len as str_len, left as str_left, right as str_right, replace as str_replace, lower as str_lower, sub as str_sub, find as str_find, eq as str_eq } from "std/string"
 
 // ─── 1. Reactive Signals & Animations ────────────────────────────────────────
 
@@ -128,6 +128,43 @@ export fn key_c() -> i64 { return 8 }
 export fn key_v() -> i64 { return 9 }
 export fn key_k() -> i64 { return 40 }
 export fn key_n() -> i64 { return 45 }
+export fn key_f() -> i64 { return 3 }
+export fn key_z() -> i64 { return 6 }
+export fn key_w() -> i64 { return 13 }
+export fn key_e() -> i64 { return 14 }
+export fn key_j() -> i64 { return 38 }
+export fn key_slash() -> i64 { return 44 }
+
+/// Case-insensitive fuzzy match score for Command Palette & Search (`>= 0` match, `-1` no match).
+export fn fuzzy_score(query: string, candidate: string) -> i64 {
+    let q = str_lower(query)
+    let c = str_lower(candidate)
+    let qn = str_len(q)
+    let cn = str_len(c)
+    if qn == 0 { return 100 }
+    if cn == 0 || qn > cn { return -1 }
+    let exact_pos = str_find(c, q)
+    if exact_pos == 0 { return 1000 - cn }
+    if exact_pos > 0 { return 600 - exact_pos * 2 - cn }
+    // Ordered subsequence fuzzy match
+    let mut qi = 0
+    let mut ci = 0
+    let mut streak = 0
+    let mut score = 0
+    while qi < qn && ci < cn {
+        if str_eq(str_sub(q, qi, qi + 1), str_sub(c, ci, ci + 1)) {
+            streak = streak + 1
+            score = score + 10 + streak * 5
+            if ci == 0 { score = score + 20 }
+            qi = qi + 1
+        } else {
+            streak = 0
+        }
+        ci = ci + 1
+    }
+    if qi < qn { return -1 }
+    return score - (cn - qn)
+}
 
 export fn mod_cmd() -> i64 { return 1 }
 export fn mod_shift() -> i64 { return 2 }

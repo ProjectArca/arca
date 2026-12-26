@@ -1,0 +1,170 @@
+/// Pure sans-I/O Markdown Block Parser (`caps = []`) for Arca `pkg/ui`.
+/// Parses chat & documentation Markdown into structured blocks:
+///   0 = Paragraph, 1 = H1, 2 = H2, 3 = H3, 4 = Fenced Code (with lang),
+///   5 = Bullet Item, 6 = Numbered Item, 7 = Blockquote, 8 = Divider, 9 = Table Row.
+
+import {
+    len as str_len, sub as str_sub, slice as str_slice, trim as str_trim,
+    starts_with, replace as str_replace, split_count, split, eq as str_eq
+} from "std/string"
+import { Vec, StringVec } from "std/collections"
+
+export fn md_kind_para() -> i64 { return 0 }
+export fn md_kind_h1() -> i64 { return 1 }
+export fn md_kind_h2() -> i64 { return 2 }
+export fn md_kind_h3() -> i64 { return 3 }
+export fn md_kind_code() -> i64 { return 4 }
+export fn md_kind_bullet() -> i64 { return 5 }
+export fn md_kind_number() -> i64 { return 6 }
+export fn md_kind_quote() -> i64 { return 7 }
+export fn md_kind_hr() -> i64 { return 8 }
+export fn md_kind_table() -> i64 { return 9 }
+
+export struct MdDoc {
+    kinds: Vec,
+    langs: StringVec,
+    texts: StringVec
+}
+
+fn is_digit_byte(s: string, idx: i64) -> bool {
+    let ch = str_sub(s, idx, idx + 1)
+    return str_eq(ch, "0") || str_eq(ch, "1") || str_eq(ch, "2") || str_eq(ch, "3") || str_eq(ch, "4") ||
+           str_eq(ch, "5") || str_eq(ch, "6") || str_eq(ch, "7") || str_eq(ch, "8") || str_eq(ch, "9")
+}
+
+fn is_numbered_prefix(line: string) -> bool {
+    let n = str_len(line)
+    if n < 3 { return false }
+    let mut i = 0
+    while i < n && i < 4 && is_digit_byte(line, i) { i = i + 1 }
+    if i == 0 || i + 1 >= n { return false }
+    return str_eq(str_sub(line, i, i + 2), ". ")
+}
+
+fn is_hr_line(t: string) -> bool {
+    return str_eq(t, "---") || str_eq(t, "***") || str_eq(t, "___") ||
+           starts_with(t, "----") || starts_with(t, "****")
+}
+
+fn is_table_sep(t: string) -> bool {
+    if !starts_with(t, "|") { return false }
+    let stripped = str_replace(str_replace(str_replace(str_replace(t, "|", ""), "-", ""), ":", ""), " ", "")
+    return str_len(stripped) == 0
+}
+
+/// Strip markdown bold/italic markers (`**`, `__`) while keeping clean readable text.
+export fn md_clean_inline(s: string) -> string {
+    return str_replace(str_replace(s, "**", ""), "__", "")
+}
+
+/// Parse `src` into a `MdDoc` of typed blocks. Caller must call `doc.free()`.
+export fn parse_markdown(src: string) -> MdDoc {
+    let kinds = Vec.new()
+    let langs = StringVec.new()
+    let texts = StringVec.new()
+
+    let clean = str_replace(str_replace(src, "\r\n", "\n"), "\r", "\n")
+    let n_lines = split_count(clean, "\n")
+
+    let mut in_code = false
+    let mut code_lang = ""
+    let mut code_buf = ""
+    let mut para_buf = ""
+
+    let mut i = 0
+    while i < n_lines {
+        let raw_line = split(clean, "\n", i)
+        let t = str_trim(raw_line)
+
+        if in_code {
+            if starts_with(t, "```") {
+                kinds.push(4)
+                langs.push(code_lang)
+                texts.push(code_buf)
+                in_code = false
+                code_lang = ""
+                code_buf = ""
+            } else {
+                if str_len(code_buf) > 0 { code_buf = code_buf + "\n" + raw_line }
+                else { code_buf = raw_line }
+            }
+            i = i + 1
+            continue
+        }
+
+        if starts_with(t, "```") {
+            if str_len(para_buf) > 0 {
+                kinds.push(0); langs.push(""); texts.push(para_buf)
+                para_buf = ""
+            }
+            in_code = true
+            code_lang = str_trim(str_slice(t, 3))
+            code_buf = ""
+            i = i + 1
+            continue
+        }
+
+        if str_len(t) == 0 {
+            if str_len(para_buf) > 0 {
+                kinds.push(0); langs.push(""); texts.push(para_buf)
+                para_buf = ""
+            }
+            i = i + 1
+            continue
+        }
+
+        if starts_with(t, "### ") {
+            if str_len(para_buf) > 0 { kinds.push(0); langs.push(""); texts.push(para_buf); para_buf = "" }
+            kinds.push(3); langs.push(""); texts.push(md_clean_inline(str_slice(t, 4)))
+        } else if starts_with(t, "## ") {
+            if str_len(para_buf) > 0 { kinds.push(0); langs.push(""); texts.push(para_buf); para_buf = "" }
+            kinds.push(2); langs.push(""); texts.push(md_clean_inline(str_slice(t, 3)))
+        } else if starts_with(t, "# ") {
+            if str_len(para_buf) > 0 { kinds.push(0); langs.push(""); texts.push(para_buf); para_buf = "" }
+            kinds.push(1); langs.push(""); texts.push(md_clean_inline(str_slice(t, 2)))
+        } else if is_hr_line(t) {
+            if str_len(para_buf) > 0 { kinds.push(0); langs.push(""); texts.push(para_buf); para_buf = "" }
+            kinds.push(8); langs.push(""); texts.push("")
+        } else if starts_with(t, "> ") {
+            if str_len(para_buf) > 0 { kinds.push(0); langs.push(""); texts.push(para_buf); para_buf = "" }
+            kinds.push(7); langs.push(""); texts.push(md_clean_inline(str_slice(t, 2)))
+        } else if starts_with(t, "- ") || starts_with(t, "* ") {
+            if str_len(para_buf) > 0 { kinds.push(0); langs.push(""); texts.push(para_buf); para_buf = "" }
+            kinds.push(5); langs.push(""); texts.push(md_clean_inline(str_slice(t, 2)))
+        } else if is_numbered_prefix(t) {
+            if str_len(para_buf) > 0 { kinds.push(0); langs.push(""); texts.push(para_buf); para_buf = "" }
+            kinds.push(6); langs.push(""); texts.push(md_clean_inline(t))
+        } else if starts_with(t, "|") {
+            if str_len(para_buf) > 0 { kinds.push(0); langs.push(""); texts.push(para_buf); para_buf = "" }
+            if !is_table_sep(t) {
+                kinds.push(9); langs.push(""); texts.push(md_clean_inline(t))
+            }
+        } else {
+            let cleaned = md_clean_inline(raw_line)
+            if str_len(para_buf) > 0 { para_buf = para_buf + "\n" + cleaned }
+            else { para_buf = cleaned }
+        }
+        i = i + 1
+    }
+
+    if in_code {
+        kinds.push(4); langs.push(code_lang); texts.push(code_buf)
+    }
+    if str_len(para_buf) > 0 {
+        kinds.push(0); langs.push(""); texts.push(para_buf)
+    }
+
+    MdDoc { kinds: kinds, langs: langs, texts: texts }
+}
+
+extend MdDoc {
+    export fn len(self) -> i64 { return self.kinds.len() }
+    export fn kind(self, idx: i64) -> i64 { return self.kinds.get(idx) }
+    export fn lang(self, idx: i64) -> string { return self.langs.get(idx) }
+    export fn text(self, idx: i64) -> string { return self.texts.get(idx) }
+    export fn free(self) {
+        self.kinds.free()
+        self.langs.free()
+        self.texts.free()
+    }
+}

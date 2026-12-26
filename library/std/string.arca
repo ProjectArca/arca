@@ -30,6 +30,8 @@ extern fn arca_str_left(s: string, n: i64) -> string
 extern fn arca_str_right(s: string, n: i64) -> string
 extern fn arca_str_count(s: string, sub: string) -> i64
 extern fn arca_str_repeat_copy(s: string, n: i64) -> string
+extern fn arca_str_insert_at(s: string, pos: i64, ins: string) -> string
+extern fn arca_str_remove_range(s: string, start: i64, end: i64) -> string
 extern fn arca_i64_to_str_copy(n: i64) -> string
 
 // Number of bytes in `s`.
@@ -138,6 +140,16 @@ export fn replace(s: string, from: string, to: string) -> string {
 // `s` repeated `n` times.
 export fn repeat(s: string, n: i64) -> string {
   arca_str_repeat_copy(s, n)
+}
+
+// `s` with `ins` inserted at byte offset `pos`.
+export fn insert_at(s: string, pos: i64, ins: string) -> string {
+  arca_str_insert_at(s, pos, ins)
+}
+
+// `s` with bytes in `[start, end)` removed.
+export fn remove_range(s: string, start: i64, end: i64) -> string {
+  arca_str_remove_range(s, start, end)
 }
 
 // `s` with ASCII letters in lower case.

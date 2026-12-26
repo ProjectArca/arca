@@ -65,9 +65,32 @@ int64_t arca_native_pty_spawn(const char *shell, int64_t cols, int64_t rows) {
     return (int64_t)master_fd;
 }
 
+extern void *arca_scratch_alloc(size_t n);
+
 int64_t arca_native_pty_write(int64_t fd, const char *data) {
     if (fd < 0 || !data) return -1;
     return (int64_t)write((int)fd, data, strlen(data));
+}
+
+const char *arca_native_pty_read(int64_t fd) {
+    if (fd < 0) return "";
+    char tmp[4096];
+    ssize_t n = read((int)fd, tmp, sizeof(tmp) - 1);
+    if (n <= 0) return "";
+    char *out = (char *)arca_scratch_alloc((size_t)n + 1);
+    if (!out) return "";
+    memcpy(out, tmp, (size_t)n);
+    out[n] = '\0';
+    return out;
+}
+
+int64_t arca_native_pty_resize(int64_t fd, int64_t cols, int64_t rows) {
+    if (fd < 0 || cols <= 0 || rows <= 0) return 0;
+    struct winsize ws;
+    memset(&ws, 0, sizeof(ws));
+    ws.ws_col = (unsigned short)cols;
+    ws.ws_row = (unsigned short)rows;
+    return ioctl((int)fd, TIOCSWINSZ, &ws) == 0 ? 1 : 0;
 }
 
 void arca_native_pty_close(int64_t fd) {

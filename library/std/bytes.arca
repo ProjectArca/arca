@@ -29,6 +29,16 @@ extern fn arca_bytes_to_hex(h: i64) -> string
 extern fn arca_bytes_to_str(h: i64) -> string
 extern fn arca_crc16_modbus(h: i64) -> u16
 extern fn arca_crc32_ieee(h: i64) -> u32
+extern fn arca_bytes_alloc_zero(n: i64) -> i64
+extern fn arca_bytes_raw_ptr(h: i64) -> i64
+extern fn arca_bytes_clone(h: i64) -> i64
+extern fn arca_bytes_copy_from(dst_h: i64, src_h: i64)
+extern fn arca_bytes_set_u8(h: i64, idx: i64, v: i32)
+extern fn arca_bytes_fill_rgba(h: i64, w: i64, hh: i64, rgba: i64)
+extern fn arca_bytes_stamp_circle(h: i64, w: i64, hh: i64, cx: f64, cy: f64, radius: f64, rgba: i64, hardness: f64, mode: i64)
+extern fn arca_bytes_flood_fill(h: i64, w: i64, hh: i64, sx: i64, sy: i64, rgba: i64, tol: i64)
+extern fn arca_bytes_get_pixel_rgba(h: i64, w: i64, hh: i64, x: i64, y: i64) -> i64
+extern fn arca_bytes_blend_layer(dst_h: i64, src_h: i64, w: i64, hh: i64, opacity: f64, blend_mode: i64)
 
 export struct ByteBuf {
   handle: i64
@@ -37,6 +47,46 @@ export struct ByteBuf {
 extend ByteBuf {
   export fn new() -> ByteBuf {
     ByteBuf { handle: arca_bytes_new() }
+  }
+
+  export fn alloc_zero(n: i64) -> ByteBuf {
+    ByteBuf { handle: arca_bytes_alloc_zero(n) }
+  }
+
+  export fn raw_ptr(self) -> i64 {
+    arca_bytes_raw_ptr(self.handle)
+  }
+
+  export fn clone(self) -> ByteBuf {
+    ByteBuf { handle: arca_bytes_clone(self.handle) }
+  }
+
+  export fn copy_from(self, src: ByteBuf) {
+    arca_bytes_copy_from(self.handle, src.handle)
+  }
+
+  export fn set_u8(self, idx: i64, v: i32) {
+    arca_bytes_set_u8(self.handle, idx, v)
+  }
+
+  export fn fill_rgba(self, w: i64, hh: i64, rgba: i64) {
+    arca_bytes_fill_rgba(self.handle, w, hh, rgba)
+  }
+
+  export fn stamp_circle(self, w: i64, hh: i64, cx: f64, cy: f64, radius: f64, rgba: i64, hardness: f64, mode: i64) {
+    arca_bytes_stamp_circle(self.handle, w, hh, cx, cy, radius, rgba, hardness, mode)
+  }
+
+  export fn flood_fill(self, w: i64, hh: i64, sx: i64, sy: i64, rgba: i64, tol: i64) {
+    arca_bytes_flood_fill(self.handle, w, hh, sx, sy, rgba, tol)
+  }
+
+  export fn get_pixel_rgba(self, w: i64, hh: i64, x: i64, y: i64) -> i64 {
+    arca_bytes_get_pixel_rgba(self.handle, w, hh, x, y)
+  }
+
+  export fn blend_over(self, src: ByteBuf, w: i64, hh: i64, opacity: f64, blend_mode: i64) {
+    arca_bytes_blend_layer(self.handle, src.handle, w, hh, opacity, blend_mode)
   }
 
   export fn from_str(s: string) -> ByteBuf {

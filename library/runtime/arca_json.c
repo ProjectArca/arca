@@ -170,7 +170,7 @@ const char* arca_json_get(const char* json, const char* key) {
                 if (!out) return "";
                 const char* q = start;
                 const char* done = NULL;
-                if (!read_string(&q, out, cap, &done)) { free(out); return ""; }
+                if (!read_string(&q, out, cap, &done)) { return ""; }
                 return out;
             }
             return raw(start, end);
@@ -288,7 +288,7 @@ const char* arca_json_array_get(const char* json, int64_t index) {
 const char* arca_json_escape(const char* s) {
     if (!s) return own("");
     size_t n = strlen(s);
-    char* out = (char*)malloc(n * 6 + 1);
+    char* out = (char*)arca_scratch_alloc(n * 6 + 1);
     if (!out) return "";
     size_t j = 0;
     for (size_t i = 0; i < n; i++) {
@@ -308,7 +308,7 @@ const char* arca_json_escape(const char* s) {
 const char* arca_json_quote(const char* s) {
     const char* body = arca_json_escape(s);
     size_t blen = strlen(body);
-    char* out = (char*)malloc(blen + 3);
+    char* out = (char*)arca_scratch_alloc(blen + 3);
     if (!out) return "\"\"";
     out[0] = '"';
     memcpy(out + 1, body, blen);
@@ -325,7 +325,7 @@ static int is_unreserved(unsigned char c) {
  * and a space becomes `+`. */
 const char* arca_url_encode(const char* s) {
     if (!s) return own("");
-    char* out = (char*)malloc(strlen(s) * 3 + 1);
+    char* out = (char*)arca_scratch_alloc(strlen(s) * 3 + 1);
     if (!out) return "";
     size_t j = 0;
     for (size_t i = 0; s[i]; i++) {
@@ -341,14 +341,14 @@ const char* arca_url_encode(const char* s) {
 /* The inverse of `arca_url_encode`. A malformed escape is copied as it is. */
 const char* arca_url_decode(const char* s) {
     if (!s) return own("");
-    char* out = (char*)malloc(strlen(s) + 1);
+    char* out = (char*)arca_scratch_alloc(strlen(s) + 1);
     if (!out) return "";
     size_t j = 0;
     for (size_t i = 0; s[i]; i++) {
         if (s[i] == '%' && isxdigit((unsigned char)s[i + 1]) && isxdigit((unsigned char)s[i + 2])) {
             char hex[3] = { s[i + 1], s[i + 2], '\0' };
             unsigned long val = strtoul(hex, NULL, 16);
-            if (val == 0) { free(out); return own(""); }
+            if (val == 0) { return own(""); }
             out[j++] = (char)val;
             i += 2;
         } else if (s[i] == '+') {

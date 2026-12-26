@@ -1,0 +1,283 @@
+/// Pure sans-I/O Cursor-Aware Multi-Line TextBuffer (`caps = []`) for Arca `pkg/ui`.
+/// Supports arrow navigation, click-to-caret, mid-line insert/delete, Enter/Tab,
+/// Undo/Redo snapshots, and substring Find.
+
+import {
+    len as str_len, sub as str_sub, slice as str_slice, replace as str_replace,
+    split_count, split, remove_range, find as str_find, lower as str_lower
+} from "std/string"
+import { StringVec } from "std/collections"
+import { has_mod, is_control_key } from "./lib"
+
+export struct TextBuffer {
+    lines: StringVec,
+    cursor_line: i64,
+    cursor_col: i64,
+    dirty: bool,
+    undo_stack: StringVec,
+    redo_stack: StringVec
+}
+
+fn load_lines_into(sv: StringVec, text: string) {
+    sv.clear()
+    let clean = str_replace(str_replace(text, "\r\n", "\n"), "\r", "\n")
+    let n = split_count(clean, "\n")
+    let mut i = 0
+    while i < n {
+        sv.push(split(clean, "\n", i))
+        i = i + 1
+    }
+    if sv.len() == 0 { sv.push("") }
+}
+
+export fn text_buffer_from(text: string) -> TextBuffer {
+    let lines = StringVec.new()
+    load_lines_into(lines, text)
+    TextBuffer {
+        lines: lines,
+        cursor_line: 0,
+        cursor_col: 0,
+        dirty: false,
+        undo_stack: StringVec.new(),
+        redo_stack: StringVec.new()
+    }
+}
+
+extend TextBuffer {
+    export fn line_count(self) -> i64 { return self.lines.len() }
+
+    export fn line_at(self, idx: i64) -> string {
+        if idx < 0 || idx >= self.lines.len() { return "" }
+        return self.lines.get(idx)
+    }
+
+    export fn to_text(self) -> string {
+        let mut out = ""
+        let n = self.lines.len()
+        let mut i = 0
+        while i < n {
+            if i > 0 { out = out + "\n" }
+            out = out + self.lines.get(i)
+            i = i + 1
+        }
+        return out
+    }
+
+    export fn push_undo(self) {
+        if self.undo_stack.len() > 64 {
+            // Keep bounded memory: retain last 32 snapshots
+            let tmp = StringVec.new()
+            let mut i = self.undo_stack.len() - 32
+            while i < self.undo_stack.len() {
+                tmp.push(self.undo_stack.get(i))
+                i = i + 1
+            }
+            self.undo_stack.clear()
+            let mut j = 0
+            while j < tmp.len() {
+                self.undo_stack.push(tmp.get(j))
+                j = j + 1
+            }
+            tmp.free()
+        }
+        self.undo_stack.push(self.to_text())
+        self.redo_stack.clear()
+    }
+
+    export fn set_cursor(self, line: i64, col: i64) -> TextBuffer {
+        let lc = self.lines.len()
+        let mut nl = line
+        if nl < 0 { nl = 0 }
+        if nl >= lc { nl = lc - 1 }
+        let ll = str_len(self.lines.get(nl))
+        let mut nc = col
+        if nc < 0 { nc = 0 }
+        if nc > ll { nc = ll }
+        TextBuffer {
+            lines: self.lines, cursor_line: nl, cursor_col: nc,
+            dirty: self.dirty, undo_stack: self.undo_stack, redo_stack: self.redo_stack
+        }
+    }
+
+    export fn insert_str(self, ins: string) -> TextBuffer {
+        if str_len(ins) == 0 { return self }
+        self.push_undo()
+        let clean = str_replace(str_replace(ins, "\r\n", "\n"), "\r", "\n")
+        let parts = split_count(clean, "\n")
+        let cur = self.lines.get(self.cursor_line)
+        let before = str_sub(cur, 0, self.cursor_col)
+        let after = str_slice(cur, self.cursor_col)
+
+        if parts == 1 {
+            self.lines.set(self.cursor_line, before + clean + after)
+            return TextBuffer {
+                lines: self.lines, cursor_line: self.cursor_line, cursor_col: self.cursor_col + str_len(clean),
+                dirty: true, undo_stack: self.undo_stack, redo_stack: self.redo_stack
+            }
+        }
+
+        // Multi-line insert: rebuild lines cleanly
+        let next = StringVec.new()
+        let mut i = 0
+        while i < self.cursor_line {
+            next.push(self.lines.get(i))
+            i = i + 1
+        }
+        next.push(before + split(clean, "\n", 0))
+        let mut p = 1
+        while p < parts - 1 {
+            next.push(split(clean, "\n", p))
+            p = p + 1
+        }
+        let last_part = split(clean, "\n", parts - 1)
+        next.push(last_part + after)
+        let mut k = self.cursor_line + 1
+        while k < self.lines.len() {
+            next.push(self.lines.get(k))
+            k = k + 1
+        }
+        self.lines.clear()
+        let mut m = 0
+        while m < next.len() {
+            self.lines.push(next.get(m))
+            m = m + 1
+        }
+        next.free()
+        TextBuffer {
+            lines: self.lines,
+            cursor_line: self.cursor_line + parts - 1,
+            cursor_col: str_len(last_part),
+            dirty: true,
+            undo_stack: self.undo_stack,
+            redo_stack: self.redo_stack
+        }
+    }
+
+    export fn backspace(self) -> TextBuffer {
+        if self.cursor_col > 0 {
+            self.push_undo()
+            let cur = self.lines.get(self.cursor_line)
+            self.lines.set(self.cursor_line, remove_range(cur, self.cursor_col - 1, self.cursor_col))
+            return TextBuffer {
+                lines: self.lines, cursor_line: self.cursor_line, cursor_col: self.cursor_col - 1,
+                dirty: true, undo_stack: self.undo_stack, redo_stack: self.redo_stack
+            }
+        }
+        if self.cursor_line == 0 { return self }
+        self.push_undo()
+        let prev = self.lines.get(self.cursor_line - 1)
+        let cur = self.lines.get(self.cursor_line)
+        let join_col = str_len(prev)
+        let next = StringVec.new()
+        let mut i = 0
+        while i < self.lines.len() {
+            if i == self.cursor_line - 1 {
+                next.push(prev + cur)
+            } else if i != self.cursor_line {
+                next.push(self.lines.get(i))
+            }
+            i = i + 1
+        }
+        self.lines.clear()
+        let mut j = 0
+        while j < next.len() { self.lines.push(next.get(j)); j = j + 1 }
+        next.free()
+        TextBuffer {
+            lines: self.lines, cursor_line: self.cursor_line - 1, cursor_col: join_col,
+            dirty: true, undo_stack: self.undo_stack, redo_stack: self.redo_stack
+        }
+    }
+
+    export fn undo(self) -> TextBuffer {
+        let ulen = self.undo_stack.len()
+        if ulen == 0 { return self }
+        self.redo_stack.push(self.to_text())
+        let snap = self.undo_stack.get(ulen - 1)
+        load_lines_into(self.lines, snap)
+        let tmp = StringVec.new()
+        let mut i = 0
+        while i < ulen - 1 { tmp.push(self.undo_stack.get(i)); i = i + 1 }
+        self.undo_stack.clear()
+        let mut j = 0
+        while j < tmp.len() { self.undo_stack.push(tmp.get(j)); j = j + 1 }
+        tmp.free()
+        self.set_cursor(self.cursor_line, self.cursor_col)
+    }
+
+    export fn redo(self) -> TextBuffer {
+        let rlen = self.redo_stack.len()
+        if rlen == 0 { return self }
+        self.undo_stack.push(self.to_text())
+        let snap = self.redo_stack.get(rlen - 1)
+        load_lines_into(self.lines, snap)
+        let tmp = StringVec.new()
+        let mut i = 0
+        while i < rlen - 1 { tmp.push(self.redo_stack.get(i)); i = i + 1 }
+        self.redo_stack.clear()
+        let mut j = 0
+        while j < tmp.len() { self.redo_stack.push(tmp.get(j)); j = j + 1 }
+        tmp.free()
+        self.set_cursor(self.cursor_line, self.cursor_col)
+    }
+
+    export fn find_line(self, query: string, from_line: i64) -> i64 {
+        if str_len(query) == 0 { return -1 }
+        let q = str_lower(query)
+        let n = self.lines.len()
+        let mut i = from_line
+        if i < 0 { i = 0 }
+        while i < n {
+            if str_find(str_lower(self.lines.get(i)), q) >= 0 { return i }
+            i = i + 1
+        }
+        // Wrap around
+        let mut j = 0
+        while j < from_line && j < n {
+            if str_find(str_lower(self.lines.get(j)), q) >= 0 { return j }
+            j = j + 1
+        }
+        return -1
+    }
+
+    export fn apply_key(self, key: i64, mods: i64, ev_text: string, clip: string) -> TextBuffer {
+        let is_cmd = has_mod(mods, 1)
+        let is_shift = has_mod(mods, 2)
+        let is_ctrl = has_mod(mods, 8)
+
+        if is_cmd && key == 6 {
+            if is_shift { return self.redo() }
+            return self.undo()
+        }
+        if is_cmd && key == 9 { return self.insert_str(clip) }
+        if key == 51 { return self.backspace() }
+        if key == 36 || key == 76 { return self.insert_str("\n") }
+        if key == 48 { return self.insert_str("  ") }
+        if key == 123 { // Left
+            if self.cursor_col > 0 { return self.set_cursor(self.cursor_line, self.cursor_col - 1) }
+            if self.cursor_line > 0 {
+                let pl = self.cursor_line - 1
+                return self.set_cursor(pl, str_len(self.lines.get(pl)))
+            }
+            return self
+        }
+        if key == 124 { // Right
+            let ll = str_len(self.lines.get(self.cursor_line))
+            if self.cursor_col < ll { return self.set_cursor(self.cursor_line, self.cursor_col + 1) }
+            if self.cursor_line + 1 < self.lines.len() { return self.set_cursor(self.cursor_line + 1, 0) }
+            return self
+        }
+        if key == 126 { return self.set_cursor(self.cursor_line - 1, self.cursor_col) } // Up
+        if key == 125 { return self.set_cursor(self.cursor_line + 1, self.cursor_col) } // Down
+        if key == 115 { return self.set_cursor(self.cursor_line, 0) } // Home
+        if key == 119 { return self.set_cursor(self.cursor_line, str_len(self.lines.get(self.cursor_line))) } // End
+        if is_cmd || is_ctrl || is_control_key(key) { return self }
+        if str_len(ev_text) > 0 { return self.insert_str(ev_text) }
+        self
+    }
+
+    export fn free(self) {
+        self.lines.free()
+        self.undo_stack.free()
+        self.redo_stack.free()
+    }
+}

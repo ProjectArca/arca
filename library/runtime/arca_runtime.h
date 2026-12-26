@@ -295,6 +295,8 @@ const char* arca_str_trim_copy(const char* s);
 const char* arca_str_replace_copy(const char* s, const char* from, const char* to);
 int64_t arca_str_count(const char* s, const char* sub);
 const char* arca_str_repeat_copy(const char* s, int64_t n);
+const char* arca_str_insert_at(const char* s, int64_t pos, const char* ins);
+const char* arca_str_remove_range(const char* s, int64_t start, int64_t end);
 const char* arca_i64_to_str_copy(int64_t n);
 
 /* ---- Standard library: helpers that return memory of their own ------------- */
@@ -402,3 +404,13 @@ const char* arca_bytes_to_hex(int64_t h);
 const char* arca_bytes_to_str(int64_t h);
 uint16_t arca_crc16_modbus(int64_t h);
 uint32_t arca_crc32_ieee(int64_t h);
+int64_t arca_bytes_alloc_zero(int64_t n);
+int64_t arca_bytes_raw_ptr(int64_t h);
+int64_t arca_bytes_clone(int64_t h);
+void arca_bytes_copy_from(int64_t dst_h, int64_t src_h);
+void arca_bytes_set_u8(int64_t h, int64_t idx, int32_t v);
+void arca_bytes_fill_rgba(int64_t h, int64_t w, int64_t hh, int64_t rgba);
+void arca_bytes_stamp_circle(int64_t h, int64_t w, int64_t hh, double cx, double cy, double radius, int64_t rgba, double hardness, int64_t mode);
+void arca_bytes_flood_fill(int64_t h, int64_t w, int64_t hh, int64_t sx, int64_t sy, int64_t rgba, int64_t tol);
+int64_t arca_bytes_get_pixel_rgba(int64_t h, int64_t w, int64_t hh, int64_t x, int64_t y);
+void arca_bytes_blend_layer(int64_t dst_h, int64_t src_h, int64_t w, int64_t hh, double opacity, int64_t blend_mode);

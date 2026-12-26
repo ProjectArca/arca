@@ -9,6 +9,7 @@
 #import <Cocoa/Cocoa.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <CoreText/CoreText.h>
+#import <ImageIO/ImageIO.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 #include <ctype.h>
@@ -24,6 +25,8 @@ extern void arca_scratch_end(void);
 #define MAX_QUADS       4096
 #define MAX_GLYPHS      16384
 #define MAX_ICONS_FRAME 1024
+#define MAX_TEX_INSTS   256
+#define TEX_MAX         64
 #define MAX_DRAW_OPS    8192
 #define MAX_CLIP_STACK  64
 #define ATLAS_W         1024
@@ -109,13 +112,19 @@ static const char *ARCA_UI_MSL =
 "    constexpr sampler s(mag_filter::linear, min_filter::linear);\n"
 "    float a = atlas.sample(s, in.uv).r;\n"
 "    return float4(in.col.rgb, in.col.a * a);\n"
+"}\n"
+"fragment float4 fs_tex(GlyphVS in [[stage_in]], texture2d<float> tex [[texture(0)]]) {\n"
+"    constexpr sampler s(mag_filter::linear, min_filter::linear);\n"
+"    float4 c = tex.sample(s, in.uv);\n"
+"    return c * in.col;\n"
 "}\n";
 
-typedef enum { OP_QUAD = 1, OP_GLYPH = 2, OP_ICON = 3, OP_CLIP = 4 } DrawOpKind;
+typedef enum { OP_QUAD = 1, OP_GLYPH = 2, OP_ICON = 3, OP_CLIP = 4, OP_TEX = 5 } DrawOpKind;
 typedef struct {
     uint8_t kind;
     uint32_t start;
     uint32_t count;
+    uint32_t tex_slot;    // for OP_TEX
     float cx, cy, cw, ch; // for OP_CLIP
 } DrawOp;
 
@@ -138,6 +147,7 @@ typedef struct {
     id<MTLCommandQueue> queue;
     id<MTLRenderPipelineState> quad_pipe;
     id<MTLRenderPipelineState> glyph_pipe;
+    id<MTLRenderPipelineState> tex_pipe;
     id<MTLTexture> glyph_atlas;
     id<MTLTexture> icon_atlas;
 
@@ -145,6 +155,12 @@ typedef struct {
     id<MTLBuffer> quad_buf;
     id<MTLBuffer> glyph_buf;
     id<MTLBuffer> icon_buf;
+    id<MTLBuffer> tex_buf;
+
+    // Dynamic RGBA8 textures (Paint layers, Vault thumbnails, Chat image attachments)
+    id<MTLTexture> textures[TEX_MAX];
+    int32_t tex_w[TEX_MAX];
+    int32_t tex_h[TEX_MAX];
 
     // Glyph atlas shelf packer
     GlyphEntry glyph_map[GLYPH_HASH_CAP];
@@ -161,6 +177,8 @@ typedef struct {
     uint32_t glyph_count;
     GlyphInst icon_insts[MAX_ICONS_FRAME];
     uint32_t icon_inst_count;
+    GlyphInst tex_insts[MAX_TEX_INSTS];
+    uint32_t tex_inst_count;
     DrawOp ops[MAX_DRAW_OPS];
     uint32_t op_count;
 
@@ -176,7 +194,7 @@ typedef struct {
     // Last polled event state
     double ev_x, ev_y, ev_dx, ev_dy;
     double last_move_ts;
-    int64_t ev_key, ev_mods;
+    int64_t ev_key, ev_mods, ev_clicks;
     char ev_text[128];
 } ArcaMetalWin;
 
@@ -590,6 +608,16 @@ int64_t arca_native_window_open(const char *title, int64_t width, int64_t height
         id<MTLRenderPipelineState> gpipe = [dev newRenderPipelineStateWithDescriptor:gd error:&err];
         if (!gpipe) return 0;
 
+        MTLRenderPipelineDescriptor *td = [[MTLRenderPipelineDescriptor alloc] init];
+        td.vertexFunction = [lib newFunctionWithName:@"vs_glyph"];
+        td.fragmentFunction = [lib newFunctionWithName:@"fs_tex"];
+        td.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
+        td.colorAttachments[0].blendingEnabled = YES;
+        td.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
+        td.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+        id<MTLRenderPipelineState> tpipe = [dev newRenderPipelineStateWithDescriptor:td error:&err];
+        if (!tpipe) return 0;
+
         NSRect frame = NSMakeRect(0, 0, (CGFloat)width, (CGFloat)height);
         NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                                   NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable |
@@ -628,6 +656,7 @@ int64_t arca_native_window_open(const char *title, int64_t width, int64_t height
         id<MTLBuffer> qbuf = [dev newBufferWithLength:MAX_QUADS * sizeof(QuadInst) options:MTLResourceStorageModeShared];
         id<MTLBuffer> gbuf = [dev newBufferWithLength:MAX_GLYPHS * sizeof(GlyphInst) options:MTLResourceStorageModeShared];
         id<MTLBuffer> ibuf = [dev newBufferWithLength:MAX_ICONS_FRAME * sizeof(GlyphInst) options:MTLResourceStorageModeShared];
+        id<MTLBuffer> tbuf = [dev newBufferWithLength:MAX_TEX_INSTS * sizeof(GlyphInst) options:MTLResourceStorageModeShared];
 
         [win makeKeyAndOrderFront:nil];
         [NSApp activateIgnoringOtherApps:YES];
@@ -639,11 +668,13 @@ int64_t arca_native_window_open(const char *title, int64_t width, int64_t height
         w->queue = [dev newCommandQueue];
         w->quad_pipe = qpipe;
         w->glyph_pipe = gpipe;
+        w->tex_pipe = tpipe;
         w->glyph_atlas = gatlas;
         w->icon_atlas = iatlas;
         w->quad_buf = qbuf;
         w->glyph_buf = gbuf;
         w->icon_buf = ibuf;
+        w->tex_buf = tbuf;
         w->shelf_x = 1; w->shelf_y = 1; w->shelf_h = 0;
         w->width = (float)cv.bounds.size.width;
         w->height = (float)cv.bounds.size.height;
@@ -662,6 +693,7 @@ void arca_native_begin_frame(int64_t handle, int64_t clear_rgba) {
     w->quad_count = 0;
     w->glyph_count = 0;
     w->icon_inst_count = 0;
+    w->tex_inst_count = 0;
     w->op_count = 0;
     w->clip_depth = 0;
     w->clear_rgba = (uint32_t)clear_rgba;
@@ -890,6 +922,9 @@ void arca_native_end_frame(int64_t handle) {
         if (w->icon_inst_count > 0) {
             memcpy([w->icon_buf contents], w->icon_insts, w->icon_inst_count * sizeof(GlyphInst));
         }
+        if (w->tex_inst_count > 0) {
+            memcpy([w->tex_buf contents], w->tex_insts, w->tex_inst_count * sizeof(GlyphInst));
+        }
 
         id<MTLCommandBuffer> cmd = [w->queue commandBuffer];
         MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
@@ -943,6 +978,14 @@ void arca_native_end_frame(int64_t handle) {
                 [enc setVertexBytes:vp length:sizeof(vp) atIndex:1];
                 [enc setFragmentTexture:w->icon_atlas atIndex:0];
                 [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:op->count];
+            } else if (!clip_empty && op->kind == OP_TEX) {
+                if (op->tex_slot > 0 && op->tex_slot < TEX_MAX && w->textures[op->tex_slot]) {
+                    [enc setRenderPipelineState:w->tex_pipe];
+                    [enc setVertexBuffer:w->tex_buf offset:(NSUInteger)op->start * sizeof(GlyphInst) atIndex:0];
+                    [enc setVertexBytes:vp length:sizeof(vp) atIndex:1];
+                    [enc setFragmentTexture:w->textures[op->tex_slot] atIndex:0];
+                    [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:op->count];
+                }
             }
         }
         [enc endEncoding];
@@ -952,12 +995,12 @@ void arca_native_end_frame(int64_t handle) {
     arca_scratch_end();
 }
 
-// Event kinds: 0=http_wake, 1=close, 2=mouse_down, 3=mouse_up, 4=mouse_move, 5=scroll, 6=key_down, 7=resize
+// Event kinds: 0=http_wake, 1=close, 2=mouse_down, 3=mouse_up, 4=mouse_move, 5=scroll, 6=key_down, 7=resize, 8=mouse_drag, 9=right_mouse_down
 int64_t arca_native_poll_event(int64_t handle) {
     ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
     if (!w || w->closed) return 1;
     @autoreleasepool {
-        w->ev_dx = 0; w->ev_dy = 0; w->ev_key = 0; w->ev_mods = 0; w->ev_text[0] = '\0';
+        w->ev_dx = 0; w->ev_dy = 0; w->ev_key = 0; w->ev_mods = 0; w->ev_clicks = 1; w->ev_text[0] = '\0';
         float prev_w = w->width, prev_h = w->height;
         while (1) {
             NSEvent *ev = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate distantFuture] inMode:NSDefaultRunLoopMode dequeue:YES];
@@ -968,7 +1011,8 @@ int64_t arca_native_poll_event(int64_t handle) {
 
             NSPoint pt = [ev locationInWindow];
             float ch = (float)w->window.contentView.bounds.size.height;
-            if (t == NSEventTypeMouseMoved || t == NSEventTypeLeftMouseDown || t == NSEventTypeLeftMouseUp || t == NSEventTypeLeftMouseDragged || t == NSEventTypeScrollWheel) {
+            if (t == NSEventTypeMouseMoved || t == NSEventTypeLeftMouseDown || t == NSEventTypeLeftMouseUp ||
+                t == NSEventTypeLeftMouseDragged || t == NSEventTypeRightMouseDown || t == NSEventTypeScrollWheel) {
                 w->ev_x = pt.x;
                 w->ev_y = ch - pt.y;
             }
@@ -997,9 +1041,10 @@ int64_t arca_native_poll_event(int64_t handle) {
                 w->height = (float)b.size.height;
                 return 7;
             }
-            if (t == NSEventTypeLeftMouseDown) return 2;
+            if (t == NSEventTypeLeftMouseDown) { w->ev_clicks = (int64_t)ev.clickCount; return 2; }
             if (t == NSEventTypeLeftMouseUp)   return 3;
             if (t == NSEventTypeLeftMouseDragged) return 8;
+            if (t == NSEventTypeRightMouseDown) { w->ev_clicks = (int64_t)ev.clickCount; return 9; }
             if (t == NSEventTypeMouseMoved) {
                 if (![w->window isKeyWindow]) continue;
                 if (pt.x < 0 || pt.y < 0 || pt.x > w->width || pt.y > ch) continue;
@@ -1018,15 +1063,167 @@ int64_t arca_native_poll_event(int64_t handle) {
 
 double arca_native_ev_x(int64_t h) { ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)h; return w ? w->ev_x : 0.0; }
 double arca_native_ev_y(int64_t h) { ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)h; return w ? w->ev_y : 0.0; }
+double arca_native_ev_dx(int64_t h) { ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)h; return w ? w->ev_dx : 0.0; }
 double arca_native_ev_dy(int64_t h) { ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)h; return w ? w->ev_dy : 0.0; }
 int64_t arca_native_ev_key(int64_t h) { ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)h; return w ? w->ev_key : 0; }
 int64_t arca_native_ev_mods(int64_t h) { ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)h; return w ? w->ev_mods : 0; }
+int64_t arca_native_ev_clicks(int64_t h) { ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)h; return w ? w->ev_clicks : 1; }
 const char *arca_native_ev_text(int64_t h) { ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)h; return w ? w->ev_text : ""; }
+
+// ─── Dynamic RGBA8 GPU Textures, Image Loading, PNG Export, Cursor & NSWindow Bridge ───
+
+void *arca_native_get_nswindow(int64_t handle) {
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
+    return w ? (__bridge void *)w->window : NULL;
+}
+
+int64_t arca_native_tex_create(int64_t handle, int64_t tw, int64_t th) {
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
+    if (!w || tw <= 0 || th <= 0 || tw > 4096 || th > 4096) return 0;
+    @autoreleasepool {
+        int slot = 0;
+        for (int i = 1; i < TEX_MAX; i++) {
+            if (!w->textures[i]) { slot = i; break; }
+        }
+        if (slot == 0) return 0;
+        MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
+                                                                                      width:(NSUInteger)tw
+                                                                                     height:(NSUInteger)th
+                                                                                  mipmapped:NO];
+        td.usage = MTLTextureUsageShaderRead;
+        id<MTLTexture> tex = [w->device newTextureWithDescriptor:td];
+        if (!tex) return 0;
+        w->textures[slot] = tex;
+        w->tex_w[slot] = (int32_t)tw;
+        w->tex_h[slot] = (int32_t)th;
+        return (int64_t)slot;
+    }
+}
+
+int64_t arca_native_tex_upload_bytes(int64_t handle, int64_t tex_id, int64_t raw_ptr, int64_t tw, int64_t th) {
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
+    if (!w || tex_id <= 0 || tex_id >= TEX_MAX || !w->textures[tex_id] || !raw_ptr) return 0;
+    if (tw <= 0 || th <= 0 || tw != w->tex_w[tex_id] || th != w->tex_h[tex_id]) return 0;
+    @autoreleasepool {
+        MTLRegion reg = MTLRegionMake2D(0, 0, (NSUInteger)tw, (NSUInteger)th);
+        [w->textures[tex_id] replaceRegion:reg mipmapLevel:0 withBytes:(const void *)(intptr_t)raw_ptr bytesPerRow:(NSUInteger)(tw * 4)];
+        return 1;
+    }
+}
+
+int64_t arca_native_tex_load_file(int64_t handle, const char *path) {
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
+    if (!w || !path || !path[0]) return 0;
+    @autoreleasepool {
+        NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
+        CGImageSourceRef src = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
+        if (!src) return 0;
+        CGImageRef img = CGImageSourceCreateImageAtIndex(src, 0, NULL);
+        CFRelease(src);
+        if (!img) return 0;
+
+        size_t iw = CGImageGetWidth(img);
+        size_t ih = CGImageGetHeight(img);
+        if (iw == 0 || ih == 0) { CGImageRelease(img); return 0; }
+        // Clamp very large images to 2048px max dimension to protect VRAM
+        size_t tw = iw, th = ih;
+        if (tw > 2048 || th > 2048) {
+            double sc = 2048.0 / (double)(tw > th ? tw : th);
+            tw = (size_t)(tw * sc); if (tw < 1) tw = 1;
+            th = (size_t)(th * sc); if (th < 1) th = 1;
+        }
+        uint8_t *rgba = (uint8_t *)calloc(tw * th * 4, 1);
+        if (!rgba) { CGImageRelease(img); return 0; }
+
+        CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+        CGContextRef ctx = CGBitmapContextCreate(rgba, tw, th, 8, tw * 4, cs,
+                                                 kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+        CGContextDrawImage(ctx, CGRectMake(0, 0, (CGFloat)tw, (CGFloat)th), img);
+        CGContextRelease(ctx);
+        CGColorSpaceRelease(cs);
+        CGImageRelease(img);
+
+        int64_t tid = arca_native_tex_create(handle, (int64_t)tw, (int64_t)th);
+        if (tid > 0) {
+            arca_native_tex_upload_bytes(handle, tid, (int64_t)(intptr_t)rgba, (int64_t)tw, (int64_t)th);
+        }
+        free(rgba);
+        return tid;
+    }
+}
+
+int64_t arca_native_tex_width(int64_t handle, int64_t tex_id) {
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
+    if (!w || tex_id <= 0 || tex_id >= TEX_MAX) return 0;
+    return (int64_t)w->tex_w[tex_id];
+}
+
+int64_t arca_native_tex_height(int64_t handle, int64_t tex_id) {
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
+    if (!w || tex_id <= 0 || tex_id >= TEX_MAX) return 0;
+    return (int64_t)w->tex_h[tex_id];
+}
+
+void arca_native_draw_tex(int64_t handle, int64_t tex_id, double x, double y, double ww, double hh, int64_t tint_rgba) {
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
+    if (!w || tex_id <= 0 || tex_id >= TEX_MAX || !w->textures[tex_id]) return;
+    if (w->tex_inst_count >= MAX_TEX_INSTS || w->op_count >= MAX_DRAW_OPS || ww <= 0.0 || hh <= 0.0) return;
+    uint32_t idx = w->tex_inst_count++;
+    GlyphInst *g = &w->tex_insts[idx];
+    g->rect[0] = (float)x; g->rect[1] = (float)y; g->rect[2] = (float)ww; g->rect[3] = (float)hh;
+    g->uv[0] = 0.0f; g->uv[1] = 0.0f; g->uv[2] = 1.0f; g->uv[3] = 1.0f;
+    g->rgba = (uint32_t)tint_rgba; g->_p0 = g->_p1 = g->_p2 = 0;
+    DrawOp *op = &w->ops[w->op_count++];
+    op->kind = OP_TEX; op->start = idx; op->count = 1; op->tex_slot = (uint32_t)tex_id;
+}
+
+void arca_native_tex_destroy(int64_t handle, int64_t tex_id) {
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
+    if (!w || tex_id <= 0 || tex_id >= TEX_MAX) return;
+    w->textures[tex_id] = nil;
+    w->tex_w[tex_id] = 0;
+    w->tex_h[tex_id] = 0;
+}
+
+int64_t arca_native_save_png_bytes(const char *path, int64_t raw_ptr, int64_t tw, int64_t th) {
+    if (!path || !path[0] || !raw_ptr || tw <= 0 || th <= 0) return 0;
+    @autoreleasepool {
+        CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+        CGDataProviderRef prov = CGDataProviderCreateWithData(NULL, (const void *)(intptr_t)raw_ptr, (size_t)tw * (size_t)th * 4, NULL);
+        CGImageRef img = CGImageCreate((size_t)tw, (size_t)th, 8, 32, (size_t)tw * 4, cs,
+                                       kCGImageAlphaLast | kCGBitmapByteOrder32Big, prov, NULL, false, kCGRenderingIntentDefault);
+        CGDataProviderRelease(prov);
+        CGColorSpaceRelease(cs);
+        if (!img) return 0;
+        NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
+        CGImageDestinationRef dst = CGImageDestinationCreateWithURL((__bridge CFURLRef)url, CFSTR("public.png"), 1, NULL);
+        if (!dst) { CGImageRelease(img); return 0; }
+        CGImageDestinationAddImage(dst, img, NULL);
+        BOOL ok = CGImageDestinationFinalize(dst);
+        CFRelease(dst);
+        CGImageRelease(img);
+        return ok ? 1 : 0;
+    }
+}
+
+void arca_native_set_cursor(int64_t kind) {
+    @autoreleasepool {
+        NSCursor *c = [NSCursor arrowCursor];
+        if (kind == 1) c = [NSCursor pointingHandCursor];
+        else if (kind == 2) c = [NSCursor IBeamCursor];
+        else if (kind == 3) c = [NSCursor crosshairCursor];
+        else if (kind == 4) c = [NSCursor resizeLeftRightCursor];
+        else if (kind == 5) c = [NSCursor resizeUpDownCursor];
+        else if (kind == 6) c = [NSCursor openHandCursor];
+        [c set];
+    }
+}
 
 void arca_native_window_close(int64_t handle) {
     ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
     if (!w) return;
     @autoreleasepool {
+        for (int i = 1; i < TEX_MAX; i++) w->textures[i] = nil;
         for (int f = 0; f < 4; f++) for (int s = 0; s < 64; s++) if (w->font_cache[f][s]) CFRelease(w->font_cache[f][s]);
         [w->window close];
         free(w);

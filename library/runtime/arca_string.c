@@ -196,10 +196,43 @@ const char* arca_str_repeat_copy(const char* s, int64_t n) {
     if (!s || n <= 0 || n > 65536) return "";
     size_t slen = strlen(s);
     if (slen == 0 || slen * (size_t)n > (size_t)1 << 30) return "";
-    char* out = (char*)malloc(slen * (size_t)n + 1);
+    char* out = (char*)arca_scratch_alloc(slen * (size_t)n + 1);
     if (!out) return "";
     for (int64_t i = 0; i < n; i++) memcpy(out + (size_t)i * slen, s, slen);
     out[slen * (size_t)n] = '\0';
+    return out;
+}
+
+/* `s` with `ins` inserted at byte offset `pos` (clamped to [0, len]). */
+const char* arca_str_insert_at(const char* s, int64_t pos, const char* ins) {
+    if (!s) s = "";
+    if (!ins) ins = "";
+    size_t slen = strlen(s);
+    size_t ilen = strlen(ins);
+    if (pos < 0) pos = 0;
+    if ((size_t)pos > slen) pos = (int64_t)slen;
+    char* out = (char*)arca_scratch_alloc(slen + ilen + 1);
+    if (!out) return "";
+    if (pos > 0) memcpy(out, s, (size_t)pos);
+    if (ilen > 0) memcpy(out + pos, ins, ilen);
+    memcpy(out + pos + ilen, s + pos, slen - (size_t)pos + 1);
+    return out;
+}
+
+/* `s` with bytes in `[start, end)` removed (both clamped to [0, len]). */
+const char* arca_str_remove_range(const char* s, int64_t start, int64_t end) {
+    if (!s) return "";
+    int64_t slen = (int64_t)strlen(s);
+    if (start < 0) start = 0;
+    if (end < 0) end = 0;
+    if (start > slen) start = slen;
+    if (end > slen) end = slen;
+    if (end <= start) return copy_bytes(s, (size_t)slen);
+    size_t tail = (size_t)(slen - end);
+    char* out = (char*)arca_scratch_alloc((size_t)start + tail + 1);
+    if (!out) return "";
+    if (start > 0) memcpy(out, s, (size_t)start);
+    memcpy(out + start, s + end, tail + 1);
     return out;
 }
 

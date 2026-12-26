@@ -24,10 +24,21 @@ extern fn arca_native_end_frame(h: i64)
 extern fn arca_native_poll_event(h: i64) -> i64
 extern fn arca_native_ev_x(h: i64) -> f64
 extern fn arca_native_ev_y(h: i64) -> f64
+extern fn arca_native_ev_dx(h: i64) -> f64
 extern fn arca_native_ev_dy(h: i64) -> f64
 extern fn arca_native_ev_key(h: i64) -> i64
 extern fn arca_native_ev_mods(h: i64) -> i64
+extern fn arca_native_ev_clicks(h: i64) -> i64
 extern fn arca_native_ev_text(h: i64) -> string
+extern fn arca_native_tex_create(h: i64, tw: i64, th: i64) -> i64
+extern fn arca_native_tex_upload_bytes(h: i64, tex_id: i64, raw_ptr: i64, tw: i64, th: i64) -> i64
+extern fn arca_native_tex_load_file(h: i64, path: string) -> i64
+extern fn arca_native_tex_width(h: i64, tex_id: i64) -> i64
+extern fn arca_native_tex_height(h: i64, tex_id: i64) -> i64
+extern fn arca_native_draw_tex(h: i64, tex_id: i64, x: f64, y: f64, w: f64, hh: f64, tint_rgba: i64)
+extern fn arca_native_tex_destroy(h: i64, tex_id: i64)
+extern fn arca_native_save_png_bytes(path: string, raw_ptr: i64, tw: i64, th: i64) -> i64
+extern fn arca_native_set_cursor(kind: i64)
 extern fn arca_native_window_close(h: i64)
 
 extern fn arca_native_clipboard_write(text: string) -> i64
@@ -38,12 +49,21 @@ extern fn arca_native_is_dark_mode() -> i64
 extern fn arca_native_open_url(url: string) -> i64
 extern fn arca_native_open_file_dialog_path(title: string) -> string
 extern fn arca_native_webview_create(width: i64, height: i64) -> i64
+extern fn arca_native_webview_attach(win_h: i64, x: f64, y: f64, w: f64, hh: f64) -> i64
+extern fn arca_native_webview_set_frame(win_h: i64, wv_h: i64, x: f64, y: f64, w: f64, hh: f64)
+extern fn arca_native_webview_set_visible(wv_h: i64, visible: i64)
+extern fn arca_native_webview_load_file(wv_h: i64, path: string) -> i64
+extern fn arca_native_webview_load_html(wv_h: i64, html: string, base_dir: string) -> i64
+extern fn arca_native_webview_eval_js(wv_h: i64, js: string)
+extern fn arca_native_webview_destroy(wv_h: i64)
 extern fn arca_native_term_enter_raw() -> i64
 extern fn arca_native_term_leave_raw() -> i64
 extern fn arca_native_term_cols() -> i64
 extern fn arca_native_term_rows() -> i64
 extern fn arca_native_pty_spawn(shell: string, cols: i64, rows: i64) -> i64
 extern fn arca_native_pty_write(fd: i64, data: string) -> i64
+extern fn arca_native_pty_read(fd: i64) -> string
+extern fn arca_native_pty_resize(fd: i64, cols: i64, rows: i64) -> i64
 extern fn arca_native_pty_close(fd: i64)
 extern fn arca_native_file_exists(path: string) -> i64
 extern fn arca_native_exec_capture(cmd: string) -> string
@@ -83,10 +103,21 @@ export fn end_frame(h: i64) needs { Ffi } { arca_native_end_frame(h) }
 export fn poll_event(h: i64) -> i64 needs { Ffi } { return arca_native_poll_event(h) }
 export fn ev_x(h: i64) -> f64 needs { Ffi } { return arca_native_ev_x(h) }
 export fn ev_y(h: i64) -> f64 needs { Ffi } { return arca_native_ev_y(h) }
+export fn ev_dx(h: i64) -> f64 needs { Ffi } { return arca_native_ev_dx(h) }
 export fn ev_dy(h: i64) -> f64 needs { Ffi } { return arca_native_ev_dy(h) }
 export fn ev_key(h: i64) -> i64 needs { Ffi } { return arca_native_ev_key(h) }
 export fn ev_mods(h: i64) -> i64 needs { Ffi } { return arca_native_ev_mods(h) }
+export fn ev_clicks(h: i64) -> i64 needs { Ffi } { return arca_native_ev_clicks(h) }
 export fn ev_text(h: i64) -> string needs { Ffi } { return arca_native_ev_text(h) }
+export fn tex_create(h: i64, tw: i64, th: i64) -> i64 needs { Ffi } { return arca_native_tex_create(h, tw, th) }
+export fn tex_upload_bytes(h: i64, tex_id: i64, raw_ptr: i64, tw: i64, th: i64) -> bool needs { Ffi } { return arca_native_tex_upload_bytes(h, tex_id, raw_ptr, tw, th) == 1 }
+export fn tex_load_file(h: i64, path: string) -> i64 needs { Ffi, Fs } { return arca_native_tex_load_file(h, path) }
+export fn tex_width(h: i64, tex_id: i64) -> i64 needs { Ffi } { return arca_native_tex_width(h, tex_id) }
+export fn tex_height(h: i64, tex_id: i64) -> i64 needs { Ffi } { return arca_native_tex_height(h, tex_id) }
+export fn draw_tex(h: i64, tex_id: i64, x: f64, y: f64, w: f64, hh: f64, tint_rgba: i64) needs { Ffi } { arca_native_draw_tex(h, tex_id, x, y, w, hh, tint_rgba) }
+export fn tex_destroy(h: i64, tex_id: i64) needs { Ffi } { arca_native_tex_destroy(h, tex_id) }
+export fn save_png_bytes(path: string, raw_ptr: i64, tw: i64, th: i64) -> bool needs { Ffi, Fs } { return arca_native_save_png_bytes(path, raw_ptr, tw, th) == 1 }
+export fn set_cursor(kind: i64) needs { Ffi } { arca_native_set_cursor(kind) }
 export fn window_close(h: i64) needs { Ffi } { arca_native_window_close(h) }
 
 export fn clipboard_write(text: string) -> bool needs { Ffi } { return arca_native_clipboard_write(text) == 1 }
@@ -97,12 +128,23 @@ export fn is_dark_mode() -> bool needs { Ffi } { return arca_native_is_dark_mode
 export fn open_url(url: string) -> bool needs { Ffi } { return arca_native_open_url(url) == 1 }
 export fn open_file_dialog_path(title: string) -> string needs { Ffi, Fs } { return arca_native_open_file_dialog_path(title) }
 export fn webview_create(width: i64, height: i64) -> bool needs { Ffi } { return arca_native_webview_create(width, height) == 1 }
+export fn webview_attach(win_h: i64, x: f64, y: f64, w: f64, hh: f64) -> i64 needs { Ffi } { return arca_native_webview_attach(win_h, x, y, w, hh) }
+export fn webview_set_frame(win_h: i64, wv_h: i64, x: f64, y: f64, w: f64, hh: f64) needs { Ffi } { arca_native_webview_set_frame(win_h, wv_h, x, y, w, hh) }
+export fn webview_set_visible(wv_h: i64, visible: bool) needs { Ffi } {
+    if visible { arca_native_webview_set_visible(wv_h, 1) } else { arca_native_webview_set_visible(wv_h, 0) }
+}
+export fn webview_load_file(wv_h: i64, path: string) -> bool needs { Ffi, Fs } { return arca_native_webview_load_file(wv_h, path) == 1 }
+export fn webview_load_html(wv_h: i64, html: string, base_dir: string) -> bool needs { Ffi } { return arca_native_webview_load_html(wv_h, html, base_dir) == 1 }
+export fn webview_eval_js(wv_h: i64, js: string) needs { Ffi } { arca_native_webview_eval_js(wv_h, js) }
+export fn webview_destroy(wv_h: i64) needs { Ffi } { arca_native_webview_destroy(wv_h) }
 export fn term_enter_raw() -> bool needs { Tty } { return arca_native_term_enter_raw() == 1 }
 export fn term_leave_raw() -> bool needs { Tty } { return arca_native_term_leave_raw() == 1 }
 export fn term_cols() -> i64 needs { Tty } { return arca_native_term_cols() }
 export fn term_rows() -> i64 needs { Tty } { return arca_native_term_rows() }
 export fn pty_spawn(shell: string, cols: i64, rows: i64) -> i64 needs { Process, Tty } { return arca_native_pty_spawn(shell, cols, rows) }
 export fn pty_write(fd: i64, data: string) -> i64 needs { Process, Tty } { return arca_native_pty_write(fd, data) }
+export fn pty_read(fd: i64) -> string needs { Process, Tty } { return arca_native_pty_read(fd) }
+export fn pty_resize(fd: i64, cols: i64, rows: i64) -> bool needs { Process, Tty } { return arca_native_pty_resize(fd, cols, rows) == 1 }
 export fn pty_close(fd: i64) needs { Process, Tty } { arca_native_pty_close(fd) }
 export fn file_exists(path: string) -> bool needs { Fs } { return arca_native_file_exists(path) == 1 }
 export fn exec_capture(cmd: string) -> string needs { Process } { return arca_native_exec_capture(cmd) }
