@@ -1,5 +1,17 @@
-/// Pure sans-I/O regular expression pattern helpers (`caps = []`).
+/// Pure sans-I/O regular expression engine primitives (`caps = []`).
 
+/// Wrap a pattern with start/end anchors (`^pat$`).
 export fn anchored(pat: string) -> string {
     return `^${pat}$`
+}
+
+/// Returns true if pattern byte `pat_ch` matches input byte `text_ch` (`.` = 46 is wildcard).
+export fn byte_matches(pat_ch: i64, text_ch: i64) -> bool {
+    if pat_ch == 46 { return text_ch != 10 }
+    return pat_ch == text_ch
+}
+
+/// Returns true if byte is a regex quantifier (`*` = 42, `+` = 43, `?` = 63).
+export fn is_quantifier(ch: i64) -> bool {
+    return ch == 42 || ch == 43 || ch == 63
 }

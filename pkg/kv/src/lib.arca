@@ -1,6 +1,21 @@
-/// Pure sans-I/O key-value record helpers (`caps = []`).
+/// Pure sans-I/O log-structured key-value & WAL framing helpers (`caps = []`).
 
-/// Encode a `key=value` log-structured KV record.
+/// Encode a `key=value` KV record.
 export fn encode_record(key: string, value: string) -> string {
     return `${key}=${value}`
+}
+
+/// Encode a sequenced WAL put frame (`seq:PUT:key=value`).
+export fn wal_put(seq: i64, key: string, value: string) -> string {
+    return `${seq}:PUT:${key}=${value}`
+}
+
+/// Encode a sequenced WAL tombstone delete frame (`seq:DEL:key`).
+export fn wal_del(seq: i64, key: string) -> string {
+    return `${seq}:DEL:${key}`
+}
+
+/// Returns true when the WAL size exceeds the compaction threshold.
+export fn needs_compaction(wal_bytes: i64, max_bytes: i64) -> bool {
+    return wal_bytes >= max_bytes
 }
