@@ -87,9 +87,9 @@ impl CapabilityRegistry {
 
     pub fn validate_program_capabilities(
         &mut self,
-        _hir: &HirProgram,
+        hir: &HirProgram,
         _env: &TypeEnv,
     ) -> Vec<Diagnostic> {
-        Vec::new()
+        crate::effects::EffectChecker::check_program(hir)
     }
 }

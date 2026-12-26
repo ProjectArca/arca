@@ -1,0 +1,109 @@
+[
+  {
+    "id": "chk_1796203129520_turn-1796203129516",
+    "sessionId": "session-1796203129504",
+    "turnId": "turn-1796203129516",
+    "description": "please setup and run this",
+    "createdAt": 1796203129520,
+    "commitHash": "648fdc234b35af7318bbd86403f97876d922a43e"
+  },
+  {
+    "id": "chk_1796204570332_turn-1796204570331",
+    "sessionId": "session-1796203129504",
+    "turnId": "turn-1796204570331",
+    "description": "implement this @docs/plan_dag.md",
+    "createdAt": 1796204570332,
+    "commitHash": "93840608955490d9f23793ce28e1699e098c87e7",
+    "files": [
+      "build/libarca_runtime.a",
+      "build/output.bin",
+      "build/output.c"
+    ]
+  },
+  {
+    "id": "chk_1796205644222_turn-1796205644221",
+    "sessionId": "session-1796203129504",
+    "turnId": "turn-1796205644221",
+    "description": "make commit and push",
+    "createdAt": 1796205644222,
+    "commitHash": "9eba23ad76e2b15bf470ea45f60a38dd859b71aa",
+    "files": [
+      "-a",
+      "Cargo.toml",
+      "build/libarca_runtime.a",
+      "build/output.bin",
+      "build/output.c",
+      "crates/arca-air/src/builder.rs",
+      "crates/arca-backend/src/lib.rs",
+      "examples/ai_test.arca",
+      "mock_api.py"
+    ]
+  },
+  {
+    "id": "chk_1796207440466_turn-1796207440465",
+    "sessionId": "session-1796203129504",
+    "turnId": "turn-1796207440465",
+    "description": "Siap—tanpa ngoding, ini **review jujur** untuk commit `3e85e97` beserta **plan lanjutan** menuju `v0.4.0` dan `v0.5.0`.\n\n## Review Commit `3e85e97` (R0–R2)\n\n### Yang Sudah Solid\n\n* **Fondasi `arca-air-eval` bersih dan aman:** Punya guard `MAX_STEPS` (10 juta) dan `MAX_CALL_DEPTH` (1.024) supaya evaluasi tidak pernah hang/stack-overflow, dan sudah memodelkan seluruh 9 `AirInstruction` + 4 `AirTerminator` dari `arca-air/src/nodes.rs`.\n* **Spec sinkron dengan kode:** `docs/spec.md` akurat menggambarkan IR dan crate DAG aktual—bagus sebagai *single source of truth* baru.\n* **Oracle langsung membuktikan nilainya:** 20/20 program corpus cocok secara semantik antara AIR interpreter dan binary C, dan langsung membongkar masalah memori nyata di Linux.\n\n### 5 Temuan Review yang Perlu Dibereskan Sebelum Tag `v0.4.0`\n\n1. **Memory leak di Linux CI (LeakSanitizer):** Di `ubuntu-latest`, ASan menyalakan LSan secara default sehingga `05_arrays.arca` (`arca_vec_new`/`arca_vec_push`) dan `09_strings.arca` (`arca_strcat`) gagal. Sekalian catat bahwa `arca_int_to_str` masih memakai `static char buf[32]` yang tidak thread-safe.\n2. **Stale cache di `oracle_corpus.rs` (baris 36–38):** `build_sanitizer_runtime_archive` langsung memakai `libarca_runtime_san.a` lama kalau filenya sudah ada di `temp_dir`, tanpa mengecek timestamp (`mtime`) file `.c`/`.h`. Kalau kamu edit `arca_runtime.c` di lokal, test oracle akan diam-diam men-link runtime lama.\n3. **Potensi divergence `exit_code` `main()`:** `arca-air-eval` mengembalikan nilai integer return `main()` sebagai `exit_code`, sedangkan `arca-backend` selalu meng-emit `return 0;` secara hardcoded di wrapper `int main`. Keduanya harus disamakan.\n4. **Ketidaksesuaian deskripsi `R1-04` di `docs/plan_dag.md`:** Checklist tertulis mencakup allocator/arena, Perceus RC, `spawn`, C FFI, dan HTTP di corpus 11–20, padahal isi aktual `tests/corpus/11..20` masih pure-compute (`math`, `collatz`, `primes`, `gcd`, `fizzbuzz`, dll). Sebaiknya pisahkan labelnya jadi **Core Corpus (01–20)** dan **Systems Corpus (21–25)** supaya status progress tetap jujur.\n5. **CI masih mengecualikan 2 crate + 13 Cargo warning:** `.github/workflows/ci.yml` masih pakai `--exclude arca-cli --exclude arca-fmt`, dan Cargo melaporkan beberapa unused dependency di `Cargo.toml` crate (`arca-borrowck`, `arca-ffi`, `arca-fmt`, `arca-hir`, `arca-lexer`, `arca-modules`, `arca-rt`, `arca-stdlib`) plus redundant `homepage`.\n\n## Plan Lanjutan (Menuju `v0.4.0` → `v0.5.0`)\n\n1. **Tutup Ring 2 dengan bersih dan tag v0.4.0:** 1–2 hari.\nSelesaikan 5 temuan review di atas: tambahkan cleanup runtime agar 20/20 corpus lolos LSan di Linux CI, tambahkan pengecekan mtime cache di oracle, samakan aturan exit code main(), bereskan arca-fmt dan language_test agar CI menjalankan cargo test --workspace penuh, bersihkan unused dependencies, lalu sinkronkan docs/plan_dag.md sebelum tag v0.4.0.\n\n\n2. **Tambahkan Systems Corpus (21–25) dan naikkan ke Perceus-style RC:** 1–2 minggu.\nBuat 5 corpus baru yang benar-benar menguji fitur pembeda Arca: arena allocator (library/alloc), concurrency spawn dan Channel (RFC-0010), C FFI (RFC-0009), capabilities/impl (RFC-0005), dan string/vec di dalam loop panjang. Lalu ganti cleanup-on-exit menjadi reference counting dengan in-place reuse (inspirasi Zed) untuk String dan Vec agar server long-running seperti http_server.arca tidak membengkak memorinya.\n\n\n3. **Ring 3: Dataflow-Lite Parallelism di atas arca-rt:** 1 minggu (opsional).\nTambahkan operasi koleksi paralel deterministik (par_map, par_filter, par_fold) di atas work-stealing scheduler arca-rt, lalu verifikasi lewat corpus bahwa hasil pada 1 thread selalu identik bit-for-bit dengan N threads tanpa data race.\n\n\n4. **Ring 4: Unfreeze Roadmap 4 dan Ecosystem menuju v0.5.0:** Berkelanjutan.\nSetelah core + systems corpus hijau penuh di CI dan memory model stabil, baru lanjutkan Roadmap 4 (AI Standard Library) serta hidupkan kembali fitur di arca-lsp, arca-pkg, dan arca-fmt tanpa risiko merusak fondasi compiler.",
+    "createdAt": 1796207440466,
+    "commitHash": "3e85e973f4dbf6d0616adfe41a276cec02ae590e"
+  },
+  {
+    "id": "chk_1796207659270_turn-1796207659268",
+    "sessionId": "session-1796203129504",
+    "turnId": "turn-1796207659268",
+    "description": "continue",
+    "createdAt": 1796207659270,
+    "commitHash": "fd14c6488972aaf094d772341d50dede83d296b6",
+    "files": [
+      ".github/workflows/ci.yml",
+      "crates/arca-air-eval/tests/oracle_corpus.rs",
+      "crates/arca-backend/src/lib.rs",
+      "crates/arca-cli/tests/language_test.rs",
+      "crates/arca-fmt/tests/fmt_tests.rs",
+      "docs/plan_dag.md",
+      "library/runtime/arca_runtime.c"
+    ]
+  },
+  {
+    "id": "chk_1796621567124_turn-1796621567124",
+    "sessionId": "session-1796621566968",
+    "turnId": "turn-1796621567124",
+    "description": "tolong pull dan coba run",
+    "createdAt": 1796621567124,
+    "commitHash": "c152a446e8416032402816610aab3ac65e5d748c",
+    "files": [
+      ".github/workflows/ci.yml",
+      "crates/arca-air-eval/tests/oracle_corpus.rs",
+      "crates/arca-backend/src/lib.rs",
+      "crates/arca-cli/tests/language_test.rs",
+      "crates/arca-fmt/tests/fmt_tests.rs",
+      "docs/plan_dag.md",
+      "library/runtime/arca_runtime.c"
+    ]
+  },
+  {
+    "id": "chk_1796621599301_turn-1796621599300",
+    "sessionId": "session-1796621566968",
+    "turnId": "turn-1796621599300",
+    "description": "stash saja",
+    "createdAt": 1796621599301,
+    "commitHash": "ed8bae2966a1a8e1c53d77c47b4a357af44e293b",
+    "files": [
+      ".github/workflows/ci.yml",
+      "crates/arca-air-eval/tests/oracle_corpus.rs",
+      "crates/arca-backend/src/lib.rs",
+      "crates/arca-cli/tests/language_test.rs",
+      "crates/arca-fmt/tests/fmt_tests.rs",
+      "docs/plan_dag.md",
+      "library/runtime/arca_runtime.c"
+    ]
+  },
+  {
+    "id": "chk_1796622816117_turn-1796622816117",
+    "sessionId": "session-1796621566968",
+    "turnId": "turn-1796622816117",
+    "description": "coba install arca di global path",
+    "createdAt": 1796622816117,
+    "commitHash": "e8319ca5cf48ea36cfdbe406abf6ab338b7a8ad2"
+  }
+]

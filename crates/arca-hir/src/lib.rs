@@ -137,6 +137,8 @@ pub struct HirFn {
     pub params: Vec<ParamDef>,
     pub return_type: Option<TypeAnnotation>,
     pub throws_type: Option<TypeAnnotation>,
+    #[serde(default)]
+    pub needs: Vec<String>,
     pub body: HirBlock,
 }
 

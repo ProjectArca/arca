@@ -128,6 +128,7 @@ impl Lowerer {
             params: fndecl.params.clone(),
             return_type: fndecl.return_type.clone(),
             throws_type: fndecl.throws_type.clone(),
+            needs: fndecl.needs.clone(),
             body: self.lower_block(&fndecl.body),
         }
     }
