@@ -1,16 +1,51 @@
-/// Pure sans-I/O GPU-accelerated UI layout & component core (`caps = []`).
-///
-/// Mirrors Blood's `pkg/ui` architecture: layout, styling, and widget state run
-/// deterministically without host dependencies; native windows live in `pkg/ui_app`.
+/// Pure sans-I/O Reactive GPU UI core (`caps = []`), combining Blood's `pkg/ui`
+/// render-plan architecture with MyGo's fine-grained reactive Signals & flexbox layout.
 
-struct BoxStyle {
+/// Reactive integer signal (MyGo `ui.NewSignal(0)` equivalent).
+struct SignalI64 {
+    value: i64,
+    version: i64
+}
+
+/// Reactive boolean signal.
+struct SignalBool {
+    value: bool,
+    version: i64
+}
+
+/// Flexbox-style layout container configuration (MyGo `s.Of(...)` equivalent).
+struct FlexStyle {
+    width: i64,
+    height: i64,
     pad_x: i64,
     pad_y: i64,
     gap: i64,
-    radius: i64
+    radius: i64,
+    align_center: bool,
+    justify_center: bool
 }
 
-/// Compute total height of a vertical column (`col`) with `count` children of `item_h` and `gap`.
+/// Create a new reactive `i64` signal initialized to `initial`.
+export fn signal_i64(initial: i64) -> SignalI64 {
+    return SignalI64 { value: initial, version: 0 }
+}
+
+/// Return a new `SignalI64` updated by `delta` with incremented reactive version.
+export fn signal_add(sig: SignalI64, delta: i64) -> SignalI64 {
+    return SignalI64 { value: sig.value + delta, version: sig.version + 1 }
+}
+
+/// Create a new reactive `bool` signal.
+export fn signal_bool(initial: bool) -> SignalBool {
+    return SignalBool { value: initial, version: 0 }
+}
+
+/// Toggle a `SignalBool` and bump its reactive version.
+export fn signal_toggle(sig: SignalBool) -> SignalBool {
+    return SignalBool { value: !sig.value, version: sig.version + 1 }
+}
+
+/// Compute total height of a vertical `Column` with `count` children of `item_h` and `gap`.
 export fn measure_col_height(count: i64, item_h: i64, gap: i64, pad_y: i64) -> i64 {
     if count <= 0 {
         return pad_y * 2
@@ -18,7 +53,7 @@ export fn measure_col_height(count: i64, item_h: i64, gap: i64, pad_y: i64) -> i
     return pad_y * 2 + count * item_h + (count - 1) * gap
 }
 
-/// Compute total width of a horizontal row (`row`) with `count` children of `item_w` and `gap`.
+/// Compute total width of a horizontal `Row` with `count` children of `item_w` and `gap`.
 export fn measure_row_width(count: i64, item_w: i64, gap: i64, pad_x: i64) -> i64 {
     if count <= 0 {
         return pad_x * 2
@@ -26,12 +61,25 @@ export fn measure_row_width(count: i64, item_w: i64, gap: i64, pad_x: i64) -> i6
     return pad_x * 2 + count * item_w + (count - 1) * gap
 }
 
-/// Format a deterministic button descriptor for headless UI snapshot testing.
+/// Compute centered child offset inside `parent_size` for `child_size`.
+export fn center_offset(parent_size: i64, child_size: i64) -> i64 {
+    if child_size >= parent_size {
+        return 0
+    }
+    return (parent_size - child_size) / 2
+}
+
+/// Headless snapshot descriptor for `ui.PrimaryButton`.
 export fn kit_button(id: string, label: string, enabled: bool) -> string {
     return `button(id="${id}",label="${label}",enabled=${enabled})`
 }
 
-/// Format a deterministic toggle switch descriptor for headless UI snapshot testing.
+/// Headless snapshot descriptor for `ui.Switch`.
 export fn kit_switch(id: string, label: string, checked: bool) -> string {
     return `switch(id="${id}",label="${label}",checked=${checked})`
+}
+
+/// Headless snapshot descriptor for `ui.Text`.
+export fn kit_text(content: string, font_size: i64) -> string {
+    return `text(size=${font_size},"${content}")`
 }
