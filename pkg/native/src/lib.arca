@@ -1,7 +1,13 @@
-/// Unified Native Host Layer (`caps = ["Ffi", "Tty", "Process"]`, `allow_ffi = true`):
-/// Apple Metal GPU + Liquid Glass + CoreText + Cocoa Desktop OS + WKWebView + POSIX TTY.
+/// Unified Native Host Layer (`caps = ["Ffi", "Fs", "Process", "Tty", "Stdio"]`, `allow_ffi = true`):
+/// Apple Metal GPU + Interactive Window + CoreText + Cocoa Desktop OS + WKWebView + OS/Git + PTY + Stdio.
 
 extern fn arca_native_metal_available() -> i64
+extern fn arca_native_window_open(title: string, width: i64, height: i64) -> i64
+extern fn arca_native_begin_frame(handle: i64, clear_rgba: i64)
+extern fn arca_native_push_quad(handle: i64, x: f64, y: f64, w: f64, h: f64, radius: f64, rgba: i64)
+extern fn arca_native_end_frame(handle: i64)
+extern fn arca_native_poll_event(handle: i64) -> i64
+extern fn arca_native_window_close(handle: i64)
 extern fn arca_native_measure_text_width(text: string, font_size: f64) -> f64
 extern fn arca_native_clipboard_write(text: string) -> i64
 extern fn arca_native_clipboard_change_count() -> i64
@@ -13,8 +19,21 @@ extern fn arca_native_term_enter_raw() -> i64
 extern fn arca_native_term_leave_raw() -> i64
 extern fn arca_native_term_cols() -> i64
 extern fn arca_native_term_rows() -> i64
+extern fn arca_native_pty_spawn(shell: string, cols: i64, rows: i64) -> i64
+extern fn arca_native_pty_write(fd: i64, data: string) -> i64
+extern fn arca_native_pty_close(fd: i64)
+extern fn arca_native_file_exists(path: string) -> i64
+extern fn arca_native_exec_capture(cmd: string) -> string
+extern fn arca_native_read_stdin_line() -> string
+extern fn arca_native_write_stdout_line(line: string) -> i64
 
 export fn metal_available() -> bool needs { Ffi } { return arca_native_metal_available() == 1 }
+export fn window_open(title: string, width: i64, height: i64) -> i64 needs { Ffi } { return arca_native_window_open(title, width, height) }
+export fn begin_frame(handle: i64, clear_rgba: i64) needs { Ffi } { arca_native_begin_frame(handle, clear_rgba) }
+export fn push_quad(handle: i64, x: f64, y: f64, w: f64, h: f64, radius: f64, rgba: i64) needs { Ffi } { arca_native_push_quad(handle, x, y, w, h, radius, rgba) }
+export fn end_frame(handle: i64) needs { Ffi } { arca_native_end_frame(handle) }
+export fn poll_event(handle: i64) -> i64 needs { Ffi } { return arca_native_poll_event(handle) }
+export fn window_close(handle: i64) needs { Ffi } { arca_native_window_close(handle) }
 export fn measure_text_width(text: string, font_size: f64) -> f64 needs { Ffi } { return arca_native_measure_text_width(text, font_size) }
 export fn clipboard_write(text: string) -> bool needs { Ffi } { return arca_native_clipboard_write(text) == 1 }
 export fn clipboard_change_count() -> i64 needs { Ffi } { return arca_native_clipboard_change_count() }
@@ -26,3 +45,10 @@ export fn term_enter_raw() -> bool needs { Tty } { return arca_native_term_enter
 export fn term_leave_raw() -> bool needs { Tty } { return arca_native_term_leave_raw() == 1 }
 export fn term_cols() -> i64 needs { Tty } { return arca_native_term_cols() }
 export fn term_rows() -> i64 needs { Tty } { return arca_native_term_rows() }
+export fn pty_spawn(shell: string, cols: i64, rows: i64) -> i64 needs { Process, Tty } { return arca_native_pty_spawn(shell, cols, rows) }
+export fn pty_write(fd: i64, data: string) -> i64 needs { Process, Tty } { return arca_native_pty_write(fd, data) }
+export fn pty_close(fd: i64) needs { Process, Tty } { arca_native_pty_close(fd) }
+export fn file_exists(path: string) -> bool needs { Fs } { return arca_native_file_exists(path) == 1 }
+export fn exec_capture(cmd: string) -> string needs { Process } { return arca_native_exec_capture(cmd) }
+export fn read_stdin_line() -> string needs { Stdio } { return arca_native_read_stdin_line() }
+export fn write_stdout_line(line: string) -> bool needs { Stdio } { return arca_native_write_stdout_line(line) == 1 }

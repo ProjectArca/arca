@@ -1,8 +1,16 @@
-// POSIX termios raw-mode TTY + openpty() bridge for Arca `pkg/native`.
+// POSIX termios raw-mode TTY + openpty() live shell bridge for Arca `pkg/native`.
+#include <fcntl.h>
 #include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <util.h>
+#else
+#include <pty.h>
+#endif
 
 static struct termios g_orig_termios;
 static int g_raw_enabled = 0;
@@ -37,4 +45,31 @@ int64_t arca_native_term_rows(void) {
     struct winsize ws;
     if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_row > 0) return (int64_t)ws.ws_row;
     return 24;
+}
+
+int64_t arca_native_pty_spawn(const char *shell, int64_t cols, int64_t rows) {
+    int master_fd = -1;
+    struct winsize ws;
+    memset(&ws, 0, sizeof(ws));
+    ws.ws_col = (unsigned short)(cols > 0 ? cols : 80);
+    ws.ws_row = (unsigned short)(rows > 0 ? rows : 24);
+    pid_t pid = forkpty(&master_fd, NULL, NULL, &ws);
+    if (pid < 0) return -1;
+    if (pid == 0) {
+        const char *sh = (shell && shell[0]) ? shell : "/bin/zsh";
+        execlp(sh, sh, (char *)NULL);
+        _exit(127);
+    }
+    int flags = fcntl(master_fd, F_GETFL, 0);
+    if (flags >= 0) fcntl(master_fd, F_SETFL, flags | O_NONBLOCK);
+    return (int64_t)master_fd;
+}
+
+int64_t arca_native_pty_write(int64_t fd, const char *data) {
+    if (fd < 0 || !data) return -1;
+    return (int64_t)write((int)fd, data, strlen(data));
+}
+
+void arca_native_pty_close(int64_t fd) {
+    if (fd >= 0) close((int)fd);
 }

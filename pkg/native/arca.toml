@@ -3,7 +3,7 @@ name = "native"
 version = "0.2027.01"
 arca = "0.2027.01"
 edition = "2026"
-caps = ["Ffi", "Tty", "Process"]
+caps = ["Ffi", "Fs", "Process", "Tty", "Stdio"]
 test_caps = []
 allow_ffi = true
 
@@ -11,7 +11,7 @@ allow_ffi = true
 ui = { source = "arca" }
 
 [c_sources]
-files_macos = ["csrc/native_metal.m", "csrc/native_desktop.m", "csrc/native_webview.m", "csrc/native_term.c"]
-flags_macos = ["-fobjc-arc", "-framework", "Cocoa", "-framework", "Metal", "-framework", "QuartzCore", "-framework", "CoreText", "-framework", "WebKit"]
-files_linux = ["csrc/native_term.c", "csrc/native_stub.c"]
+files_macos = ["csrc/native_metal.m", "csrc/native_desktop.m", "csrc/native_webview.m", "csrc/native_term.c", "csrc/native_os.c"]
+flags_macos = ["-fobjc-arc", "-framework", "Cocoa", "-framework", "Metal", "-framework", "QuartzCore", "-framework", "CoreText", "-framework", "WebKit", "-lutil"]
+files_linux = ["csrc/native_term.c", "csrc/native_os.c", "csrc/native_stub.c"]
 files_windows = ["csrc/native_stub.c"]
