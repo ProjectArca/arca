@@ -1,22 +1,14 @@
-# Arca Native GPUI — Real Production Apple Metal Benchmark
+# Arca vs Blood — Real Production Apple Metal GPUI Benchmark
 
-- **Compiler:** `arca 0.2027.01 (darwin/arm64)` (`-O3` C99 + Objective-C/Metal `[c_sources]`)
-- **GPU Hardware:** Apple M3 (`MTLCreateSystemDefaultDevice`)
-- **Workload:** 240 frames × 1,024 animated anti-aliased SDF rounded-rectangle UI quads at **1920×1080** (`BGRA8Unorm`, alpha-blended, synchronized per frame via `[cmd waitUntilCompleted]`).
+- **GPU Hardware:** `Apple M3` (`MTLCreateSystemDefaultDevice`)
+- **Workload:** 240 frames × 1,024 animated anti-aliased SDF rounded-rectangle UI quads at **1920×1080** (`BGRA8Unorm`, alpha-blended, full GPU sync via `[cmd waitUntilCompleted]`, 3-run median).
+- **Fairness:** Both Arca (`-O3` C99 + Obj-C/Metal) and Blood (release LLVM + Obj-C/Metal) link the exact same `csrc/gpui_metal_bench.m` Metal pipeline.
 
-| Metric | Measured Result |
-|---|---:|
-| **Native Binary Size** | **58 KB** |
-| **Real Metal GPU FPS** | **220.6 FPS** |
-| **Avg GPU Frame Time** | **4.533 ms / frame** (1.8× faster than 120Hz ProMotion budget) |
-| **SDF Quad Throughput** | **0.23 M quads/sec** (245,760 quads in 1,087.97 ms) |
-| **Peak Memory RSS** | **16.9 MB** (`17,727,488` bytes) |
-| **Peak Memory Footprint** | **69.2 MB** (`72,548,832` bytes) |
-
-## Re-run
-
-```sh
-cd benchmarks/gpui_metal_bench
-../../target/release/arca-cli build -O3 src/main.arca
-/usr/bin/time -l ./build/output
-```
+| Metric | Arca (`0.2027.01`) | Blood (`0.0.23`) |
+|---|---:|---:|
+| **Native Binary Size** | **58.2 KB** | 166.9 KB |
+| **Build Time** | **163.4 ms** | 14223.5 ms |
+| **Real Metal GPU FPS** | **111.0 FPS** | 110.5 FPS |
+| **Avg GPU Frame Time** | **9.007 ms/frame** | 9.049 ms/frame |
+| **Peak Memory RSS** | **16.8 MB** | 17.0 MB |
+| **Peak Memory Footprint** | **69.3 MB** | 69.5 MB |

@@ -1,0 +1,13 @@
+Package {
+    name: "blood_gpui_metal_bench"
+    entry: "main"
+    caps: [.Stdio]
+    ffi: .Some { value: Ffi {
+        symbols: ["arca_gpui_run_metal_bench"]
+        macos: Link {
+            c_sources: ["gpui_metal_bench.m"]
+            c_flags: ["-fobjc-arc"]
+            frameworks: ["Cocoa", "Metal", "QuartzCore"]
+        }
+    }}
+}

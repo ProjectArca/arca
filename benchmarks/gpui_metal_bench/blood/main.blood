@@ -1,0 +1,18 @@
+// Blood Native GPUI Real Production Metal Benchmark
+// Renders 240 frames x 1,024 animated SDF rounded-rect UI quads at 1920x1080 on Apple Metal.
+
+extern service GpuiMetal {
+    fn run(frames: i64, quads_per_frame: i64, width: i64, height: i64) -> i64 = "arca_gpui_run_metal_bench"
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, GpuiMetal } {
+        let fps = GpuiMetal.run(240, 1024, 1920, 1080)
+        if fps <= 0 {
+            std.sys.Stdio.write_out("blood-gpui-metal-bench FAILED\n")?
+            return 1
+        }
+        std.sys.Stdio.write_out("blood-gpui-metal-bench OK (${fps} FPS)\n")?
+    }
+    0
+}
