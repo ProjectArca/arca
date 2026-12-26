@@ -1,0 +1,6 @@
+/// Stdio transport adapter for `pkg/mcp` (`caps = ["Stdio"]`).
+
+/// Format a newline-delimited JSON-RPC frame for MCP stdio transport.
+export fn frame_line(payload: string) -> string needs { Stdio } {
+    return `${payload}\n`
+}

@@ -1,0 +1,16 @@
+/// Pure sans-I/O unified diff formatting helpers (`caps = []`).
+
+/// Format an added line (`+line`).
+export fn added_line(line: string) -> string {
+    return `+${line}`
+}
+
+/// Format a removed line (`-line`).
+export fn removed_line(line: string) -> string {
+    return `-${line}`
+}
+
+/// Format a unified diff hunk header.
+export fn hunk_header(old_start: i64, old_len: i64, new_start: i64, new_len: i64) -> string {
+    return `@@ -${old_start},${old_len} +${new_start},${new_len} @@`
+}

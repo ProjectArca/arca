@@ -1,0 +1,6 @@
+/// Network transport adapter for `pkg/http` (`caps = ["Net", "Clock"]`).
+
+/// Format a bind address string `host:port`.
+export fn bind_addr(host: string, port: i64) -> string needs { Net } {
+    return `${host}:${port}`
+}

@@ -1,0 +1,11 @@
+/// Pure sans-I/O YAML formatting helpers (`caps = []`).
+
+/// Format a YAML `key: value` mapping line.
+export fn kv(key: string, value: string) -> string {
+    return `${key}: ${value}`
+}
+
+/// Format a YAML sequence item (`- value`).
+export fn list_item(value: string) -> string {
+    return `- ${value}`
+}

@@ -1,0 +1,11 @@
+/// Pure sans-I/O Markdown builders (`caps = []`).
+
+/// Format a level-1 Markdown heading.
+export fn h1(text: string) -> string {
+    return `# ${text}`
+}
+
+/// Format a Markdown hyperlink `[label](url)`.
+export fn link(label: string, url: string) -> string {
+    return `[${label}](${url})`
+}

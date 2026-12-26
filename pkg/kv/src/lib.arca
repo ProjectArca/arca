@@ -1,0 +1,6 @@
+/// Pure sans-I/O key-value record helpers (`caps = []`).
+
+/// Encode a `key=value` log-structured KV record.
+export fn encode_record(key: string, value: string) -> string {
+    return `${key}=${value}`
+}
