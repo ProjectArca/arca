@@ -40,7 +40,7 @@ int32_t arca_starts_with(const char* s, const char* prefix) {
     return strncmp(s, prefix, strlen(prefix)) == 0 ? 1 : 0;
 }
 
-#define ARCA_SCRATCH_BASE_CAP (4 * 1024 * 1024)
+#define ARCA_SCRATCH_BASE_CAP (1024 * 1024)
 typedef struct ArcaArenaChunk {
     struct ArcaArenaChunk* next;
     size_t cap;

@@ -21,18 +21,18 @@
 extern void arca_scratch_begin(void);
 extern void arca_scratch_end(void);
 
-#define MAX_QUADS       16384
-#define MAX_GLYPHS      65536
-#define MAX_ICONS_FRAME 4096
-#define MAX_DRAW_OPS    65536
+#define MAX_QUADS       4096
+#define MAX_GLYPHS      16384
+#define MAX_ICONS_FRAME 1024
+#define MAX_DRAW_OPS    8192
 #define MAX_CLIP_STACK  64
-#define ATLAS_W         2048
-#define ATLAS_H         2048
-#define GLYPH_HASH_CAP  16384
-#define ICON_MAX        128
+#define ATLAS_W         1024
+#define ATLAS_H         1024
+#define GLYPH_HASH_CAP  8192
+#define ICON_MAX        64
 #define ICON_TILE       48
 #define ICON_ATLAS_W    768
-#define ICON_ATLAS_H    384
+#define ICON_ATLAS_H    192
 
 // Exact 48-byte 16-byte-aligned Quad instance (C == MSL)
 typedef struct __attribute__((aligned(16))) {
@@ -607,6 +607,8 @@ int64_t arca_native_window_open(const char *title, int64_t width, int64_t height
         layer.device = dev;
         layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
         layer.framebufferOnly = YES;
+        layer.maximumDrawableCount = 2;
+        layer.presentsWithTransaction = NO;
         layer.contentsScale = scale;
         layer.frame = cv.bounds;
         layer.drawableSize = CGSizeMake(cv.bounds.size.width * scale, cv.bounds.size.height * scale);
@@ -665,12 +667,16 @@ void arca_native_begin_frame(int64_t handle, int64_t clear_rgba) {
     w->clear_rgba = (uint32_t)clear_rgba;
     NSRect b = w->window.contentView.bounds;
     float sc = w->window.backingScaleFactor > 0 ? (float)w->window.backingScaleFactor : 2.0f;
-    w->width = (float)b.size.width;
-    w->height = (float)b.size.height;
-    w->scale = sc;
-    w->layer.contentsScale = sc;
-    w->layer.frame = b;
-    w->layer.drawableSize = CGSizeMake(b.size.width * sc, b.size.height * sc);
+    float nw = (float)b.size.width;
+    float nh = (float)b.size.height;
+    if (fabsf(nw - w->width) > 0.5f || fabsf(nh - w->height) > 0.5f || fabsf(sc - w->scale) > 0.01f) {
+        w->width = nw;
+        w->height = nh;
+        w->scale = sc;
+        w->layer.contentsScale = sc;
+        w->layer.frame = b;
+        w->layer.drawableSize = CGSizeMake(b.size.width * sc, b.size.height * sc);
+    }
 }
 
 void arca_native_push_quad_ex(int64_t handle, double x, double y, double ww, double hh, double radius, double border_w, int64_t fill_rgba, int64_t border_rgba) {
@@ -995,8 +1001,10 @@ int64_t arca_native_poll_event(int64_t handle) {
             if (t == NSEventTypeLeftMouseUp)   return 3;
             if (t == NSEventTypeLeftMouseDragged) return 8;
             if (t == NSEventTypeMouseMoved) {
+                if (![w->window isKeyWindow]) continue;
+                if (pt.x < 0 || pt.y < 0 || pt.x > w->width || pt.y > ch) continue;
                 double now_ts = ev.timestamp;
-                if (now_ts - w->last_move_ts >= 0.033) {
+                if (now_ts - w->last_move_ts >= 0.05) {
                     w->last_move_ts = now_ts;
                     return 4;
                 }
