@@ -9,16 +9,18 @@
 
 #define NATIVE_MAX_QUADS 4096
 
-typedef struct {
+typedef struct __attribute__((aligned(16))) {
     float rect[4];
     float radius;
     uint32_t rgba;
+    uint32_t _pad0;
+    uint32_t _pad1;
 } NativeQuad;
 
 static const char *NATIVE_GLASS_MSL =
 "#include <metal_stdlib>\n"
 "using namespace metal;\n"
-"struct NativeQuad { float4 rect; float radius; uint rgba; };\n"
+"struct NativeQuad { float4 rect; float radius; uint rgba; uint _pad0; uint _pad1; };\n"
 "struct VSOut { float4 pos [[position]]; float2 local; float2 size; float radius; float4 tint; };\n"
 "vertex VSOut vs_glass(uint vid [[vertex_id]], uint iid [[instance_id]],\n"
 "                      constant NativeQuad *quads [[buffer(0)]], constant float2 &vp [[buffer(1)]]) {\n"
@@ -98,12 +100,15 @@ int64_t arca_native_window_open(const char *title, int64_t width, int64_t height
         [w->window setTitle:[NSString stringWithUTF8String:(title ? title : "Arca Native App")]];
         [w->window center];
 
+        CGFloat scale = w->window.backingScaleFactor > 0 ? w->window.backingScaleFactor : 2.0;
         w->layer = [CAMetalLayer layer];
         w->layer.device = dev;
         w->layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
-        w->layer.frame = frame;
-        w->window.contentView.wantsLayer = YES;
+        w->layer.contentsScale = scale;
+        w->layer.frame = w->window.contentView.bounds;
+        w->layer.drawableSize = CGSizeMake((CGFloat)width * scale, (CGFloat)height * scale);
         w->window.contentView.layer = w->layer;
+        w->window.contentView.wantsLayer = YES;
 
         [w->window makeKeyAndOrderFront:nil];
         [NSApp activateIgnoringOtherApps:YES];
@@ -123,7 +128,7 @@ void arca_native_push_quad(int64_t handle, double x, double y, double ww, double
     if (!w || w->quad_count >= NATIVE_MAX_QUADS) return;
     NativeQuad *q = &w->quads[w->quad_count++];
     q->rect[0] = (float)x; q->rect[1] = (float)y; q->rect[2] = (float)ww; q->rect[3] = (float)hh;
-    q->radius = (float)radius; q->rgba = (uint32_t)rgba;
+    q->radius = (float)radius; q->rgba = (uint32_t)rgba; q->_pad0 = 0; q->_pad1 = 0;
 }
 
 void arca_native_end_frame(int64_t handle) {
@@ -160,7 +165,7 @@ int64_t arca_native_poll_event(int64_t handle) {
     NativeMetalWin *w = (NativeMetalWin *)(intptr_t)handle;
     if (!w || w->closed) return 1;
     @autoreleasepool {
-        NSEvent *ev = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate distantPast] inMode:NSDefaultRunLoopMode dequeue:YES];
+        NSEvent *ev = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate distantFuture] inMode:NSDefaultRunLoopMode dequeue:YES];
         if (ev) {
             [NSApp sendEvent:ev];
             if (ev.type == NSEventTypeLeftMouseDown) return 2;
