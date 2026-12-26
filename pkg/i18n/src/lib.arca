@@ -1,0 +1,17 @@
+/// Pure sans-I/O Internationalization (`caps = []`, ported from MyGo `i18n`).
+
+/// English plural selector: returns `singular` when `n == 1`, else `plural`.
+export fn plural_en(n: i64, singular: string, plural: string) -> string {
+    if n == 1 { return `${n} ${singular}` }
+    return `${n} ${plural}`
+}
+
+/// Format relative seconds into a human-readable string (`"just now"`, `"5s ago"`, `"2m ago"`).
+export fn relative_seconds(secs: i64) -> string {
+    if secs < 5 { return "just now" }
+    if secs < 60 { return `${secs}s ago` }
+    let mins = secs / 60
+    if mins < 60 { return `${mins}m ago` }
+    let hrs = mins / 60
+    return `${hrs}h ago`
+}

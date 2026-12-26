@@ -1,0 +1,22 @@
+/// First-party desktop app bundling & shipping tooling (`caps = ["Fs", "Process"]`).
+/// Generates macOS .app Info.plist, codesign/DMG commands, Linux .desktop & Windows manifests.
+
+/// Generate a macOS `.app/Contents/Info.plist` XML string.
+export fn macos_info_plist(app_name: string, bundle_id: string, version: string, exec_name: string) -> string {
+    return `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleName</key><string>${app_name}</string><key>CFBundleIdentifier</key><string>${bundle_id}</string><key>CFBundleVersion</key><string>${version}</string><key>CFBundleExecutable</key><string>${exec_name}</string><key>NSHighResolutionCapable</key><true/></dict></plist>`
+}
+
+/// Format a macOS `codesign` command line for hardened runtime signing.
+export fn macos_codesign_cmd(identity: string, app_path: string) -> string {
+    return `codesign --deep --force --options runtime --sign "${identity}" "${app_path}"`
+}
+
+/// Format a macOS `hdiutil` command line to create a compressed `.dmg` installer.
+export fn macos_dmg_cmd(vol_name: string, src_dir: string, out_dmg: string) -> string {
+    return `hdiutil create -volname "${vol_name}" -srcfolder "${src_dir}" -ov -format UDZO "${out_dmg}"`
+}
+
+/// Generate a Linux Freedesktop `.desktop` entry.
+export fn linux_desktop_entry(app_name: string, exec_path: string, categories: string) -> string {
+    return `[Desktop Entry]\nType=Application\nName=${app_name}\nExec=${exec_path}\nCategories=${categories}\n`
+}

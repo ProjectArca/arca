@@ -9,9 +9,11 @@ ui = { source = "arca" }
 
 Inspect live signatures with `arca map pkg/ --sig --docs` and audit capabilities with `arca pkg audit`.
 
-## GPU Native UI & Graphics
-- **Pure (`caps = []`):** `math`, `color`, `motion`, `ui_tokens`, `ui_render_plan`, `gpu`, `ui`, `image`, `audio`, `svg`
-- **Native Host Adapters:** `ui_app` (`caps = ["Ffi"]`, `allow_ffi = true`, macOS Cocoa/Metal + Linux/Windows stubs), `ui_desktop` (`caps = ["Ffi"]`, `allow_ffi = true`, clipboard, dark mode, URL, file dialogs)
+## GPU Native UI, Desktop OS & Build Tooling
+- **Pure (`caps = []`):** `ui` (35+ widgets, Signals, Flex/Grid/VirtualList, A11y), `i18n`, `math`, `color`, `motion`, `ui_tokens`, `ui_render_plan`, `gpu`, `image`, `audio`, `svg`
+- **Unified Native Host:** `native` (`caps = ["Ffi", "Tty", "Process"]`, `allow_ffi = true` — Metal SDF + Liquid Glass + CoreText + Cocoa Desktop OS + WKWebView + POSIX TTY)
+- **Focused Adapters:** `ui_app`, `ui_desktop`
+- **Build & Shipping Tooling:** `build` (`caps = ["Fs", "Process"]` — macOS `.app`/`Info.plist`/codesign/DMG, Linux `.desktop`)
 
 ## Terminal & TUI
 - **Pure (`caps = []`):** `ansi`, `vt`, `tui`

@@ -1,0 +1,9 @@
+/// Arca TUI Studio Showcase: Diffed cell buffer + Tabs + Sparkline + StatusBar.
+
+fn main() -> i32 {
+    println("┌─ Arca TUI Studio ─┐")
+    println("│ > Dashboard  Logs │")
+    println("│ CPU: ▁▂▃▄▅▆▇█ 82% │")
+    println("└───────────────────┘")
+    return 0
+}

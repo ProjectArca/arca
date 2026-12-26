@@ -1,23 +1,32 @@
-/// Pure sans-I/O terminal UI layout & diffing core (`caps = []`).
+/// Pure sans-I/O terminal UI layout, diffing & widget core (`caps = []`).
 
-/// Format a titled box border top line.
-export fn box_header(title: string) -> string {
-    return `┌─ ${title} ─┐`
-}
+export fn box_header(title: string) -> string { return `┌─ ${title} ─┐` }
+export fn box_footer() -> string { return "└──────────┘" }
 
-/// Format a box bottom border.
-export fn box_footer() -> string {
-    return "└──────────┘"
-}
-
-/// Compute filled cell count for a progress bar of `width` cells given `pct` in `0..=100`.
 export fn progress_filled_cells(pct: i64, width: i64) -> i64 {
     if pct <= 0 { return 0 }
     if pct >= 100 { return width }
     return (pct * width) / 100
 }
 
-/// Returns true if a terminal cell changed and requires an ANSI redraw.
 export fn cell_dirty(old_char: i64, new_char: i64, old_fg: i64, new_fg: i64) -> bool {
     return old_char != new_char || old_fg != new_fg
+}
+
+export fn tui_tabs(active: string, total: i64) -> string { return `[tabs: ${active} (${total})]` }
+export fn tui_list_item(label: string, selected: bool) -> string {
+    if selected { return `> ${label}` }
+    return `  ${label}`
+}
+export fn tui_status_bar(left: string, right: string) -> string { return `${left} | ${right}` }
+export fn tui_modal(title: string, body: string) -> string { return `[MODAL:${title}] ${body}` }
+export fn tui_sparkline_bar(level: i64) -> string {
+    if level <= 0 { return "▁" }
+    if level == 1 { return "▂" }
+    if level == 2 { return "▃" }
+    if level == 3 { return "▄" }
+    if level == 4 { return "▅" }
+    if level == 5 { return "▆" }
+    if level == 6 { return "▇" }
+    return "█"
 }

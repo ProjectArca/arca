@@ -1,0 +1,9 @@
+[package]
+name = "build"
+version = "0.2027.01"
+arca = "0.2027.01"
+edition = "2026"
+caps = ["Fs", "Process"]
+test_caps = []
+
+[dependencies]
