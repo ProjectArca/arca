@@ -2,13 +2,23 @@
 
 - **Arca:** `arca compiler version 0.2027.01 (darwin/arm64)` (`-O3` C99 backend)
 - **Blood:** `blood 0.0.23 (#d1b78d0b, store vintage #ce5d0f30)` (release LLVM backend)
-- **Methodology:** Identical algorithms for TUI, Desktop UI, and REST API workloads; 5 runs per binary (median reported).
+- **Methodology:** Identical algorithms for TUI, Desktop UI, and REST API workloads; 5 runs per binary via `/usr/bin/time -l` (median reported).
 
-| App | Arca Build (ms) | Blood Build (ms) | Arca Size (KB) | Blood Size (KB) | Arca Run (ms) | Blood Run (ms) |
+## Binary Size & Memory (RSS / Footprint)
+
+| App | Arca Size (KB) | Blood Size (KB) | Arca Peak RSS (KB) | Blood Peak RSS (KB) | Arca Footprint (KB) | Blood Footprint (KB) |
 |---|---:|---:|---:|---:|---:|---:|
-| TUI App (10k 80x24 frames) | 59.3 | 1749.5 | 55.6 | 165.4 | 29.00 | 23.10 |
-| Desktop UI App (10k x 64 widgets) | 1032.6 | 1177.4 | 56.0 | 181.5 | 9.76 | 9.75 |
-| REST API App (5M route dispatches) | 559.6 | 786.7 | 55.6 | 165.4 | 10.69 | 14.09 |
+| TUI App (10k 80x24 frames) | 55.6 | 165.4 | 1264.0 | 1392.0 | 928.3 | 928.3 |
+| Desktop UI App (10k x 64 widgets) | 56.0 | 181.5 | 1280.0 | 1408.0 | 944.3 | 928.3 |
+| REST API App (5M route dispatches) | 55.6 | 165.4 | 1280.0 | 1408.0 | 944.3 | 960.3 |
+
+## Build Time, Runtime Performance & FPS / Throughput
+
+| App | Arca Build (ms) | Blood Build (ms) | Arca Run (ms) | Blood Run (ms) | Arca Throughput | Blood Throughput |
+|---|---:|---:|---:|---:|---:|---:|
+| TUI App (10k 80x24 frames) | 60.4 | 596.4 | 22.35 | 22.78 | 447,490 FPS | 438,967 FPS |
+| Desktop UI App (10k x 64 widgets) | 54.5 | 438.0 | 11.01 | 14.47 | 907,942 FPS | 691,264 FPS |
+| REST API App (5M route dispatches) | 50.2 | 428.9 | 11.79 | 18.28 | 424,121,161 req/s | 273,485,574 req/s |
 
 ## Output Parity Verification
 
