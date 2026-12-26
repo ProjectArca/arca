@@ -1,4 +1,6 @@
-/// Deterministic xorshift64 step for property-based testing.
+/// Pure sans-I/O property-based testing, deterministic PRNG, shrinking & replay tokens (`caps = []`).
+
+/// Deterministic LCG/xorshift step for property-based testing.
 export fn next_seed(seed: i64) -> i64 {
     let mut x = seed
     if x == 0 {
@@ -14,4 +16,9 @@ export fn shrink_i64(val: i64) -> i64 {
         return 0
     }
     return val / 2
+}
+
+/// Format a deterministic `--replay` token for reproducing a failing property trial.
+export fn replay_token(seed: i64, trial: i64) -> string {
+    return `s${seed}:t${trial}`
 }

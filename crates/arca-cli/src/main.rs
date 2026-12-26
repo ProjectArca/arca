@@ -122,6 +122,8 @@ fn main() {
                     "--seed" if i + 1 < args.len() => { env::set_var("ARCA_TEST_SEED", &args[i + 1]); i += 2; }
                     "--trials" if i + 1 < args.len() => { env::set_var("ARCA_TEST_TRIALS", &args[i + 1]); i += 2; }
                     "--replay" if i + 1 < args.len() => { env::set_var("ARCA_TEST_REPLAY", &args[i + 1]); i += 2; }
+                    "--all-reaching" => { env::set_var("ARCA_TEST_ALL_REACHING", "1"); i += 1; }
+                    "--list" => { env::set_var("ARCA_TEST_LIST", "1"); i += 1; }
                     _ => { target = args[i].clone(); i += 1; }
                 }
             }

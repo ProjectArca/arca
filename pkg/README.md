@@ -11,7 +11,7 @@ Inspect live signatures with `arca map pkg/ --sig --docs` and audit capabilities
 
 ## GPU Native UI & Graphics
 - **Pure (`caps = []`):** `math`, `color`, `motion`, `ui_tokens`, `ui_render_plan`, `gpu`, `ui`, `image`, `audio`, `svg`
-- **Native Host Adapter:** `ui_app` (`caps = ["Ffi"]`, `allow_ffi = true`, macOS Cocoa/Metal + Linux/Windows stubs)
+- **Native Host Adapters:** `ui_app` (`caps = ["Ffi"]`, `allow_ffi = true`, macOS Cocoa/Metal + Linux/Windows stubs), `ui_desktop` (`caps = ["Ffi"]`, `allow_ffi = true`, clipboard, dark mode, URL, file dialogs)
 
 ## Terminal & TUI
 - **Pure (`caps = []`):** `ansi`, `vt`, `tui`
