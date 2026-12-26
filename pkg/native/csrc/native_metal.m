@@ -22,16 +22,18 @@
 extern void arca_scratch_begin(void);
 extern void arca_scratch_end(void);
 
-#define MAX_QUADS       4096
-#define MAX_GLYPHS      16384
+#define MAX_QUADS       6144
+#define MAX_GLYPHS      24576
 #define MAX_ICONS_FRAME 1024
 #define MAX_TEX_INSTS   256
 #define TEX_MAX         64
-#define MAX_DRAW_OPS    8192
+#define MAX_DRAW_OPS    12288
 #define MAX_CLIP_STACK  64
 #define ATLAS_W         1024
 #define ATLAS_H         1024
 #define GLYPH_HASH_CAP  8192
+#define FONT_FACES      6
+#define FONT_SIZE_SLOTS 128
 #define ICON_MAX        64
 #define ICON_TILE       48
 #define ICON_ATLAS_W    768
@@ -165,7 +167,7 @@ typedef struct {
     // Glyph atlas shelf packer
     GlyphEntry glyph_map[GLYPH_HASH_CAP];
     int shelf_x, shelf_y, shelf_h;
-    CTFontRef font_cache[4][64]; // [face 0..3][size_px 0..63]
+    CTFontRef font_cache[FONT_FACES][FONT_SIZE_SLOTS]; // [face 0..5][half_pt 0..127]
 
     // Icon atlas
     IconSlot icons[ICON_MAX];
@@ -198,19 +200,98 @@ typedef struct {
     char ev_text[128];
 } ArcaMetalWin;
 
-static CTFontRef get_font(ArcaMetalWin *w, int face, int size_pt) {
-    if (face < 0 || face > 3) face = 0;
-    if (size_pt < 8) size_pt = 8;
-    if (size_pt > 63) size_pt = 63;
-    if (!w->font_cache[face][size_pt]) {
-        NSFont *nf = nil;
-        if (face == 0) nf = [NSFont systemFontOfSize:(CGFloat)size_pt weight:NSFontWeightRegular];
-        else if (face == 1) nf = [NSFont systemFontOfSize:(CGFloat)size_pt weight:NSFontWeightMedium];
-        else if (face == 2) nf = [NSFont systemFontOfSize:(CGFloat)size_pt weight:NSFontWeightSemibold];
-        else nf = [NSFont monospacedSystemFontOfSize:(CGFloat)size_pt weight:NSFontWeightRegular];
-        w->font_cache[face][size_pt] = (__bridge_retained CTFontRef)nf;
+static char g_sans_family[128] = "";
+static char g_mono_family[128] = "";
+
+int64_t arca_native_register_font(const char *ttf_path) {
+    if (!ttf_path || !ttf_path[0]) return 0;
+    @autoreleasepool {
+        NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:ttf_path]];
+        if (!url) return 0;
+        CFErrorRef regErr = NULL;
+        CTFontManagerRegisterFontsForURL((__bridge CFURLRef)url, kCTFontManagerScopeProcess, &regErr);
+        if (regErr) {
+            // Already registered is fine; still inspect descriptors
+            CFRelease(regErr);
+        }
+        CFArrayRef descs = CTFontManagerCreateFontDescriptorsFromURL((__bridge CFURLRef)url);
+        if (!descs || CFArrayGetCount(descs) == 0) {
+            if (descs) CFRelease(descs);
+            return 0;
+        }
+        CTFontDescriptorRef d = (CTFontDescriptorRef)CFArrayGetValueAtIndex(descs, 0);
+        CFStringRef fam = (CFStringRef)CTFontDescriptorCopyAttribute(d, kCTFontFamilyNameAttribute);
+        int ok = 0;
+        if (fam) {
+            NSString *nsFam = (__bridge NSString *)fam;
+            const char *utf8 = [nsFam UTF8String];
+            if (utf8 && utf8[0]) {
+                if (strstr(utf8, "Mono") != NULL || strstr(utf8, "mono") != NULL || strstr(utf8, "Code") != NULL) {
+                    strncpy(g_mono_family, utf8, sizeof(g_mono_family) - 1);
+                    g_mono_family[sizeof(g_mono_family) - 1] = '\0';
+                } else {
+                    strncpy(g_sans_family, utf8, sizeof(g_sans_family) - 1);
+                    g_sans_family[sizeof(g_sans_family) - 1] = '\0';
+                }
+                ok = 1;
+            }
+            CFRelease(fam);
+        }
+        CFRelease(descs);
+        return ok;
     }
-    return w->font_cache[face][size_pt];
+}
+
+static int size_to_half_slot(double size_pt) {
+    int slot = (int)(size_pt * 2.0 + 0.5);
+    if (slot < 16) slot = 16;   // 8.0pt min
+    if (slot >= FONT_SIZE_SLOTS) slot = FONT_SIZE_SLOTS - 1;
+    return slot;
+}
+
+static CTFontRef create_custom_ctfont(const char *family, double size_pt, double wght) {
+    if (!family || !family[0]) return NULL;
+    NSString *nsFam = [NSString stringWithUTF8String:family];
+    if (!nsFam) return NULL;
+    // 'wght' OpenType variation axis FourCC = 0x77676874
+    NSDictionary *vars = @{ @(0x77676874): @(wght) };
+    NSDictionary *attrs = @{
+        (id)kCTFontFamilyNameAttribute: nsFam,
+        (id)kCTFontVariationAttribute: vars
+    };
+    CTFontDescriptorRef desc = CTFontDescriptorCreateWithAttributes((__bridge CFDictionaryRef)attrs);
+    if (!desc) return NULL;
+    CTFontRef font = CTFontCreateWithFontDescriptor(desc, (CGFloat)size_pt, NULL);
+    CFRelease(desc);
+    return font;
+}
+
+static CTFontRef get_font(ArcaMetalWin *w, int face, double size_pt) {
+    if (face < 0 || face >= FONT_FACES) face = 0;
+    int slot = size_to_half_slot(size_pt);
+    double pt = (double)slot * 0.5;
+    if (!w->font_cache[face][slot]) {
+        CTFontRef cf = NULL;
+        if (face == 0 && g_sans_family[0])      cf = create_custom_ctfont(g_sans_family, pt, 400.0);
+        else if (face == 1 && g_sans_family[0]) cf = create_custom_ctfont(g_sans_family, pt, 500.0);
+        else if (face == 2 && g_sans_family[0]) cf = create_custom_ctfont(g_sans_family, pt, 600.0);
+        else if (face == 4 && g_sans_family[0]) cf = create_custom_ctfont(g_sans_family, pt, 700.0);
+        else if (face == 3 && g_mono_family[0]) cf = create_custom_ctfont(g_mono_family, pt, 400.0);
+        else if (face == 5 && g_mono_family[0]) cf = create_custom_ctfont(g_mono_family, pt, 500.0);
+
+        if (!cf) {
+            NSFont *nf = nil;
+            if (face == 0)      nf = [NSFont systemFontOfSize:(CGFloat)pt weight:NSFontWeightRegular];
+            else if (face == 1) nf = [NSFont systemFontOfSize:(CGFloat)pt weight:NSFontWeightMedium];
+            else if (face == 2) nf = [NSFont systemFontOfSize:(CGFloat)pt weight:NSFontWeightSemibold];
+            else if (face == 4) nf = [NSFont systemFontOfSize:(CGFloat)pt weight:NSFontWeightBold];
+            else if (face == 5) nf = [NSFont monospacedSystemFontOfSize:(CGFloat)pt weight:NSFontWeightMedium];
+            else                nf = [NSFont monospacedSystemFontOfSize:(CGFloat)pt weight:NSFontWeightRegular];
+            cf = (__bridge_retained CTFontRef)nf;
+        }
+        w->font_cache[face][slot] = cf;
+    }
+    return w->font_cache[face][slot];
 }
 
 static void push_op_batch(ArcaMetalWin *w, uint8_t kind, uint32_t idx) {
@@ -770,7 +851,7 @@ void arca_native_draw_icon(int64_t handle, int64_t icon_id, double x, double y, 
     push_op_batch(w, OP_ICON, idx);
 }
 
-static void emit_ctline(ArcaMetalWin *w, CTLineRef line, int face, int size_pt, float x, float baseline_y, uint32_t rgba) {
+static void emit_ctline(ArcaMetalWin *w, CTLineRef line, int face, int size_slot, float x, float baseline_y, uint32_t rgba) {
     CFArrayRef runs = CTLineGetGlyphRuns(line);
     CFIndex runCount = CFArrayGetCount(runs);
     float sc = w->scale;
@@ -778,7 +859,7 @@ static void emit_ctline(ArcaMetalWin *w, CTLineRef line, int face, int size_pt, 
         CTRunRef run = (CTRunRef)CFArrayGetValueAtIndex(runs, r);
         CFDictionaryRef attrs = CTRunGetAttributes(run);
         CTFontRef runFont = (CTFontRef)CFDictionaryGetValue(attrs, kCTFontAttributeName);
-        if (!runFont) runFont = get_font(w, face, size_pt);
+        if (!runFont) runFont = get_font(w, face, (double)size_slot * 0.5);
         CFIndex n = CTRunGetGlyphCount(run);
         if (n <= 0) continue;
         CGGlyph *gs = (CGGlyph *)malloc((size_t)n * sizeof(CGGlyph));
@@ -787,7 +868,7 @@ static void emit_ctline(ArcaMetalWin *w, CTLineRef line, int face, int size_pt, 
         CTRunGetPositions(run, CFRangeMake(0, n), ps);
         for (CFIndex i = 0; i < n; i++) {
             if (w->glyph_count >= MAX_GLYPHS) break;
-            GlyphEntry *e = lookup_or_raster_glyph(w, runFont, face, size_pt, gs[i]);
+            GlyphEntry *e = lookup_or_raster_glyph(w, runFont, face, size_slot, gs[i]);
             if (!e || e->w == 0 || e->h == 0) continue;
             uint32_t idx = w->glyph_count++;
             GlyphInst *inst = &w->glyphs[idx];
@@ -810,15 +891,15 @@ void arca_native_draw_text(int64_t handle, const char *text, double x, double y,
     ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
     if (!w || !text || !text[0]) return;
     @autoreleasepool {
-        int sz = (int)(size + 0.5);
-        CTFontRef font = get_font(w, (int)face, sz);
+        int slot = size_to_half_slot(size);
+        CTFontRef font = get_font(w, (int)face, size);
         NSString *ns = [NSString stringWithUTF8String:text];
         if (!ns) return;
         NSDictionary *attrs = @{ (id)kCTFontAttributeName: (__bridge id)font };
         NSAttributedString *as = [[NSAttributedString alloc] initWithString:ns attributes:attrs];
         CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)as);
         CGFloat ascent = CTFontGetAscent(font);
-        emit_ctline(w, line, (int)face, sz, (float)x, (float)y + (float)ascent, (uint32_t)rgba);
+        emit_ctline(w, line, (int)face, slot, (float)x, (float)y + (float)ascent, (uint32_t)rgba);
         CFRelease(line);
     }
 }
@@ -827,8 +908,8 @@ double arca_native_draw_text_advance(int64_t handle, const char *text, double x,
     ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
     if (!w || !text || !text[0]) return 0.0;
     @autoreleasepool {
-        int sz = (int)(size + 0.5);
-        CTFontRef font = get_font(w, (int)face, sz);
+        int slot = size_to_half_slot(size);
+        CTFontRef font = get_font(w, (int)face, size);
         NSString *ns = [NSString stringWithUTF8String:text];
         if (!ns) return 0.0;
         NSDictionary *attrs = @{ (id)kCTFontAttributeName: (__bridge id)font };
@@ -836,7 +917,7 @@ double arca_native_draw_text_advance(int64_t handle, const char *text, double x,
         CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)as);
         CGFloat ascent = CTFontGetAscent(font);
         double adv = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
-        emit_ctline(w, line, (int)face, sz, (float)x, (float)y + (float)ascent, (uint32_t)rgba);
+        emit_ctline(w, line, (int)face, slot, (float)x, (float)y + (float)ascent, (uint32_t)rgba);
         CFRelease(line);
         return adv;
     }
@@ -847,8 +928,8 @@ static double layout_text_wrapped_internal(ArcaMetalWin *w, const char *text, do
                                            uint32_t rgba, int do_draw) {
     if (!w || !text || !text[0] || max_w <= 10.0) return 0.0;
     @autoreleasepool {
-        int sz = (int)(size + 0.5);
-        CTFontRef font = get_font(w, (int)face, sz);
+        int slot = size_to_half_slot(size);
+        CTFontRef font = get_font(w, (int)face, size);
         NSString *ns = [NSString stringWithUTF8String:text];
         if (!ns) return 0.0;
         NSArray<NSString *> *paras = [ns componentsSeparatedByString:@"\n"];
@@ -870,7 +951,7 @@ static double layout_text_wrapped_internal(ArcaMetalWin *w, const char *text, do
                 if (cnt <= 0) cnt = 1;
                 if (do_draw && cur_y > -line_h * 2.0 && cur_y < w->height + line_h * 2.0) {
                     CTLineRef line = CTTypesetterCreateLine(ts, CFRangeMake(pos, cnt));
-                    emit_ctline(w, line, (int)face, sz, (float)x, cur_y + (float)ascent, rgba);
+                    emit_ctline(w, line, (int)face, slot, (float)x, cur_y + (float)ascent, rgba);
                     CFRelease(line);
                 }
                 pos += cnt;
@@ -890,18 +971,37 @@ double arca_native_measure_text_wrapped(int64_t handle, const char *text, double
     return layout_text_wrapped_internal((ArcaMetalWin *)(intptr_t)handle, text, 0.0, 0.0, max_w, size, face, line_h, 0, 0);
 }
 
+double arca_native_measure_text_width_face(int64_t handle, const char *text, double font_size, int64_t face) {
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
+    if (!w || !text || !text[0]) return 0.0;
+    @autoreleasepool {
+        CTFontRef font = get_font(w, (int)face, font_size);
+        NSString *ns = [NSString stringWithUTF8String:text];
+        if (!ns) return 0.0;
+        NSDictionary *attrs = @{ (id)kCTFontAttributeName: (__bridge id)font };
+        NSAttributedString *as = [[NSAttributedString alloc] initWithString:ns attributes:attrs];
+        CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)as);
+        double width = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
+        CFRelease(line);
+        return width;
+    }
+}
+
 double arca_native_measure_text_width(const char *text, double font_size) {
     @autoreleasepool {
         if (!text || !text[0]) return 0.0;
-        NSFont *nf = [NSFont systemFontOfSize:(CGFloat)font_size weight:NSFontWeightRegular];
-        NSDictionary *attrs = @{ NSFontAttributeName: nf };
+        CTFontRef custom = g_sans_family[0] ? create_custom_ctfont(g_sans_family, font_size, 400.0) : NULL;
         NSString *ns = [NSString stringWithUTF8String:text];
-        if (!ns) return 0.0;
+        if (!ns) { if (custom) CFRelease(custom); return 0.0; }
+        NSDictionary *attrs = custom
+            ? @{ (id)kCTFontAttributeName: (__bridge id)custom }
+            : @{ NSFontAttributeName: [NSFont systemFontOfSize:(CGFloat)font_size weight:NSFontWeightRegular] };
         NSAttributedString *as = [[NSAttributedString alloc] initWithString:ns attributes:attrs];
         CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)as);
-        double w = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
+        double width = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
         CFRelease(line);
-        return w;
+        if (custom) CFRelease(custom);
+        return width;
     }
 }
 
@@ -1055,7 +1155,12 @@ int64_t arca_native_poll_event(int64_t handle) {
                 }
                 continue;
             }
-            if (t == NSEventTypeScrollWheel) { w->ev_dx = ev.scrollingDeltaX; w->ev_dy = ev.scrollingDeltaY; return 5; }
+            if (t == NSEventTypeScrollWheel) {
+                double sc = ev.hasPreciseScrollingDeltas ? 1.0 : 18.0;
+                w->ev_dx = ev.scrollingDeltaX * sc;
+                w->ev_dy = ev.scrollingDeltaY * sc;
+                return 5;
+            }
             // Ignore non-actionable AppKit internal events (keeps idle CPU at 0.0%)
         }
     }
@@ -1224,7 +1329,7 @@ void arca_native_window_close(int64_t handle) {
     if (!w) return;
     @autoreleasepool {
         for (int i = 1; i < TEX_MAX; i++) w->textures[i] = nil;
-        for (int f = 0; f < 4; f++) for (int s = 0; s < 64; s++) if (w->font_cache[f][s]) CFRelease(w->font_cache[f][s]);
+        for (int f = 0; f < FONT_FACES; f++) for (int s = 0; s < FONT_SIZE_SLOTS; s++) if (w->font_cache[f][s]) CFRelease(w->font_cache[f][s]);
         [w->window close];
         free(w);
     }

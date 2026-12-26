@@ -13,6 +13,7 @@ extern fn arca_native_push_clip(h: i64, x: f64, y: f64, w: f64, hh: f64)
 extern fn arca_native_pop_clip(h: i64)
 extern fn arca_native_load_svg_icon(h: i64, icon_id: i64, svg_path: string) -> i64
 extern fn arca_native_draw_icon(h: i64, icon_id: i64, x: f64, y: f64, size: f64, rgba: i64)
+extern fn arca_native_register_font(ttf_path: string) -> i64
 extern fn arca_native_draw_text(h: i64, text: string, x: f64, y: f64, size: f64, face: i64, rgba: i64)
 extern fn arca_native_draw_text_advance(h: i64, text: string, x: f64, y: f64, size: f64, face: i64, rgba: i64) -> f64
 extern fn arca_scratch_begin()
@@ -20,6 +21,7 @@ extern fn arca_scratch_end()
 extern fn arca_native_draw_text_wrapped(h: i64, text: string, x: f64, y: f64, max_w: f64, size: f64, face: i64, line_h: f64, rgba: i64) -> f64
 extern fn arca_native_measure_text_wrapped(h: i64, text: string, max_w: f64, size: f64, face: i64, line_h: f64) -> f64
 extern fn arca_native_measure_text_width(text: string, font_size: f64) -> f64
+extern fn arca_native_measure_text_width_face(h: i64, text: string, font_size: f64, face: i64) -> f64
 extern fn arca_native_end_frame(h: i64)
 extern fn arca_native_poll_event(h: i64) -> i64
 extern fn arca_native_ev_x(h: i64) -> f64
@@ -92,6 +94,7 @@ export fn push_clip(h: i64, x: f64, y: f64, w: f64, hh: f64) needs { Ffi } { arc
 export fn pop_clip(h: i64) needs { Ffi } { arca_native_pop_clip(h) }
 export fn load_svg_icon(h: i64, icon_id: i64, svg_path: string) -> bool needs { Ffi, Fs } { return arca_native_load_svg_icon(h, icon_id, svg_path) == 1 }
 export fn draw_icon(h: i64, icon_id: i64, x: f64, y: f64, size: f64, rgba: i64) needs { Ffi } { arca_native_draw_icon(h, icon_id, x, y, size, rgba) }
+export fn register_font(ttf_path: string) -> bool needs { Ffi, Fs } { return arca_native_register_font(ttf_path) == 1 }
 export fn draw_text(h: i64, text: string, x: f64, y: f64, size: f64, face: i64, rgba: i64) needs { Ffi } { arca_native_draw_text(h, text, x, y, size, face, rgba) }
 export fn draw_text_advance(h: i64, text: string, x: f64, y: f64, size: f64, face: i64, rgba: i64) -> f64 needs { Ffi } { return arca_native_draw_text_advance(h, text, x, y, size, face, rgba) }
 export fn scratch_begin() needs { Ffi } { arca_scratch_begin() }
@@ -99,6 +102,7 @@ export fn scratch_end() needs { Ffi } { arca_scratch_end() }
 export fn draw_text_wrapped(h: i64, text: string, x: f64, y: f64, max_w: f64, size: f64, face: i64, line_h: f64, rgba: i64) -> f64 needs { Ffi } { return arca_native_draw_text_wrapped(h, text, x, y, max_w, size, face, line_h, rgba) }
 export fn measure_text_wrapped(h: i64, text: string, max_w: f64, size: f64, face: i64, line_h: f64) -> f64 needs { Ffi } { return arca_native_measure_text_wrapped(h, text, max_w, size, face, line_h) }
 export fn measure_text_width(text: string, font_size: f64) -> f64 needs { Ffi } { return arca_native_measure_text_width(text, font_size) }
+export fn measure_text_width_face(h: i64, text: string, font_size: f64, face: i64) -> f64 needs { Ffi } { return arca_native_measure_text_width_face(h, text, font_size, face) }
 export fn end_frame(h: i64) needs { Ffi } { arca_native_end_frame(h) }
 export fn poll_event(h: i64) -> i64 needs { Ffi } { return arca_native_poll_event(h) }
 export fn ev_x(h: i64) -> f64 needs { Ffi } { return arca_native_ev_x(h) }
