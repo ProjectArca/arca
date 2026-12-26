@@ -1,16 +1,34 @@
 /// Native GPU window host adapter for `pkg/ui` (`caps = ["Ffi"]`, `allow_ffi = true`).
 ///
-/// Links Cocoa + Metal on macOS (`csrc/ui_mac_host.m`) and platform stubs on Linux/Windows.
+/// Links Cocoa + Metal on macOS (`csrc/ui_mac_host.m`) with batched rounded-rect SDF shaders.
 
-extern fn arca_ui_host_init(title: string, width: i64, height: i64) -> i64
-extern fn arca_ui_host_present(handle: i64) -> i64
+extern fn arca_ui_open(title: string, width: i64, height: i64) -> i64
+extern fn arca_ui_begin_frame(handle: i64, clear_rgba: i64) -> i64
+extern fn arca_ui_push_quad(handle: i64, x: f64, y: f64, w: f64, h: f64, radius: f64, rgba: i64) -> i64
+extern fn arca_ui_end_frame(handle: i64) -> i64
+extern fn arca_ui_poll_event(handle: i64) -> i64
 
 /// Open a native GPU-backed application window and return its opaque handle.
 export fn open_window(title: string, width: i64, height: i64) -> i64 needs { Ffi } {
-    return arca_ui_host_init(title, width, height)
+    return arca_ui_open(title, width, height)
+}
+
+/// Begin a GPU frame with clear color `0xRRGGBBAA`.
+export fn begin_frame(handle: i64, clear_rgba: i64) -> i64 needs { Ffi } {
+    return arca_ui_begin_frame(handle, clear_rgba)
+}
+
+/// Queue a rounded-rectangle quad for instanced GPU rendering.
+export fn draw_quad(handle: i64, x: f64, y: f64, w: f64, h: f64, radius: f64, rgba: i64) -> i64 needs { Ffi } {
+    return arca_ui_push_quad(handle, x, y, w, h, radius, rgba)
 }
 
 /// Present the current frame to the native GPU swapchain.
-export fn present(handle: i64) -> i64 needs { Ffi } {
-    return arca_ui_host_present(handle)
+export fn end_frame(handle: i64) -> i64 needs { Ffi } {
+    return arca_ui_end_frame(handle)
+}
+
+/// Poll the next window event (`0=none`, `1=close`, `2=mouse_down`, `3=key_down`).
+export fn poll_event(handle: i64) -> i64 needs { Ffi } {
+    return arca_ui_poll_event(handle)
 }
