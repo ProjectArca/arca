@@ -212,27 +212,64 @@ int64_t arca_json_array_len(const char* json) {
     return count;
 }
 
+typedef struct {
+    const char* json;
+    uint64_t gen;
+    int64_t next_index;
+    const char* next_ptr;
+} JsonArrCursor;
+
+static _Thread_local JsonArrCursor g_jarr_cursors[4];
+static _Thread_local int g_jarr_cursor_rr = 0;
+
 const char* arca_json_array_get(const char* json, int64_t index) {
     if (!json || index < 0) return own("");
-    const char* p = json;
-    skip_ws(&p);
-    if (*p != '[') return own("");
-    p++;
-    skip_ws(&p);
-    if (*p == ']') return own("");
+    uint64_t gen = arca_scratch_gen();
+    const char* p = NULL;
     int64_t i = 0;
+    int hit_slot = -1;
+
+    for (int s = 0; s < 4; s++) {
+        if (g_jarr_cursors[s].json == json && g_jarr_cursors[s].gen == gen &&
+            g_jarr_cursors[s].next_ptr != NULL && g_jarr_cursors[s].next_index <= index) {
+            if (hit_slot < 0 || g_jarr_cursors[s].next_index > i) {
+                hit_slot = s;
+                i = g_jarr_cursors[s].next_index;
+                p = g_jarr_cursors[s].next_ptr;
+            }
+        }
+    }
+
+    if (!p) {
+        p = json;
+        skip_ws(&p);
+        if (*p != '[') return own("");
+        p++;
+        skip_ws(&p);
+        if (*p == ']') return own("");
+        i = 0;
+    }
+
     while (*p) {
         skip_ws(&p);
         const char* vs = NULL;
         const char* ve = NULL;
         if (!skip_value(&p, &vs, &ve)) return own("");
         if (i == index) {
+            skip_ws(&p);
+            const char* np = (*p == ',') ? (p + 1) : NULL;
+            int slot = (hit_slot >= 0) ? hit_slot : ((g_jarr_cursor_rr++) & 3);
+            g_jarr_cursors[slot].json = json;
+            g_jarr_cursors[slot].gen = gen;
+            g_jarr_cursors[slot].next_index = index + 1;
+            g_jarr_cursors[slot].next_ptr = np;
+
             if (*vs == '"') {
                 size_t cap = (size_t)(ve - vs) + 1;
                 char* decoded = (char*)arca_scratch_alloc(cap);
                 if (!decoded) return own("");
                 const char* s = vs;
-                if (!read_string(&s, decoded, cap, NULL)) { free(decoded); return own(""); }
+                if (!read_string(&s, decoded, cap, NULL)) return own("");
                 return decoded;
             }
             return raw(vs, ve);

@@ -69,6 +69,8 @@ int32_t arca_http_set_default_handler(ArcaHttpHandlerFn handler);
 void arca_scratch_begin(void);
 void arca_scratch_end(void);
 void* arca_scratch_alloc(size_t n);
+uint64_t arca_scratch_gen(void);
+const char* arca_fs_read_head_tail(const char* path, int64_t head_bytes, int64_t tail_bytes);
 int32_t arca_strcmp(const char* a, const char* b);
 int32_t arca_starts_with(const char* s, const char* prefix);
 const char* arca_strcat(const char* a, const char* b);

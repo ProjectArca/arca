@@ -10,6 +10,7 @@ extern fn arca_fs_is_dir(path: string) -> i32
 extern fn arca_fs_size(path: string) -> i64
 extern fn arca_fs_modified_ms(path: string) -> i64
 extern fn arca_fs_read_file(path: string) -> string
+extern fn arca_fs_read_head_tail(path: string, head_bytes: i64, tail_bytes: i64) -> string
 extern fn file_write(path: string, data: string) -> i32
 extern fn file_append(path: string, data: string) -> i32
 extern fn arca_fs_remove(path: string) -> i32
@@ -48,6 +49,11 @@ export fn modified_ms(path: string) -> i64 {
 // The whole file `path`, or "" when it cannot be read.
 export fn read(path: string) -> string {
   arca_fs_read_file(path)
+}
+
+// Reads up to `head_bytes` from start + `tail_bytes` from end (fast metadata reads).
+export fn read_head_tail(path: string, head_bytes: i64, tail_bytes: i64) -> string {
+  arca_fs_read_head_tail(path, head_bytes, tail_bytes)
 }
 
 // Replaces the content of `path` with `data`. Returns the number of bytes

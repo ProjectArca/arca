@@ -40,17 +40,39 @@ int32_t arca_starts_with(const char* s, const char* prefix) {
     return strncmp(s, prefix, strlen(prefix)) == 0 ? 1 : 0;
 }
 
-#define ARCA_SCRATCH_CAP (4 * 1024 * 1024)
-static char* g_arca_scratch_buf = NULL;
-static size_t g_arca_scratch_off = 0;
+#define ARCA_SCRATCH_BASE_CAP (4 * 1024 * 1024)
+typedef struct ArcaArenaChunk {
+    struct ArcaArenaChunk* next;
+    size_t cap;
+    size_t off;
+    char data[];
+} ArcaArenaChunk;
+
+static ArcaArenaChunk* g_arca_arena_base = NULL;
+static ArcaArenaChunk* g_arca_arena_cur = NULL;
 static int g_arca_scratch_depth = 0;
+static uint64_t g_arca_scratch_gen = 1;
+
+static ArcaArenaChunk* arca_arena_new_chunk(size_t cap) {
+    ArcaArenaChunk* c = (ArcaArenaChunk*)malloc(sizeof(ArcaArenaChunk) + cap);
+    if (!c) return NULL;
+    c->next = NULL;
+    c->cap = cap;
+    c->off = 0;
+    return c;
+}
+
+uint64_t arca_scratch_gen(void) {
+    return g_arca_scratch_gen;
+}
 
 void arca_scratch_begin(void) {
-    if (!g_arca_scratch_buf) {
-        g_arca_scratch_buf = (char*)malloc(ARCA_SCRATCH_CAP);
+    if (!g_arca_arena_base) {
+        g_arca_arena_base = arca_arena_new_chunk(ARCA_SCRATCH_BASE_CAP);
     }
-    if (g_arca_scratch_depth == 0) {
-        g_arca_scratch_off = 0;
+    if (g_arca_scratch_depth == 0 && g_arca_arena_base) {
+        g_arca_arena_base->off = 0;
+        g_arca_arena_cur = g_arca_arena_base;
     }
     g_arca_scratch_depth++;
 }
@@ -59,17 +81,37 @@ void arca_scratch_end(void) {
     if (g_arca_scratch_depth > 0) {
         g_arca_scratch_depth--;
         if (g_arca_scratch_depth == 0) {
-            g_arca_scratch_off = 0;
+            if (g_arca_arena_base) {
+                ArcaArenaChunk* extra = g_arca_arena_base->next;
+                while (extra) {
+                    ArcaArenaChunk* nxt = extra->next;
+                    free(extra);
+                    extra = nxt;
+                }
+                g_arca_arena_base->next = NULL;
+                g_arca_arena_base->off = 0;
+                g_arca_arena_cur = g_arca_arena_base;
+            }
+            g_arca_scratch_gen++;
         }
     }
 }
 
 void* arca_scratch_alloc(size_t n) {
-    if (g_arca_scratch_depth > 0 && g_arca_scratch_buf) {
+    if (g_arca_scratch_depth > 0 && g_arca_arena_cur) {
         size_t aligned = (n + 7) & ~(size_t)7;
-        if (g_arca_scratch_off + aligned <= ARCA_SCRATCH_CAP) {
-            void* p = g_arca_scratch_buf + g_arca_scratch_off;
-            g_arca_scratch_off += aligned;
+        if (g_arca_arena_cur->off + aligned <= g_arca_arena_cur->cap) {
+            void* p = g_arca_arena_cur->data + g_arca_arena_cur->off;
+            g_arca_arena_cur->off += aligned;
+            return p;
+        }
+        size_t ncap = aligned > ARCA_SCRATCH_BASE_CAP ? aligned + 4096 : ARCA_SCRATCH_BASE_CAP;
+        ArcaArenaChunk* nc = arca_arena_new_chunk(ncap);
+        if (nc) {
+            g_arca_arena_cur->next = nc;
+            g_arca_arena_cur = nc;
+            void* p = nc->data;
+            nc->off = aligned;
             return p;
         }
     }

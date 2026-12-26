@@ -20,6 +20,16 @@ const char* arca_fs_read_file(const char* path) {
     if (!path) return "";
     FILE* f = fopen(path, "rb");
     if (!f) return "";
+    struct stat st;
+    if (fstat(fileno(f), &st) == 0 && S_ISREG(st.st_mode) && st.st_size >= 0) {
+        size_t sz = (size_t)st.st_size;
+        char* buf = (char*)arca_scratch_alloc(sz + 1);
+        if (!buf) { fclose(f); return ""; }
+        size_t n = sz > 0 ? fread(buf, 1, sz, f) : 0;
+        fclose(f);
+        buf[n] = '\0';
+        return buf;
+    }
     size_t cap = 4096, len = 0;
     char* buf = (char*)malloc(cap);
     if (!buf) { fclose(f); return ""; }
@@ -39,6 +49,42 @@ const char* arca_fs_read_file(const char* path) {
     fclose(f);
     if (failed) { free(buf); return ""; }
     buf[len] = '\0';
+    return buf;
+}
+
+/* Fast metadata read: reads up to `head_bytes` from start + `tail_bytes` from end,
+ * avoiding multi-megabyte reads when only top-level JSON metadata is needed. */
+const char* arca_fs_read_head_tail(const char* path, int64_t head_bytes, int64_t tail_bytes) {
+    if (!path) return "";
+    if (head_bytes < 0) head_bytes = 0;
+    if (tail_bytes < 0) tail_bytes = 0;
+    FILE* f = fopen(path, "rb");
+    if (!f) return "";
+    struct stat st;
+    if (fstat(fileno(f), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0) {
+        fclose(f);
+        return "";
+    }
+    int64_t fsz = (int64_t)st.st_size;
+    if (fsz <= head_bytes + tail_bytes) {
+        char* buf = (char*)arca_scratch_alloc((size_t)fsz + 1);
+        if (!buf) { fclose(f); return ""; }
+        size_t n = fread(buf, 1, (size_t)fsz, f);
+        fclose(f);
+        buf[n] = '\0';
+        return buf;
+    }
+    size_t total = (size_t)head_bytes + (size_t)tail_bytes + 4;
+    char* buf = (char*)arca_scratch_alloc(total);
+    if (!buf) { fclose(f); return ""; }
+    size_t hlen = head_bytes > 0 ? fread(buf, 1, (size_t)head_bytes, f) : 0;
+    buf[hlen++] = '\n';
+    if (tail_bytes > 0 && fseeko(f, (off_t)(fsz - tail_bytes), SEEK_SET) == 0) {
+        size_t tlen = fread(buf + hlen, 1, (size_t)tail_bytes, f);
+        hlen += tlen;
+    }
+    fclose(f);
+    buf[hlen] = '\0';
     return buf;
 }
 
@@ -77,7 +123,7 @@ const char* arca_fs_list_dir(const char* path) {
     }
     closedir(d);
     qsort(names, count, sizeof(char*), cmp_names);
-    char* out = (char*)malloc(total + 1);
+    char* out = (char*)arca_scratch_alloc(total + 1);
     if (!out) { free_names(names, count); return ""; }
     size_t len = 0;
     for (size_t i = 0; i < count; i++) {

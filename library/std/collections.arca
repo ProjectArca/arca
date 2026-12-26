@@ -150,6 +150,13 @@ extern fn arca_svec_append(h: i64, idx: i64, s: string)
 extern fn arca_svec_len(h: i64) -> i64
 extern fn arca_svec_clear(h: i64)
 extern fn arca_svec_free(h: i64)
+extern fn arca_scratch_begin()
+extern fn arca_scratch_end()
+
+/// Begin a scoped temporary arena for zero-leak string/JSON/file processing.
+/// Values stored into `StringVec` / `StringMap` are deep-copied and survive `arena_end()`.
+export fn arena_begin() { arca_scratch_begin() }
+export fn arena_end() { arca_scratch_end() }
 
 export struct StringVec { handle: i64 }
 
