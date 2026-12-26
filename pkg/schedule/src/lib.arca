@@ -1,0 +1,18 @@
+/// Pure sans-I/O retry and exponential backoff schedules (`caps = []`).
+
+/// Compute capped exponential backoff delay in milliseconds for `attempt` (0-indexed).
+export fn backoff_ms(base_ms: i64, max_ms: i64, attempt: i64) -> i64 {
+    let mut delay = base_ms
+    let mut i = 0
+    while i < attempt {
+        delay = delay * 2
+        if delay >= max_ms {
+            return max_ms
+        }
+        i += 1
+    }
+    if delay > max_ms {
+        return max_ms
+    }
+    return delay
+}

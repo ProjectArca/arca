@@ -53,3 +53,26 @@ struct User {
         other => panic!("expected Struct decl, got {:?}", other),
     }
 }
+
+#[test]
+fn test_parse_structured_concurrency_fork_and_race() {
+    let src = r#"
+fn run_replicas() -> i32 needs { Tasks } {
+    fork {
+        let a = 1
+    }
+    race {
+        let b = 2
+    }
+    return 0
+}
+"#;
+    let mut parser = Parser::new(Lexer::new(src));
+    let prog = parser.parse_program();
+    assert!(
+        parser.diagnostics().is_empty(),
+        "unexpected parse diagnostics: {:?}",
+        parser.diagnostics()
+    );
+    assert_eq!(prog.declarations.len(), 1);
+}

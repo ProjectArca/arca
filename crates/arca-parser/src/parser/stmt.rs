@@ -67,6 +67,20 @@ impl<'a> Parser<'a> {
 
     pub(crate) fn parse_statement(&mut self) -> Option<Stmt> {
         match &self.current_token.kind {
+            TokenKind::Identifier(name) if (name == "fork" || name == "race") && self.peek_token.kind == TokenKind::OpenBrace => {
+                let is_fork = name == "fork";
+                let start_span = self.current_token.span;
+                self.advance(); // fork | race
+                let body = self.parse_block_expr()?;
+                let end_span = body.span;
+                let span = Span::new(start_span.start, end_span.end, start_span.start_loc, end_span.end_loc);
+                let expr = if is_fork {
+                    Expr::SpawnBlock { body, span }
+                } else {
+                    Expr::GroupBlock { body, span }
+                };
+                Some(Stmt::Expr { expr, has_semicolon: false, span })
+            }
             TokenKind::Identifier(name) if name == "provide" && self.peek_token.kind == TokenKind::OpenBrace => {
                 let start_span = self.current_token.span;
                 self.advance(); // provide

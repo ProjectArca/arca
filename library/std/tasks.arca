@@ -1,0 +1,10 @@
+/// Structured concurrency and deterministic task scheduling contracts.
+///
+/// Use `fork { ... }` / `race { ... }` with `needs { Tasks }` so tests can substitute
+/// a deterministic scheduler via `provide { DeterministicTasks } { ... }`.
+
+/// Task scheduler capability contract.
+capability Tasks {
+    fn sleep_ms(ms: i64) -> bool
+    fn yield_now() -> bool
+}
