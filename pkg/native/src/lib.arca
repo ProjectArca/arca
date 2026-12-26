@@ -26,6 +26,13 @@ extern fn arca_native_file_exists(path: string) -> i64
 extern fn arca_native_exec_capture(cmd: string) -> string
 extern fn arca_native_read_stdin_line() -> string
 extern fn arca_native_write_stdout_line(line: string) -> i64
+extern fn arca_native_ui_button(win_h: i64, action_id: i64, title: string, x: f64, y: f64, w: f64, h: f64) -> i64
+extern fn arca_native_ui_label(win_h: i64, text: string, x: f64, y: f64, w: f64, h: f64, size: f64) -> i64
+extern fn arca_native_ui_input(win_h: i64, action_id: i64, placeholder: string, x: f64, y: f64, w: f64, h: f64) -> i64
+extern fn arca_native_ui_textview(win_h: i64, x: f64, y: f64, w: f64, h: f64) -> i64
+extern fn arca_native_ui_set_text(widget_h: i64, text: string)
+extern fn arca_native_ui_get_text(widget_h: i64) -> string
+extern fn arca_native_ui_take_action() -> i64
 
 export fn metal_available() -> bool needs { Ffi } { return arca_native_metal_available() == 1 }
 export fn window_open(title: string, width: i64, height: i64) -> i64 needs { Ffi } { return arca_native_window_open(title, width, height) }
@@ -52,3 +59,10 @@ export fn file_exists(path: string) -> bool needs { Fs } { return arca_native_fi
 export fn exec_capture(cmd: string) -> string needs { Process } { return arca_native_exec_capture(cmd) }
 export fn read_stdin_line() -> string needs { Stdio } { return arca_native_read_stdin_line() }
 export fn write_stdout_line(line: string) -> bool needs { Stdio } { return arca_native_write_stdout_line(line) == 1 }
+export fn ui_button(win_h: i64, action_id: i64, title: string, x: f64, y: f64, w: f64, h: f64) -> i64 needs { Ffi } { return arca_native_ui_button(win_h, action_id, title, x, y, w, h) }
+export fn ui_label(win_h: i64, text: string, x: f64, y: f64, w: f64, h: f64, size: f64) -> i64 needs { Ffi } { return arca_native_ui_label(win_h, text, x, y, w, h, size) }
+export fn ui_input(win_h: i64, action_id: i64, placeholder: string, x: f64, y: f64, w: f64, h: f64) -> i64 needs { Ffi } { return arca_native_ui_input(win_h, action_id, placeholder, x, y, w, h) }
+export fn ui_textview(win_h: i64, x: f64, y: f64, w: f64, h: f64) -> i64 needs { Ffi } { return arca_native_ui_textview(win_h, x, y, w, h) }
+export fn ui_set_text(widget_h: i64, text: string) needs { Ffi } { arca_native_ui_set_text(widget_h, text) }
+export fn ui_get_text(widget_h: i64) -> string needs { Ffi } { return arca_native_ui_get_text(widget_h) }
+export fn ui_take_action() -> i64 needs { Ffi } { return arca_native_ui_take_action() }
