@@ -1,8 +1,8 @@
-//! Incremental verdict store (`.arca/store/verdicts.json`) for sub-second `arca check`.
+//! Incremental verdict store (`.arca/store/verdicts.json`) with symbol-level reaching graph.
 
 use crate::toolchain::ARCA_VERSION;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::PathBuf;
 
@@ -10,6 +10,12 @@ use std::path::PathBuf;
 pub struct VerdictStore {
     pub version: String,
     pub ok_hashes: HashMap<String, String>,
+    /// Per-symbol content hashes (`file::symbol -> hash`).
+    #[serde(default)]
+    pub symbol_hashes: HashMap<String, String>,
+    /// Reverse call graph (`callee -> [callers]`) for reaching-test selection.
+    #[serde(default)]
+    pub reverse_deps: HashMap<String, Vec<String>>,
 }
 
 impl VerdictStore {
@@ -29,6 +35,8 @@ impl VerdictStore {
         Self {
             version: ARCA_VERSION.to_string(),
             ok_hashes: HashMap::new(),
+            symbol_hashes: HashMap::new(),
+            reverse_deps: HashMap::new(),
         }
     }
 
@@ -43,7 +51,6 @@ impl VerdictStore {
     }
 
     pub fn content_hash(source: &str) -> String {
-        // Fast deterministic 64-bit FNV-1a hash
         let mut h: u64 = 0xcbf29ce484222325;
         for b in source.as_bytes() {
             h ^= *b as u64;
@@ -64,5 +71,53 @@ impl VerdictStore {
 
     pub fn invalidate(&mut self, filepath: &str) {
         self.ok_hashes.remove(filepath);
+    }
+
+    /// Record a call edge `caller -> callee` for reaching-test invalidation.
+    pub fn record_call_edge(&mut self, caller: &str, callee: &str) {
+        let callers = self.reverse_deps.entry(callee.to_string()).or_default();
+        if !callers.iter().any(|c| c == caller) {
+            callers.push(caller.to_string());
+        }
+    }
+
+    /// Compute the transitive set of symbols/tests reachable from `changed` symbols.
+    pub fn reaching_symbols(&self, changed: &[String]) -> HashSet<String> {
+        let mut reached = HashSet::new();
+        let mut queue = VecDeque::new();
+        for s in changed {
+            if reached.insert(s.clone()) {
+                queue.push_back(s.clone());
+            }
+        }
+        while let Some(cur) = queue.pop_front() {
+            if let Some(callers) = self.reverse_deps.get(&cur) {
+                for c in callers {
+                    if reached.insert(c.clone()) {
+                        queue.push_back(c.clone());
+                    }
+                }
+            }
+        }
+        reached
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reaching_symbols_computes_transitive_callers() {
+        let mut store = VerdictStore::default();
+        store.record_call_edge("parse_header", "skip_ws");
+        store.record_call_edge("test_http_parse", "parse_header");
+        store.record_call_edge("test_unrelated", "math_add");
+
+        let reached = store.reaching_symbols(&["skip_ws".to_string()]);
+        assert!(reached.contains("skip_ws"));
+        assert!(reached.contains("parse_header"));
+        assert!(reached.contains("test_http_parse"));
+        assert!(!reached.contains("test_unrelated"));
     }
 }

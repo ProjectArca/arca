@@ -99,6 +99,60 @@ impl Lowerer {
                             },
                         );
                     }
+                    if d == "Eq" && !method_map.contains_key("eq") {
+                        let mut cond: Option<HirExpr> = None;
+                        for f in fields {
+                            let cmp = HirExpr::Binary {
+                                left: Box::new(HirExpr::Member {
+                                    object: Box::new(HirExpr::VarRef("self".into())),
+                                    property: f.name.clone(),
+                                    is_optional: false,
+                                }),
+                                op: BinaryOp::Equal,
+                                right: Box::new(HirExpr::Member {
+                                    object: Box::new(HirExpr::VarRef("other".into())),
+                                    property: f.name.clone(),
+                                    is_optional: false,
+                                }),
+                            };
+                            cond = Some(match cond {
+                                None => cmp,
+                                Some(prev) => HirExpr::Binary {
+                                    left: Box::new(prev),
+                                    op: BinaryOp::And,
+                                    right: Box::new(cmp),
+                                },
+                            });
+                        }
+                        method_map.insert(
+                            "eq".into(),
+                            HirFn {
+                                name: "eq".into(),
+                                type_params: vec![],
+                                params: vec![
+                                    ParamDef {
+                                        name: "self".into(),
+                                        type_ann: TypeAnnotation::Named(name.clone()),
+                                        span: Span::default(),
+                                    },
+                                    ParamDef {
+                                        name: "other".into(),
+                                        type_ann: TypeAnnotation::Named(name.clone()),
+                                        span: Span::default(),
+                                    },
+                                ],
+                                return_type: Some(TypeAnnotation::Named("bool".into())),
+                                throws_type: None,
+                                needs: vec![],
+                                body: HirBlock {
+                                    statements: vec![],
+                                    final_expr: Some(Box::new(
+                                        cond.unwrap_or(HirExpr::Literal(LiteralKind::Bool(true))),
+                                    )),
+                                },
+                            },
+                        );
+                    }
                     if d == "Json" && !method_map.contains_key("to_json") {
                         let mut parts = vec![HirTemplatePart::Lit("{".into())];
                         for (idx, f) in fields.iter().enumerate() {

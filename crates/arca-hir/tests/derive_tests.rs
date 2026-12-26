@@ -5,7 +5,7 @@ use arca_parser::Parser;
 #[test]
 fn test_derive_show_and_json_generate_methods() {
     let src = r#"
-@derive(Show, Json)
+@derive(Show, Eq, Json)
 struct User {
     id: i64,
     name: string
@@ -17,5 +17,6 @@ struct User {
     let hir = Lowerer::new().lower_program(&prog);
     let user = hir.structs.get("User").expect("User struct missing");
     assert!(user.methods.contains_key("show"), "expected derived show() method");
+    assert!(user.methods.contains_key("eq"), "expected derived eq() method");
     assert!(user.methods.contains_key("to_json"), "expected derived to_json() method");
 }
