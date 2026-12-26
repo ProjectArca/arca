@@ -3,7 +3,7 @@ Package {
     entry: "main"
     caps: [.Stdio]
     ffi: .Some { value: Ffi {
-        symbols: ["arca_gpui_run_metal_bench"]
+        symbols: ["arca_metal_*"]
         macos: Link {
             c_sources: ["gpui_metal_bench.m"]
             c_flags: ["-fobjc-arc"]

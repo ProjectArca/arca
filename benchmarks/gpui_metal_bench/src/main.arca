@@ -1,14 +1,63 @@
-/// Arca Native GPUI Real Production Metal Benchmark
-/// Renders 240 frames x 1,024 animated SDF rounded-rect UI quads at 1920x1080 on Apple Metal.
+/// Pure Arca-Driven Native GPUI Benchmark on Apple Metal.
+/// All 240 frames, 1,024-quad layout/animation math, and 245,760 push_quad calls run in Arca.
 
-extern fn arca_gpui_run_metal_bench(frames: i64, quads_per_frame: i64, width: i64, height: i64) -> i64
+extern fn arca_metal_init(width: i64, height: i64, max_quads: i64) -> i64
+extern fn arca_metal_begin_frame(handle: i64)
+extern fn arca_metal_push_quad(handle: i64, x: f64, y: f64, w: f64, h: f64, radius: f64, rgba: i64)
+extern fn arca_metal_end_frame(handle: i64)
+extern fn arca_metal_now_ns() -> i64
+
+fn pack_rgba(r: i64, g: i64, b: i64, a: i64) -> i64 {
+    return ((r * 256 + g) * 256 + b) * 256 + a
+}
+
+fn render_ui_frame(handle: i64, frame: i64, quads: i64) {
+    arca_metal_begin_frame(handle)
+    let mut i = 0
+    while i < quads {
+        let col = i % 32
+        let row = i / 32
+        let wave_x = ((frame + row * 3) % 16) - 8
+        let wave_y = ((frame + col * 2) % 12) - 6
+        let x = 24.0 + col * 58.0 + wave_x * 1.0
+        let y = 24.0 + row * 32.0 + wave_y * 1.0
+        let r = 80 + ((i * 7 + frame) % 160)
+        let g = 120 + ((i * 11) % 120)
+        let rgba = pack_rgba(r, g, 235, 232)
+        arca_metal_push_quad(handle, x, y, 50.0, 24.0, 6.0, rgba)
+        i += 1
+    }
+    arca_metal_end_frame(handle)
+}
 
 fn main() -> i32 {
-    let fps = arca_gpui_run_metal_bench(240, 1024, 1920, 1080)
-    if fps <= 0 {
-        println("gpui-metal-bench FAILED")
+    let frames = 240
+    let quads = 1024
+    let handle = arca_metal_init(1920, 1080, quads)
+    if handle == 0 {
+        println("arca-gpui FAILED")
         return 1
     }
-    println(`gpui-metal-bench OK (${fps} FPS)`)
+
+    // Warmup 10 frames
+    let mut w = 0
+    while w < 10 {
+        render_ui_frame(handle, w, quads)
+        w += 1
+    }
+
+    let t0 = arca_metal_now_ns()
+    let mut f = 0
+    while f < frames {
+        render_ui_frame(handle, f, quads)
+        f += 1
+    }
+    let elapsed_ns = arca_metal_now_ns() - t0
+    let elapsed_ms = elapsed_ns / 1000000.0
+    let ms_per_frame = elapsed_ms / 240.0
+    let fps = 240000.0 / elapsed_ms
+
+    println(`[gpui-bench] Avg Frame Time   : ${ms_per_frame} ms/frame`)
+    println(`[gpui-bench] Real Metal FPS   : ${fps} FPS`)
     return 0
 }

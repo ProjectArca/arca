@@ -1,18 +1,15 @@
-// Real Apple Metal GPU Production Benchmark for Arca Native GPUI.
-// Renders 1,024 animated rounded-rectangle SDF UI quads per frame at 1920x1080 on real Metal hardware
-// with full GPU synchronization (`waitUntilCompleted`) to measure true GPU frame time & FPS.
+// Thin Apple Metal GPU driver for Arca & Blood GPUI benchmarks.
+// Zero frame/layout/animation loops here — all frame logic runs in Arca / Blood.
 
 #import <Cocoa/Cocoa.h>
 #import <Metal/Metal.h>
-#import <QuartzCore/CAMetalLayer.h>
-#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
 
 typedef struct {
-    float rect[4]; // x, y, w, h
+    float rect[4];
     float radius;
     uint32_t rgba;
 } BenchQuad;
@@ -46,31 +43,35 @@ static const char *GPUI_BENCH_MSL =
 "    return float4(in.color.rgb, in.color.a * alpha);\n"
 "}\n";
 
-static double now_sec(void) {
+typedef struct {
+    id<MTLDevice> device;
+    id<MTLCommandQueue> queue;
+    id<MTLRenderPipelineState> pipeline;
+    id<MTLTexture> target;
+    id<MTLBuffer> quadBuf;
+    BenchQuad *quads;
+    int64_t max_quads;
+    int64_t quad_count;
+    float viewport[2];
+} MetalCtx;
+
+int64_t arca_metal_now_ns(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+    return (int64_t)ts.tv_sec * 1000000000LL + (int64_t)ts.tv_nsec;
 }
 
-int64_t arca_gpui_run_metal_bench(int64_t frames, int64_t quads_per_frame, int64_t width, int64_t height) {
+int64_t arca_metal_init(int64_t width, int64_t height, int64_t max_quads) {
     @autoreleasepool {
         id<MTLDevice> device = MTLCreateSystemDefaultDevice();
-        if (!device) {
-            fprintf(stderr, "[gpui-bench] Error: no Metal GPU device available.\n");
-            return -1;
-        }
+        if (!device) return 0;
         printf("[gpui-bench] Metal GPU Device : %s\n", [[device name] UTF8String]);
-        printf("[gpui-bench] Resolution       : %lldx%lld (BGRA8Unorm)\n", width, height);
-        printf("[gpui-bench] Workload         : %lld frames x %lld SDF rounded-rect quads\n", frames, quads_per_frame);
+        fflush(stdout);
 
         NSError *err = nil;
         id<MTLLibrary> lib = [device newLibraryWithSource:[NSString stringWithUTF8String:GPUI_BENCH_MSL]
-                                                  options:nil
-                                                    error:&err];
-        if (!lib) {
-            fprintf(stderr, "[gpui-bench] MSL compile error: %s\n", [[err localizedDescription] UTF8String]);
-            return -2;
-        }
+                                                  options:nil error:&err];
+        if (!lib) return 0;
 
         MTLRenderPipelineDescriptor *pdesc = [[MTLRenderPipelineDescriptor alloc] init];
         pdesc.vertexFunction = [lib newFunctionWithName:@"vs_quad"];
@@ -81,10 +82,7 @@ int64_t arca_gpui_run_metal_bench(int64_t frames, int64_t quads_per_frame, int64
         pdesc.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
 
         id<MTLRenderPipelineState> pipeline = [device newRenderPipelineStateWithDescriptor:pdesc error:&err];
-        if (!pipeline) {
-            fprintf(stderr, "[gpui-bench] Pipeline error: %s\n", [[err localizedDescription] UTF8String]);
-            return -3;
-        }
+        if (!pipeline) return 0;
 
         MTLTextureDescriptor *tdesc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
                                                                                          width:(NSUInteger)width
@@ -92,78 +90,58 @@ int64_t arca_gpui_run_metal_bench(int64_t frames, int64_t quads_per_frame, int64
                                                                                      mipmapped:NO];
         tdesc.usage = MTLTextureUsageRenderTarget;
         tdesc.storageMode = MTLStorageModePrivate;
-        id<MTLTexture> target = [device newTextureWithDescriptor:tdesc];
 
-        id<MTLCommandQueue> queue = [device newCommandQueue];
-        id<MTLBuffer> quadBuf = [device newBufferWithLength:(NSUInteger)quads_per_frame * sizeof(BenchQuad)
-                                                    options:MTLResourceStorageModeShared];
-        BenchQuad *quads = (BenchQuad *)[quadBuf contents];
-        float viewport[2] = { (float)width, (float)height };
+        MetalCtx *ctx = (MetalCtx *)calloc(1, sizeof(MetalCtx));
+        ctx->device = device;
+        ctx->queue = [device newCommandQueue];
+        ctx->pipeline = pipeline;
+        ctx->target = [device newTextureWithDescriptor:tdesc];
+        ctx->quadBuf = [device newBufferWithLength:(NSUInteger)max_quads * sizeof(BenchQuad)
+                                           options:MTLResourceStorageModeShared];
+        ctx->quads = (BenchQuad *)[ctx->quadBuf contents];
+        ctx->max_quads = max_quads;
+        ctx->viewport[0] = (float)width;
+        ctx->viewport[1] = (float)height;
+        return (int64_t)(intptr_t)ctx;
+    }
+}
 
-        // Warmup 10 frames
-        for (int w = 0; w < 10; w++) {
-            @autoreleasepool {
-                id<MTLCommandBuffer> cmd = [queue commandBuffer];
-                MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
-                rp.colorAttachments[0].texture = target;
-                rp.colorAttachments[0].loadAction = MTLLoadActionClear;
-                rp.colorAttachments[0].storeAction = MTLStoreActionStore;
-                rp.colorAttachments[0].clearColor = MTLClearColorMake(0.06, 0.07, 0.09, 1.0);
-                id<MTLRenderCommandEncoder> enc = [cmd renderCommandEncoderWithDescriptor:rp];
-                [enc setRenderPipelineState:pipeline];
-                [enc setVertexBuffer:quadBuf offset:0 atIndex:0];
-                [enc setVertexBytes:viewport length:sizeof(viewport) atIndex:1];
-                [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:(NSUInteger)quads_per_frame];
-                [enc endEncoding];
-                [cmd commit];
-                [cmd waitUntilCompleted];
-            }
+void arca_metal_begin_frame(int64_t handle) {
+    MetalCtx *ctx = (MetalCtx *)(intptr_t)handle;
+    if (ctx) ctx->quad_count = 0;
+}
+
+void arca_metal_push_quad(int64_t handle, double x, double y, double w, double h, double radius, int64_t rgba) {
+    MetalCtx *ctx = (MetalCtx *)(intptr_t)handle;
+    if (!ctx || ctx->quad_count >= ctx->max_quads) return;
+    BenchQuad *q = &ctx->quads[ctx->quad_count++];
+    q->rect[0] = (float)x;
+    q->rect[1] = (float)y;
+    q->rect[2] = (float)w;
+    q->rect[3] = (float)h;
+    q->radius = (float)radius;
+    q->rgba = (uint32_t)rgba;
+}
+
+void arca_metal_end_frame(int64_t handle) {
+    MetalCtx *ctx = (MetalCtx *)(intptr_t)handle;
+    if (!ctx) return;
+    @autoreleasepool {
+        id<MTLCommandBuffer> cmd = [ctx->queue commandBuffer];
+        MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+        rp.colorAttachments[0].texture = ctx->target;
+        rp.colorAttachments[0].loadAction = MTLLoadActionClear;
+        rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+        rp.colorAttachments[0].clearColor = MTLClearColorMake(0.06, 0.07, 0.09, 1.0);
+        id<MTLRenderCommandEncoder> enc = [cmd renderCommandEncoderWithDescriptor:rp];
+        if (ctx->quad_count > 0) {
+            [enc setRenderPipelineState:ctx->pipeline];
+            [enc setVertexBuffer:ctx->quadBuf offset:0 atIndex:0];
+            [enc setVertexBytes:ctx->viewport length:sizeof(ctx->viewport) atIndex:1];
+            [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:(NSUInteger)ctx->quad_count];
         }
-
-        double t0 = now_sec();
-        for (int64_t f = 0; f < frames; f++) {
-            @autoreleasepool {
-                float phase = (float)f * 0.05f;
-                for (int64_t i = 0; i < quads_per_frame; i++) {
-                    float col = (float)(i % 32);
-                    float row = (float)(i / 32);
-                    quads[i].rect[0] = 24.0f + col * 58.0f + sinf(phase + row * 0.2f) * 8.0f;
-                    quads[i].rect[1] = 24.0f + row * 32.0f + cosf(phase + col * 0.2f) * 6.0f;
-                    quads[i].rect[2] = 50.0f;
-                    quads[i].rect[3] = 24.0f;
-                    quads[i].radius = 6.0f;
-                    uint32_t r = (uint32_t)(80 + ((i * 7 + f) % 160));
-                    uint32_t g = (uint32_t)(120 + ((i * 11) % 120));
-                    uint32_t b = 235;
-                    quads[i].rgba = (r << 24) | (g << 16) | (b << 8) | 0xE8;
-                }
-
-                id<MTLCommandBuffer> cmd = [queue commandBuffer];
-                MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
-                rp.colorAttachments[0].texture = target;
-                rp.colorAttachments[0].loadAction = MTLLoadActionClear;
-                rp.colorAttachments[0].storeAction = MTLStoreActionStore;
-                rp.colorAttachments[0].clearColor = MTLClearColorMake(0.06, 0.07, 0.09, 1.0);
-
-                id<MTLRenderCommandEncoder> enc = [cmd renderCommandEncoderWithDescriptor:rp];
-                [enc setRenderPipelineState:pipeline];
-                [enc setVertexBuffer:quadBuf offset:0 atIndex:0];
-                [enc setVertexBytes:viewport length:sizeof(viewport) atIndex:1];
-                [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:(NSUInteger)quads_per_frame];
-                [enc endEncoding];
-                [cmd commit];
-                [cmd waitUntilCompleted];
-            }
-        }
-        double elapsed = now_sec() - t0;
-        double fps = (double)frames / elapsed;
-        double ms_per_frame = (elapsed * 1000.0) / (double)frames;
-        double mquads_sec = ((double)frames * (double)quads_per_frame) / (elapsed * 1e6);
-
-        printf("[gpui-bench] Total Time       : %.2f ms\n", elapsed * 1000.0);
-        printf("[gpui-bench] Avg Frame Time   : %.3f ms/frame\n", ms_per_frame);
-        printf("[gpui-bench] Real Metal FPS   : %.1f FPS\n", fps);
-        printf("[gpui-bench] Quad Throughput  : %.2f M quads/sec\n", mquads_sec);
-        return (int64_t)(fps + 0.5);
+        [enc endEncoding];
+        [cmd commit];
+        [cmd waitUntilCompleted];
     }
 }

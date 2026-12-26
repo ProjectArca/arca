@@ -6,9 +6,9 @@
 
 | Metric | Arca (`0.2027.01`) | Blood (`0.0.23`) |
 |---|---:|---:|
-| **Native Binary Size** | **58.2 KB** | 166.9 KB |
-| **Build Time** | **163.4 ms** | 14223.5 ms |
-| **Real Metal GPU FPS** | **111.0 FPS** | 110.5 FPS |
-| **Avg GPU Frame Time** | **9.007 ms/frame** | 9.049 ms/frame |
-| **Peak Memory RSS** | **16.8 MB** | 17.0 MB |
-| **Peak Memory Footprint** | **69.3 MB** | 69.5 MB |
+| **Native Binary Size** | **58.7 KB** | 199.1 KB |
+| **Build Time** | **16198.1 ms** | 15511.7 ms |
+| **Real Metal GPU FPS** | **97.2 FPS** | 90.9 FPS |
+| **Avg GPU Frame Time** | **10.287 ms/frame** | 11.006 ms/frame |
+| **Peak Memory RSS** | **16.8 MB** | 17.1 MB |
+| **Peak Memory Footprint** | **69.4 MB** | 69.5 MB |
