@@ -20,3 +20,6 @@ __pycache__/mock_api.cpython-313.pyc
 
 # Build artifacts (arca build / arca test write here; never commit)
 build/
+
+# Local incremental verdict store
+.arca/

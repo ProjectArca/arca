@@ -2,6 +2,7 @@
 
 mod cmd;
 mod deps;
+mod store;
 mod toolchain;
 mod toolchain_exec;
 

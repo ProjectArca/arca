@@ -1,6 +1,7 @@
 //! Front-end inspection and verification commands (`tokens`, `ast`, `hir`, `check`, `air`).
 
 use crate::deps;
+use crate::store::VerdictStore;
 use arca_air::{AirBuilder, AirVerifier};
 use arca_backend::{BackendKind, CodeGenerator, TargetArch};
 use arca_diagnostics::Diagnostic;
@@ -76,6 +77,15 @@ pub fn handle_hir(filepath: &str, is_json: bool) {
 
 pub fn handle_check(filepath: &str, is_json: bool) {
     let source = read_or_exit(filepath, is_json);
+    let mut store = VerdictStore::load();
+    if store.is_cached_ok(filepath, &source) {
+        if is_json {
+            println!("[]");
+        } else {
+            println!("[arca] Type & Borrow checking '{}': SUCCESS (0 errors, cached)", filepath);
+        }
+        return;
+    }
     deps::ensure_deps_fetched(filepath);
 
     let hir = match arca_modules::ModuleLoader::new().load(Path::new(filepath)) {
@@ -91,7 +101,18 @@ pub fn handle_check(filepath: &str, is_json: bool) {
         }
     };
 
-    let diags = check_program(&hir);
+    let mut diags = check_program(&hir);
+    let mut cap_reg = arca_capabilities::CapabilityRegistry::new();
+    diags.extend(cap_reg.validate_program_capabilities(&hir, &arca_typechecker::TypeEnv::new()));
+
+    if diags.is_empty() {
+        store.record_ok(filepath, &source);
+        store.save();
+    } else {
+        store.invalidate(filepath);
+        store.save();
+    }
+
     if is_json {
         println!("{}", arca_diagnostics::render_json_array(&diags, filepath));
         if !diags.is_empty() {
