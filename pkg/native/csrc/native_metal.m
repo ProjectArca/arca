@@ -921,53 +921,57 @@ void arca_native_end_frame(int64_t handle) {
     }
 }
 
-// Event kinds: 0=wake/idle, 1=close, 2=mouse_down, 3=mouse_up, 4=mouse_move, 5=scroll, 6=key_down, 7=resize
+// Event kinds: 0=http_wake, 1=close, 2=mouse_down, 3=mouse_up, 4=mouse_move, 5=scroll, 6=key_down, 7=resize
 int64_t arca_native_poll_event(int64_t handle) {
     ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
     if (!w || w->closed) return 1;
     @autoreleasepool {
         w->ev_dx = 0; w->ev_dy = 0; w->ev_key = 0; w->ev_mods = 0; w->ev_text[0] = '\0';
         float prev_w = w->width, prev_h = w->height;
-        NSEvent *ev = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate distantFuture] inMode:NSDefaultRunLoopMode dequeue:YES];
-        if (!ev) return 0;
+        while (1) {
+            NSEvent *ev = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate distantFuture] inMode:NSDefaultRunLoopMode dequeue:YES];
+            if (!ev) return 0;
 
-        NSEventType t = ev.type;
-        NSPoint pt = [ev locationInWindow];
-        float ch = (float)w->window.contentView.bounds.size.height;
-        if (t == NSEventTypeMouseMoved || t == NSEventTypeLeftMouseDown || t == NSEventTypeLeftMouseUp || t == NSEventTypeLeftMouseDragged || t == NSEventTypeScrollWheel) {
-            w->ev_x = pt.x;
-            w->ev_y = ch - pt.y;
-        }
-        if (t == NSEventTypeKeyDown) {
-            NSEventModifierFlags f = ev.modifierFlags;
-            int64_t mods = 0;
-            if (f & NSEventModifierFlagCommand) mods |= 1;
-            if (f & NSEventModifierFlagShift)   mods |= 2;
-            if (f & NSEventModifierFlagOption)  mods |= 4;
-            if (f & NSEventModifierFlagControl) mods |= 8;
-            w->ev_mods = mods;
-            w->ev_key = (int64_t)ev.keyCode;
-            if ((mods & 1) && ev.keyCode == 12) { w->closed = 1; return 1; } // Cmd+Q
-            NSString *chars = ev.characters;
-            if (chars && !(mods & 1) && !(mods & 8)) {
-                const char *u = [chars UTF8String];
-                if (u) { strncpy(w->ev_text, u, sizeof(w->ev_text) - 1); w->ev_text[sizeof(w->ev_text) - 1] = '\0'; }
+            NSEventType t = ev.type;
+            if (t == NSEventTypeApplicationDefined) return 0; // Async HTTP stream wakeup
+
+            NSPoint pt = [ev locationInWindow];
+            float ch = (float)w->window.contentView.bounds.size.height;
+            if (t == NSEventTypeMouseMoved || t == NSEventTypeLeftMouseDown || t == NSEventTypeLeftMouseUp || t == NSEventTypeLeftMouseDragged || t == NSEventTypeScrollWheel) {
+                w->ev_x = pt.x;
+                w->ev_y = ch - pt.y;
             }
-            return 6;
+            if (t == NSEventTypeKeyDown) {
+                NSEventModifierFlags f = ev.modifierFlags;
+                int64_t mods = 0;
+                if (f & NSEventModifierFlagCommand) mods |= 1;
+                if (f & NSEventModifierFlagShift)   mods |= 2;
+                if (f & NSEventModifierFlagOption)  mods |= 4;
+                if (f & NSEventModifierFlagControl) mods |= 8;
+                w->ev_mods = mods;
+                w->ev_key = (int64_t)ev.keyCode;
+                if ((mods & 1) && ev.keyCode == 12) { w->closed = 1; return 1; } // Cmd+Q
+                NSString *chars = ev.characters;
+                if (chars && !(mods & 1) && !(mods & 8)) {
+                    const char *u = [chars UTF8String];
+                    if (u) { strncpy(w->ev_text, u, sizeof(w->ev_text) - 1); w->ev_text[sizeof(w->ev_text) - 1] = '\0'; }
+                }
+                return 6;
+            }
+            [NSApp sendEvent:ev];
+            if (![w->window isVisible]) { w->closed = 1; return 1; }
+            NSRect b = w->window.contentView.bounds;
+            if (fabsf((float)b.size.width - prev_w) > 0.5f || fabsf((float)b.size.height - prev_h) > 0.5f) {
+                w->width = (float)b.size.width;
+                w->height = (float)b.size.height;
+                return 7;
+            }
+            if (t == NSEventTypeLeftMouseDown) return 2;
+            if (t == NSEventTypeLeftMouseUp)   return 3;
+            if (t == NSEventTypeMouseMoved || t == NSEventTypeLeftMouseDragged) return 4;
+            if (t == NSEventTypeScrollWheel) { w->ev_dx = ev.scrollingDeltaX; w->ev_dy = ev.scrollingDeltaY; return 5; }
+            // Ignore non-actionable AppKit internal events (keeps idle CPU at 0.0%)
         }
-        [NSApp sendEvent:ev];
-        if (![w->window isVisible]) { w->closed = 1; return 1; }
-        NSRect b = w->window.contentView.bounds;
-        if (fabsf((float)b.size.width - prev_w) > 0.5f || fabsf((float)b.size.height - prev_h) > 0.5f) {
-            w->width = (float)b.size.width;
-            w->height = (float)b.size.height;
-            return 7;
-        }
-        if (t == NSEventTypeLeftMouseDown) return 2;
-        if (t == NSEventTypeLeftMouseUp)   return 3;
-        if (t == NSEventTypeMouseMoved || t == NSEventTypeLeftMouseDragged) return 4;
-        if (t == NSEventTypeScrollWheel) { w->ev_dx = ev.scrollingDeltaX; w->ev_dy = ev.scrollingDeltaY; return 5; }
-        return 0;
     }
 }
 
