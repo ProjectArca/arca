@@ -1,6 +1,9 @@
-/// Pure sans-I/O Reactive UI & 35+ Widget Core (`caps = []`).
+/// Pure sans-I/O Reactive UI, Layout, Input & 35+ Widget Core (`caps = []`).
 /// Combines MyGo's reactive Signals, Flexbox/Grid/VirtualList & full widget kit
-/// with Blood's deterministic sans-I/O headless testability.
+/// with Blood's deterministic sans-I/O headless testability and real GPU-ready
+/// layout, hit-testing, scroll clamping, popover positioning, and text-input helpers.
+
+import { len as str_len, left as str_left, right as str_right, replace as str_replace } from "std/string"
 
 // ─── 1. Reactive Signals & Animations ────────────────────────────────────────
 
@@ -37,7 +40,183 @@ export fn animate_spring(a: AnimatedF64, stiffness: f64, damping: f64, dt: f64) 
     return AnimatedF64 { current: next_pos, target: a.target, velocity: next_vel }
 }
 
-// ─── 2. Layout Engines: Flexbox, CSS Grid, VirtualList, SplitPane & HitTest ──
+// ─── 2. Real GPU Geometry, Color, Hit-Testing, Scroll & Overlay Layout ───────
+
+/// Pack 8-bit RGBA channels (0..255) into a 32-bit `0xRRGGBBAA` color token.
+export fn rgba(r: i64, g: i64, b: i64, a: i64) -> i64 {
+    return ((r * 256 + g) * 256 + b) * 256 + a
+}
+
+/// Choose normal, hover, or active color token cleanly.
+export fn pick_color(normal: i64, hover: i64, active: i64, is_active: bool, is_hover: bool) -> i64 {
+    if is_active { return active }
+    if is_hover { return hover }
+    return normal
+}
+
+export fn min_f64(a: f64, b: f64) -> f64 {
+    if a < b { return a }
+    return b
+}
+
+export fn max_f64(a: f64, b: f64) -> f64 {
+    if a > b { return a }
+    return b
+}
+
+export fn clamp_f64(v: f64, lo: f64, hi: f64) -> f64 {
+    if v < lo { return lo }
+    if v > hi { return hi }
+    return v
+}
+
+/// Floating-point hit test for Metal GPU logical coordinates.
+export fn hit_rect(px: f64, py: f64, x: f64, y: f64, w: f64, h: f64) -> bool {
+    return px >= x && px <= (x + w) && py >= y && py <= (y + h)
+}
+
+/// Center a child horizontally within `[area_x, area_x + area_w]`.
+export fn center_x(area_x: f64, area_w: f64, child_w: f64) -> f64 {
+    if child_w >= area_w { return area_x }
+    return area_x + (area_w - child_w) * 0.5
+}
+
+/// Center a child vertically within `[area_y, area_y + area_h]`.
+export fn center_y(area_y: f64, area_h: f64, child_h: f64) -> f64 {
+    if child_h >= area_h { return area_y }
+    return area_y + (area_h - child_h) * 0.5
+}
+
+/// Clamp vertical scroll offset in `[0, max(0, content_h - view_h)]`.
+export fn scroll_clamp(scroll_y: f64, content_h: f64, view_h: f64) -> f64 {
+    let max_scroll = max_f64(0.0, content_h - view_h)
+    return clamp_f64(scroll_y, 0.0, max_scroll)
+}
+
+/// Apply mouse wheel / trackpad `dy` (macOS natural scroll: positive dy scrolls up).
+export fn scroll_apply(scroll_y: f64, dy: f64, speed: f64, content_h: f64, view_h: f64) -> f64 {
+    let next = scroll_y - dy * speed
+    return scroll_clamp(next, content_h, view_h)
+}
+
+/// Clamp a floating popover X position inside the window with `margin`.
+export fn popover_clamp_x(anchor_x: f64, pop_w: f64, win_w: f64, margin: f64) -> f64 {
+    let max_x = max_f64(margin, win_w - pop_w - margin)
+    return clamp_f64(anchor_x, margin, max_x)
+}
+
+/// Position a popover above `anchor_y` if space permits, otherwise clamped inside window.
+export fn popover_above_y(anchor_y: f64, pop_h: f64, win_h: f64, margin: f64) -> f64 {
+    let y = anchor_y - pop_h - 8.0
+    let max_y = max_f64(margin, win_h - pop_h - margin)
+    return clamp_f64(y, margin, max_y)
+}
+
+// ─── 3. Pure Keyboard & Text Input Helpers (macOS Virtual Keycodes) ──────────
+
+export fn key_return() -> i64 { return 36 }
+export fn key_enter() -> i64 { return 76 }
+export fn key_tab() -> i64 { return 48 }
+export fn key_backspace() -> i64 { return 51 }
+export fn key_escape() -> i64 { return 53 }
+export fn key_left() -> i64 { return 123 }
+export fn key_right() -> i64 { return 124 }
+export fn key_down() -> i64 { return 125 }
+export fn key_up() -> i64 { return 126 }
+export fn key_s() -> i64 { return 1 }
+export fn key_c() -> i64 { return 8 }
+export fn key_v() -> i64 { return 9 }
+export fn key_k() -> i64 { return 40 }
+export fn key_n() -> i64 { return 45 }
+
+export fn mod_cmd() -> i64 { return 1 }
+export fn mod_shift() -> i64 { return 2 }
+export fn mod_opt() -> i64 { return 4 }
+export fn mod_ctrl() -> i64 { return 8 }
+
+/// Check whether bit flag (1, 2, 4, 8) is set in modifier bitmask.
+export fn has_mod(mods: i64, flag: i64) -> bool {
+    if flag <= 0 { return false }
+    return ((mods / flag) % 2) == 1
+}
+
+/// True when the key event represents submitting a prompt (Enter without Shift).
+export fn text_is_submit(key: i64, mods: i64) -> bool {
+    if key != 36 && key != 76 { return false }
+    return !has_mod(mods, 2)
+}
+
+/// True when the macOS keycode is a non-printable navigation/control key.
+export fn is_control_key(key: i64) -> bool {
+    if key == 36 || key == 76 || key == 48 || key == 51 || key == 53 || key == 117 { return true }
+    if key == 123 || key == 124 || key == 125 || key == 126 { return true }
+    if key == 115 || key == 116 || key == 119 || key == 121 { return true }
+    return false
+}
+
+/// Delete the last byte/character from `s`.
+export fn text_backspace(s: string) -> string {
+    let n = str_len(s)
+    if n <= 0 { return "" }
+    return str_left(s, n - 1)
+}
+
+/// Apply a macOS key event to a pure text buffer (Backspace, Cmd+V paste, Shift+Enter, UTF-8 text).
+export fn text_apply_key(buf: string, key: i64, mods: i64, ev_text: string, clip_text: string) -> string {
+    let is_cmd = has_mod(mods, 1)
+    let is_shift = has_mod(mods, 2)
+    let is_ctrl = has_mod(mods, 8)
+
+    if key == 51 {
+        return text_backspace(buf)
+    }
+    if is_cmd && key == 9 {
+        let clean = str_replace(str_replace(clip_text, "\r\n", "\n"), "\r", "\n")
+        return buf + clean
+    }
+    if (key == 36 || key == 76) && is_shift {
+        return buf + "\n"
+    }
+    if is_cmd || is_ctrl || is_control_key(key) {
+        return buf
+    }
+    if str_len(ev_text) > 0 {
+        return buf + ev_text
+    }
+    return buf
+}
+
+/// Apply a key event in a multi-line code editor (Enter inserts `\n`, Tab inserts 2 spaces).
+export fn editor_apply_key(buf: string, key: i64, mods: i64, ev_text: string, clip_text: string) -> string {
+    let is_cmd = has_mod(mods, 1)
+    let is_ctrl = has_mod(mods, 8)
+    if key == 51 { return text_backspace(buf) }
+    if key == 36 || key == 76 { return buf + "\n" }
+    if key == 48 { return buf + "  " }
+    if is_cmd && key == 9 {
+        let clean = str_replace(str_replace(clip_text, "\r\n", "\n"), "\r", "\n")
+        return buf + clean
+    }
+    if is_cmd || is_ctrl || is_control_key(key) { return buf }
+    if str_len(ev_text) > 0 { return buf + ev_text }
+    return buf
+}
+
+/// Truncate `s` to `max_chars` with trailing `...` if longer.
+export fn text_truncate(s: string, max_chars: i64) -> string {
+    let n = str_len(s)
+    if n <= max_chars || max_chars <= 3 { return s }
+    return str_left(s, max_chars - 3) + "..."
+}
+
+/// Return the trailing `max_chars` of `s` for single-line horizontal overflow display.
+export fn text_tail(s: string, max_chars: i64) -> string {
+    let n = str_len(s)
+    if n <= max_chars || max_chars <= 0 { return s }
+    return str_right(s, max_chars)
+}
+
+// ─── 4. Layout Engines: Flexbox, CSS Grid, VirtualList, SplitPane & HitTest ──
 
 struct FlexStyle {
     width: i64, height: i64, pad_x: i64, pad_y: i64, gap: i64, radius: i64,
@@ -81,7 +260,7 @@ export fn virtual_visible_count(viewport_h: i64, row_h: i64) -> i64 {
     return (viewport_h / row_h) + 2
 }
 
-/// Hit-test point `(px, py)` against rectangle `(rx, ry, rw, rh)`.
+/// Hit-test point `(px, py)` against integer rectangle `(rx, ry, rw, rh)`.
 export fn hit_test(px: i64, py: i64, rx: i64, ry: i64, rw: i64, rh: i64) -> bool {
     return px >= rx && px <= (rx + rw) && py >= ry && py <= (ry + rh)
 }
@@ -101,7 +280,7 @@ export fn a11y_node(role: string, label: string, value_text: string) -> string {
     return `a11y(role="${role}",label="${label}",value="${value_text}")`
 }
 
-// ─── 3. Complete 35+ Widget Kit (Headless Snapshot & Render Descriptors) ─────
+// ─── 5. Complete 35+ Widget Kit (Headless Snapshot & Render Descriptors) ─────
 
 export fn widget_card(id: string, title: string) -> string { return `card(id="${id}",title="${title}")` }
 export fn widget_glass_card(id: string, blur: i64, tint_rgba: i64) -> string { return `glass_card(id="${id}",blur=${blur},tint=${tint_rgba})` }
@@ -134,7 +313,7 @@ export fn widget_slider(id: string, val: i64, min: i64, max: i64) -> string { re
 export fn widget_select(id: string, selected: string) -> string { return `select(id="${id}",selected="${selected}")` }
 export fn widget_combobox(id: string, query: string) -> string { return `combobox(id="${id}",query="${query}")` }
 export fn widget_date_picker(id: string, iso_date: string) -> string { return `date_picker(id="${id}",date="${iso_date}")` }
-export fn widget_color_picker(id: string, rgba: i64) -> string { return `color_picker(id="${id}",rgba=${rgba})` }
+export fn widget_color_picker(id: string, rgba_val: i64) -> string { return `color_picker(id="${id}",rgba=${rgba_val})` }
 export fn widget_file_drop_zone(id: string, accepting: bool) -> string { return `file_drop(id="${id}",accepting=${accepting})` }
 
 export fn kit_text(content: string, font_size: i64) -> string { return `text(size=${font_size},"${content}")` }
