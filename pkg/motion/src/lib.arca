@@ -1,0 +1,19 @@
+/// Pure sans-I/O spring physics and easing curves (`caps = []`).
+
+struct Spring {
+    stiffness: f64,
+    damping: f64
+}
+
+/// Cubic ease-out curve for `t` in `[0.0, 1.0]`.
+export fn ease_out_cubic(t: f64) -> f64 {
+    let inv = 1.0 - t
+    return 1.0 - inv * inv * inv
+}
+
+/// Compute one semi-implicit Euler spring acceleration step.
+export fn spring_accel(pos: f64, target: f64, vel: f64, stiffness: f64, damping: f64) -> f64 {
+    let force = (target - pos) * stiffness
+    let drag = vel * damping
+    return force - drag
+}

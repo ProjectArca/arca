@@ -1,0 +1,12 @@
+/// Pure sans-I/O GPU frame abstraction & CPU test simulator (`caps = []`).
+
+struct GpuSurfaceConfig {
+    width: i64,
+    height: i64,
+    scale_factor: f64
+}
+
+/// Compute physical pixel dimension from logical dimension and HiDPI scale factor.
+export fn physical_px(logical: f64, scale_factor: f64) -> f64 {
+    return scale_factor * logical
+}

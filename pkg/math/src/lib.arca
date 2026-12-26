@@ -1,0 +1,36 @@
+/// Pure sans-I/O 2D/3D vector and rectangle math (`caps = []`).
+
+struct Vec2 {
+    x: f64,
+    y: f64
+}
+
+struct Vec3 {
+    x: f64,
+    y: f64,
+    z: f64
+}
+
+struct Rect {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64
+}
+
+/// Linear interpolation between `a` and `b` by `t` in `[0.0, 1.0]`.
+export fn lerp(a: f64, b: f64, t: f64) -> f64 {
+    return a + (b - a) * t
+}
+
+/// Clamp `x` to `[lo, hi]`.
+export fn clamp(x: f64, lo: f64, hi: f64) -> f64 {
+    if x < lo { return lo }
+    if x > hi { return hi }
+    return x
+}
+
+/// 2D dot product.
+export fn dot2(ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+    return ax * bx + ay * by
+}

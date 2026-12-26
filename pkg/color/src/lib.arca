@@ -1,0 +1,18 @@
+/// Pure sans-I/O RGBA color space helpers (`caps = []`).
+
+struct Rgba {
+    r: f64,
+    g: f64,
+    b: f64,
+    a: f64
+}
+
+/// Pack 8-bit RGBA channels (0..255) into a 32-bit integer `0xRRGGBBAA`.
+export fn pack_rgba(r: i64, g: i64, b: i64, a: i64) -> i64 {
+    return ((r * 256 + g) * 256 + b) * 256 + a
+}
+
+/// Premultiply a color channel by alpha.
+export fn premul(c: f64, alpha: f64) -> f64 {
+    return c * alpha
+}

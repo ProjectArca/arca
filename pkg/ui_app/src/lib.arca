@@ -1,0 +1,16 @@
+/// Native GPU window host adapter for `pkg/ui` (`caps = ["Ffi"]`, `allow_ffi = true`).
+///
+/// Links Cocoa + Metal on macOS (`csrc/ui_mac_host.m`) and platform stubs on Linux/Windows.
+
+extern fn arca_ui_host_init(title: string, width: i64, height: i64) -> i64
+extern fn arca_ui_host_present(handle: i64) -> i64
+
+/// Open a native GPU-backed application window and return its opaque handle.
+export fn open_window(title: string, width: i64, height: i64) -> i64 needs { Ffi } {
+    return arca_ui_host_init(title, width, height)
+}
+
+/// Present the current frame to the native GPU swapchain.
+export fn present(handle: i64) -> i64 needs { Ffi } {
+    return arca_ui_host_present(handle)
+}

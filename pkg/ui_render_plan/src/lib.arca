@@ -1,0 +1,15 @@
+/// Pure sans-I/O GPU render plan primitives (`caps = []`).
+
+struct QuadCmd {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    radius: f64,
+    rgba: i64
+}
+
+/// Format a quad draw command as a deterministic debug string for snapshot tests.
+export fn describe_quad(x: f64, y: f64, w: f64, h: f64, radius: f64) -> string {
+    return `quad(${x},${y},${w}x${h},r=${radius})`
+}

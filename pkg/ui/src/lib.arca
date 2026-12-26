@@ -1,0 +1,37 @@
+/// Pure sans-I/O GPU-accelerated UI layout & component core (`caps = []`).
+///
+/// Mirrors Blood's `pkg/ui` architecture: layout, styling, and widget state run
+/// deterministically without host dependencies; native windows live in `pkg/ui_app`.
+
+struct BoxStyle {
+    pad_x: i64,
+    pad_y: i64,
+    gap: i64,
+    radius: i64
+}
+
+/// Compute total height of a vertical column (`col`) with `count` children of `item_h` and `gap`.
+export fn measure_col_height(count: i64, item_h: i64, gap: i64, pad_y: i64) -> i64 {
+    if count <= 0 {
+        return pad_y * 2
+    }
+    return pad_y * 2 + count * item_h + (count - 1) * gap
+}
+
+/// Compute total width of a horizontal row (`row`) with `count` children of `item_w` and `gap`.
+export fn measure_row_width(count: i64, item_w: i64, gap: i64, pad_x: i64) -> i64 {
+    if count <= 0 {
+        return pad_x * 2
+    }
+    return pad_x * 2 + count * item_w + (count - 1) * gap
+}
+
+/// Format a deterministic button descriptor for headless UI snapshot testing.
+export fn kit_button(id: string, label: string, enabled: bool) -> string {
+    return `button(id="${id}",label="${label}",enabled=${enabled})`
+}
+
+/// Format a deterministic toggle switch descriptor for headless UI snapshot testing.
+export fn kit_switch(id: string, label: string, checked: bool) -> string {
+    return `switch(id="${id}",label="${label}",checked=${checked})`
+}
