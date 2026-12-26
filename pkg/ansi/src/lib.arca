@@ -1,0 +1,11 @@
+/// Pure sans-I/O ANSI escape sequence builders (`caps = []`).
+
+/// Build an SGR foreground color sequence (`\x1b[38;5;<n>m`).
+export fn fg_256(code: i64, text: string) -> string {
+    return `\x1b[38;5;${code}m${text}\x1b[0m`
+}
+
+/// Build a cursor-move CSI sequence (`\x1b[<row>;<col>H`).
+export fn move_cursor(row: i64, col: i64) -> string {
+    return `\x1b[${row};${col}H`
+}

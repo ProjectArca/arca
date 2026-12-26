@@ -1,0 +1,13 @@
+/// Pure sans-I/O headless virtual terminal emulator state (`caps = []`).
+
+struct VtGrid {
+    cols: i64,
+    rows: i64,
+    cursor_x: i64,
+    cursor_y: i64
+}
+
+/// Compute flat cell index in a `cols x rows` VT grid.
+export fn cell_index(cols: i64, x: i64, y: i64) -> i64 {
+    return y * cols + x
+}

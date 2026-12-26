@@ -1,0 +1,11 @@
+/// Pseudo-terminal (PTY) process runner adapter (`caps = ["Process", "Tty"]`).
+
+struct PtySize {
+    cols: i64,
+    rows: i64
+}
+
+/// Format a PTY resize command descriptor.
+export fn describe_resize(cols: i64, rows: i64) -> string needs { Tty } {
+    return `pty.resize(${cols}x${rows})`
+}

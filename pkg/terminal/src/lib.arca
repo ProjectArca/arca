@@ -1,0 +1,11 @@
+/// Terminal screen & input adapter (`caps = ["Tty", "Stdio"]`).
+
+/// Return the alternate screen enter sequence.
+export fn enter_alt_screen() -> string needs { Tty } {
+    return "\x1b[?1049h"
+}
+
+/// Return the alternate screen leave sequence.
+export fn leave_alt_screen() -> string needs { Tty } {
+    return "\x1b[?1049l"
+}

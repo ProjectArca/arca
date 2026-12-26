@@ -1,0 +1,6 @@
+/// Pure sans-I/O terminal UI layout & frame builder (`caps = []`).
+
+/// Format a titled box border top line for terminal width `w`.
+export fn box_header(title: string) -> string {
+    return `┌─ ${title} ─┐`
+}
