@@ -1,0 +1,27 @@
+/// Native Desktop OS APIs (`caps = ["Ffi"]`, `allow_ffi = true`), ported from MyGo.
+/// Provides clipboard, dark-mode detection, external URL open, and native file dialogs.
+
+extern fn arca_desktop_clipboard_write(text: string) -> i64
+extern fn arca_desktop_is_dark_mode() -> i64
+extern fn arca_desktop_open_url(url: string) -> i64
+extern fn arca_desktop_open_file_dialog(title: string) -> i64
+
+/// Copy `text` to the system clipboard. Returns `true` on success.
+export fn clipboard_write(text: string) -> bool needs { Ffi } {
+    return arca_desktop_clipboard_write(text) == 1
+}
+
+/// Returns `true` if the host OS is currently in Dark Mode.
+export fn is_dark_mode() -> bool needs { Ffi } {
+    return arca_desktop_is_dark_mode() == 1
+}
+
+/// Open `url` in the user's default browser / handler.
+export fn open_url(url: string) -> bool needs { Ffi } {
+    return arca_desktop_open_url(url) == 1
+}
+
+/// Show a native OS file picker dialog with `title`.
+export fn open_file_dialog(title: string) -> bool needs { Ffi } {
+    return arca_desktop_open_file_dialog(title) == 1
+}

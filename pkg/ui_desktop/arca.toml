@@ -1,0 +1,16 @@
+[package]
+name = "ui_desktop"
+version = "0.2027.01"
+arca = "0.2027.01"
+edition = "2026"
+caps = ["Ffi"]
+test_caps = []
+allow_ffi = true
+
+[dependencies]
+
+[c_sources]
+files_macos = ["csrc/desktop_macos.m"]
+flags_macos = ["-fobjc-arc", "-framework", "Cocoa"]
+files_linux = ["csrc/desktop_stub.c"]
+files_windows = ["csrc/desktop_stub.c"]
