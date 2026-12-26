@@ -57,11 +57,83 @@ impl Lowerer {
         }
 
         for decl in &program.declarations {
-            if let Decl::Struct { name, type_params, fields, methods, .. } = unwrap_export(decl) {
+            if let Decl::Struct { name, type_params, derives, fields, methods, .. } = unwrap_export(decl) {
                 let mut method_map = HashMap::new();
                 for m in methods {
                     let hir_m = self.lower_fn(m);
                     method_map.insert(m.name.clone(), hir_m);
+                }
+                // Synthesize `@derive(Show)` and `@derive(Json)` methods when requested.
+                for d in derives {
+                    if d == "Show" && !method_map.contains_key("show") {
+                        let mut parts = vec![HirTemplatePart::Lit(format!("{} {{ ", name))];
+                        for (idx, f) in fields.iter().enumerate() {
+                            if idx > 0 {
+                                parts.push(HirTemplatePart::Lit(", ".into()));
+                            }
+                            parts.push(HirTemplatePart::Lit(format!("{}: ", f.name)));
+                            parts.push(HirTemplatePart::Expr(HirExpr::Member {
+                                object: Box::new(HirExpr::VarRef("self".into())),
+                                property: f.name.clone(),
+                                is_optional: false,
+                            }));
+                        }
+                        parts.push(HirTemplatePart::Lit(" }".into()));
+                        method_map.insert(
+                            "show".into(),
+                            HirFn {
+                                name: "show".into(),
+                                type_params: vec![],
+                                params: vec![ParamDef {
+                                    name: "self".into(),
+                                    type_ann: TypeAnnotation::Named(name.clone()),
+                                    span: Span::default(),
+                                }],
+                                return_type: Some(TypeAnnotation::Named("string".into())),
+                                throws_type: None,
+                                needs: vec![],
+                                body: HirBlock {
+                                    statements: vec![],
+                                    final_expr: Some(Box::new(HirExpr::Template(parts))),
+                                },
+                            },
+                        );
+                    }
+                    if d == "Json" && !method_map.contains_key("to_json") {
+                        let mut parts = vec![HirTemplatePart::Lit("{".into())];
+                        for (idx, f) in fields.iter().enumerate() {
+                            if idx > 0 {
+                                parts.push(HirTemplatePart::Lit(",".into()));
+                            }
+                            parts.push(HirTemplatePart::Lit(format!("\"{}\":\"", f.name)));
+                            parts.push(HirTemplatePart::Expr(HirExpr::Member {
+                                object: Box::new(HirExpr::VarRef("self".into())),
+                                property: f.name.clone(),
+                                is_optional: false,
+                            }));
+                            parts.push(HirTemplatePart::Lit("\"".into()));
+                        }
+                        parts.push(HirTemplatePart::Lit("}".into()));
+                        method_map.insert(
+                            "to_json".into(),
+                            HirFn {
+                                name: "to_json".into(),
+                                type_params: vec![],
+                                params: vec![ParamDef {
+                                    name: "self".into(),
+                                    type_ann: TypeAnnotation::Named(name.clone()),
+                                    span: Span::default(),
+                                }],
+                                return_type: Some(TypeAnnotation::Named("string".into())),
+                                throws_type: None,
+                                needs: vec![],
+                                body: HirBlock {
+                                    statements: vec![],
+                                    final_expr: Some(Box::new(HirExpr::Template(parts))),
+                                },
+                            },
+                        );
+                    }
                 }
                 self.structs.insert(
                     name.clone(),

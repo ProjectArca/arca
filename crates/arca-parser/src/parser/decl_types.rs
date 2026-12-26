@@ -91,6 +91,7 @@ impl<'a> Parser<'a> {
         Some(Decl::Struct {
             name,
             type_params,
+            derives: Vec::new(),
             fields,
             methods,
             span: Span::new(start_span.start, end_span.end, start_span.start_loc, end_span.end_loc),

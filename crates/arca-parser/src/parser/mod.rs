@@ -111,9 +111,15 @@ impl<'a> Parser<'a> {
 
     fn parse_declaration(&mut self) -> Option<Decl> {
         // Consume leading `@attr` / `@derive(Json, Eq, Show)` attributes before a declaration.
+        let mut collected_derives: Vec<String> = Vec::new();
         while self.current_token.kind == TokenKind::At {
             self.advance(); // @
-            while matches!(self.current_token.kind, TokenKind::Identifier(_)) {
+            let mut attr_name = String::new();
+            while let TokenKind::Identifier(part) = &self.current_token.kind {
+                if !attr_name.is_empty() {
+                    attr_name.push('.');
+                }
+                attr_name.push_str(part);
                 self.advance();
                 if self.current_token.kind == TokenKind::Dot {
                     self.advance();
@@ -122,6 +128,7 @@ impl<'a> Parser<'a> {
                 }
             }
             if self.current_token.kind == TokenKind::OpenParen {
+                let is_derive = attr_name == "derive";
                 let mut depth = 0usize;
                 while self.current_token.kind != TokenKind::Eof {
                     if self.current_token.kind == TokenKind::OpenParen {
@@ -133,12 +140,16 @@ impl<'a> Parser<'a> {
                             break;
                         }
                         continue;
+                    } else if is_derive && depth == 1 {
+                        if let TokenKind::Identifier(d) = &self.current_token.kind {
+                            collected_derives.push(d.clone());
+                        }
                     }
                     self.advance();
                 }
             }
         }
-        match &self.current_token.kind {
+        let mut decl = match &self.current_token.kind {
             TokenKind::Struct | TokenKind::Actor => self.parse_struct_decl(),
             TokenKind::Impl => self.parse_impl_decl(),
             TokenKind::Extend => self.parse_extend_decl(),
@@ -172,9 +183,21 @@ impl<'a> Parser<'a> {
                 .with_code("E0102")
                 .with_span(self.current_token.span);
                 self.diagnostics.push(diag);
-                None
+                return None;
+            }
+        };
+        if !collected_derives.is_empty() {
+            match &mut decl {
+                Some(Decl::Struct { derives, .. }) => *derives = collected_derives,
+                Some(Decl::Export { decl: inner, .. }) => {
+                    if let Decl::Struct { derives, .. } = inner.as_mut() {
+                        *derives = collected_derives;
+                    }
+                }
+                _ => {}
             }
         }
+        decl
     }
 
     fn recover(&mut self) {

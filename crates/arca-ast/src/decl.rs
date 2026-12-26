@@ -49,6 +49,7 @@ pub enum Decl {
     Struct {
         name: String,
         type_params: Vec<String>,
+        derives: Vec<String>,
         fields: Vec<FieldDef>,
         methods: Vec<FnDecl>,
         span: Span,
