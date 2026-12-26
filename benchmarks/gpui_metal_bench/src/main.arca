@@ -1,0 +1,14 @@
+/// Arca Native GPUI Real Production Metal Benchmark
+/// Renders 240 frames x 1,024 animated SDF rounded-rect UI quads at 1920x1080 on Apple Metal.
+
+extern fn arca_gpui_run_metal_bench(frames: i64, quads_per_frame: i64, width: i64, height: i64) -> i64
+
+fn main() -> i32 {
+    let fps = arca_gpui_run_metal_bench(240, 1024, 1920, 1080)
+    if fps <= 0 {
+        println("gpui-metal-bench FAILED")
+        return 1
+    }
+    println(`gpui-metal-bench OK (${fps} FPS)`)
+    return 0
+}
