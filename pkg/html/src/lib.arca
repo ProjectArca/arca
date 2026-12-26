@@ -1,0 +1,5 @@
+/// Pure sans-I/O HTML element builder (`caps = []`).
+
+export fn tag(name: string, text: string) -> string {
+    return `<${name}>${text}</${name}>`
+}

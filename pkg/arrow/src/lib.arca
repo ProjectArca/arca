@@ -1,0 +1,5 @@
+/// Pure sans-I/O Apache Arrow schema/batch core (`caps = []`).
+
+export fn field_desc(name: string, dtype: string) -> string {
+    return `${name}:${dtype}`
+}

@@ -1,0 +1,5 @@
+/// Pure sans-I/O GGUF model header helpers (`caps = []`).
+
+export fn gguf_magic() -> string {
+    return "GGUF"
+}

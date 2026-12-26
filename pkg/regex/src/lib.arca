@@ -1,0 +1,5 @@
+/// Pure sans-I/O regular expression pattern helpers (`caps = []`).
+
+export fn anchored(pat: string) -> string {
+    return `^${pat}$`
+}

@@ -1,0 +1,5 @@
+/// Redis RESP3 client (`caps = ["Net"]`).
+
+export fn resp_ping() -> string needs { Net } {
+    return "*1\r\n$4\r\nPING\r\n"
+}

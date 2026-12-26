@@ -1,0 +1,5 @@
+/// Pure sans-I/O syntax highlighter token classes (`caps = []`).
+
+export fn token_class(kind: string) -> string {
+    return `tok-${kind}`
+}

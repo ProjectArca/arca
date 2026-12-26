@@ -1,0 +1,5 @@
+/// Pure sans-I/O XML 1.0 tag builder (`caps = []`).
+
+export fn element(tag: string, body: string) -> string {
+    return `<${tag}>${body}</${tag}>`
+}

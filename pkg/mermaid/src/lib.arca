@@ -1,0 +1,5 @@
+/// Pure sans-I/O Mermaid flowchart builder (`caps = []`).
+
+export fn edge(from: string, to: string) -> string {
+    return `${from} --> ${to}`
+}

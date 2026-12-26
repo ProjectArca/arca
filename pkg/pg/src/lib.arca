@@ -1,0 +1,5 @@
+/// PostgreSQL wire protocol client (`caps = ["Net"]`).
+
+export fn startup_msg(user: string, db: string) -> string needs { Net } {
+    return `user=${user} database=${db}`
+}

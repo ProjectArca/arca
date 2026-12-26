@@ -1,0 +1,5 @@
+/// Pure sans-I/O SQLite 3 page/record format core (`caps = []`).
+
+export fn page_offset(page_no: i64, page_size: i64) -> i64 {
+    return (page_no - 1) * page_size
+}

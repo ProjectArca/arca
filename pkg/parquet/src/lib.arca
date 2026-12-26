@@ -1,0 +1,5 @@
+/// Pure sans-I/O Apache Parquet magic & footer helpers (`caps = []`).
+
+export fn magic_header() -> string {
+    return "PAR1"
+}

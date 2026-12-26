@@ -1,0 +1,5 @@
+/// Unified sans-I/O SQL query builder (`caps = []`).
+
+export fn select_all(table: string) -> string {
+    return `SELECT * FROM ${table}`
+}

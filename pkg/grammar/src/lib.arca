@@ -1,0 +1,5 @@
+/// Pure sans-I/O LLM constrained-decoding grammar helpers (`caps = []`).
+
+export fn rule(lhs: string, rhs: string) -> string {
+    return `${lhs} ::= ${rhs}`
+}

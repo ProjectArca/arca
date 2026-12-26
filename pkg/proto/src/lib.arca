@@ -1,0 +1,5 @@
+/// Pure sans-I/O Protobuf wire tag helpers (`caps = []`).
+
+export fn wire_tag(field_num: i64, wire_type: i64) -> i64 {
+    return field_num * 8 + wire_type
+}

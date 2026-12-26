@@ -1,0 +1,5 @@
+/// Pure sans-I/O fuzzy match scoring helpers (`caps = []`).
+
+export fn score_bonus(consecutive: i64) -> i64 {
+    return consecutive * 15
+}

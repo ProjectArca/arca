@@ -1,0 +1,5 @@
+/// Pure sans-I/O PDF document header helpers (`caps = []`).
+
+export fn pdf_header(minor: i64) -> string {
+    return `%PDF-1.${minor}`
+}

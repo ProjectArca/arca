@@ -1,0 +1,5 @@
+/// Pure sans-I/O MessagePack header helpers (`caps = []`).
+
+export fn fixint_ok(val: i64) -> bool {
+    return val >= 0 && val <= 127
+}

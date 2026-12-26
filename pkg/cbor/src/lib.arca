@@ -1,0 +1,5 @@
+/// Pure sans-I/O CBOR major-type encoder helpers (`caps = []`).
+
+export fn major_header(major: i64, info: i64) -> i64 {
+    return major * 32 + info
+}
