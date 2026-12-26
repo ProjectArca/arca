@@ -4,26 +4,29 @@ First-party, capability-audited packages bundled with Arca. Add any package in `
 
 ```toml
 [dependencies]
-csv = { source = "arca" }
+ui = { source = "arca" }
 ```
 
 Inspect live signatures with `arca map pkg/ --sig --docs` and audit capabilities with `arca pkg audit`.
 
-## Pure / Sans-I/O Core (`caps = []`)
+## GPU Native UI & Graphics
+- **Pure (`caps = []`):** `math`, `color`, `motion`, `ui_tokens`, `ui_render_plan`, `gpu`, `ui`, `image`, `audio`, `svg`
+- **Native Host Adapter:** `ui_app` (`caps = ["Ffi"]`, `allow_ffi = true`, macOS Cocoa/Metal + Linux/Windows stubs)
 
-- `verify` — Deterministic PRNG, property-based testing, and integer shrinking helpers
-- `jsonrpc` — JSON-RPC 2.0 request/response framing and message builders
-- `mcp` — Pure sans-I/O Model Context Protocol (MCP) server core layered on `jsonrpc`
-- `csv` — CSV/TSV field escaping and row formatting
-- `toml` — Lightweight TOML key/value and section helpers
-- `yaml` — YAML mapping and sequence helpers
-- `md` — Markdown heading and link builders
-- `diff` — Unified diff line and hunk header helpers
-- `kv` — Log-structured key-value record helpers
-- `semver` — Semantic version parsing and comparison (`major.minor.patch`)
-- `http` — HTTP/1.1 request/response builders and status text helpers
+## Terminal & TUI
+- **Pure (`caps = []`):** `ansi`, `vt`, `tui`
+- **Host Adapters:** `pty` (`caps = ["Process", "Tty"]`), `terminal` (`caps = ["Tty", "Stdio"]`)
 
-## Host I/O Adapters (Explicit `caps`)
+## Data, Databases & Search
+- **Databases:** `sql`, `bsqlite`, `kv`, `pg` (`caps = ["Net"]`), `redis` (`caps = ["Net"]`)
+- **Formats:** `csv`, `toml`, `yaml`, `md`, `xml`, `html`, `pdf`, `mermaid`, `arrow`, `parquet`, `cbor`, `msgpack`, `proto`, `gguf`, `semver`
+- **Text & Search:** `regex`, `diff`, `fuzzy`, `syntax`, `grammar`
 
-- `mcp_stdio` (`caps = ["Stdio"]`) — Stdio transport adapter for `pkg/mcp`
-- `http_net` (`caps = ["Net", "Clock"]`) — Network transport adapter for `pkg/http`
+## Networking, Protocols & Observability
+- **Pure (`caps = []`):** `http`, `jsonrpc`, `mcp`, `tls`, `jwt`, `ratelimit`, `otel`, `metrics`
+- **Host Adapters:** `http_net` (`caps = ["Net", "Clock"]`), `mcp_stdio` (`caps = ["Stdio"]`), `tls_io` (`caps = ["Fs", "Net"]`), `grpc` (`caps = ["Net"]`), `quic` (`caps = ["Net", "Clock"]`), `log` (`caps = ["Stdio"]`)
+
+## Compression, Collections & Systems
+- **Compression:** `zip`, `tar`, `lz4`, `snappy`, `brotli`, `xz`
+- **Collections & Math:** `cache`, `pool`, `graph`, `trie`, `bitmap`, `decimal`, `rational`, `time`, `schedule`, `verify`
+- **Systems:** `binfmt`, `abi`, `lua`, `git` (`caps = ["Fs"]`), `walk` (`caps = ["Fs"]`), `watch` (`caps = ["Fs"]`)
