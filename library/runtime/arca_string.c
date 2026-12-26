@@ -12,7 +12,7 @@
 #include "arca_runtime.h"
 
 static const char* copy_bytes(const char* s, size_t n) {
-    char* out = (char*)malloc(n + 1);
+    char* out = (char*)arca_scratch_alloc(n + 1);
     if (!out) return "";
     if (n > 0) memcpy(out, s, n);
     out[n] = '\0';
@@ -106,7 +106,7 @@ const char* arca_str_join(const char* a, const char* sep, const char* b) {
     if (!sep) sep = "";
     if (!b) b = "";
     size_t alen = strlen(a), slen = strlen(sep), blen = strlen(b);
-    char* out = (char*)malloc(alen + slen + blen + 1);
+    char* out = (char*)arca_scratch_alloc(alen + slen + blen + 1);
     if (!out) return "";
     memcpy(out, a, alen);
     memcpy(out + alen, sep, slen);
@@ -117,7 +117,7 @@ const char* arca_str_join(const char* a, const char* sep, const char* b) {
 /* `s` with every ASCII letter changed to lower case. */
 const char* arca_str_lower_copy(const char* s) {
     if (!s) return "";
-    char* out = (char*)malloc(strlen(s) + 1);
+    char* out = (char*)arca_scratch_alloc(strlen(s) + 1);
     if (!out) return "";
     for (size_t i = 0; s[i]; i++) out[i] = (char)tolower((unsigned char)s[i]);
     out[strlen(s)] = '\0';
@@ -126,7 +126,7 @@ const char* arca_str_lower_copy(const char* s) {
 
 const char* arca_str_upper_copy(const char* s) {
     if (!s) return "";
-    char* out = (char*)malloc(strlen(s) + 1);
+    char* out = (char*)arca_scratch_alloc(strlen(s) + 1);
     if (!out) return "";
     for (size_t i = 0; s[i]; i++) out[i] = (char)toupper((unsigned char)s[i]);
     out[strlen(s)] = '\0';
@@ -165,7 +165,7 @@ const char* arca_str_replace_copy(const char* s, const char* from, const char* t
     while ((p = strstr(p, from)) != NULL) { count++; p += flen; }
     if (tlen > 0 && count > (SIZE_MAX - slen - 1) / tlen) return "";
     size_t alloc_sz = slen - count * flen + count * tlen + 1;
-    char* out = (char*)malloc(alloc_sz);
+    char* out = (char*)arca_scratch_alloc(alloc_sz);
     if (!out) return "";
     size_t o = 0;
     p = s;

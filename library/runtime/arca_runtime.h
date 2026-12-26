@@ -66,6 +66,9 @@ int32_t arca_http_add_route(const char* method, const char* pattern, ArcaHttpHan
 int32_t arca_http_set_default_handler(ArcaHttpHandlerFn handler);
 
 // String helpers for CRUD
+void arca_scratch_begin(void);
+void arca_scratch_end(void);
+void* arca_scratch_alloc(size_t n);
 int32_t arca_strcmp(const char* a, const char* b);
 int32_t arca_starts_with(const char* s, const char* prefix);
 const char* arca_strcat(const char* a, const char* b);
@@ -326,6 +329,7 @@ int64_t arca_svec_new(void);
 void arca_svec_push(int64_t handle, const char* s);
 const char* arca_svec_get(int64_t handle, int64_t idx);
 void arca_svec_set(int64_t handle, int64_t idx, const char* s);
+void arca_svec_append(int64_t handle, int64_t idx, const char* s);
 int64_t arca_svec_len(int64_t handle);
 void arca_svec_clear(int64_t handle);
 void arca_svec_free(int64_t handle);

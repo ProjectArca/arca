@@ -12,7 +12,7 @@
 #include "arca_runtime.h"
 
 static const char* own(const char* s) {
-    char* out = (char*)malloc(strlen(s) + 1);
+    char* out = (char*)arca_scratch_alloc(strlen(s) + 1);
     if (!out) return "";
     strcpy(out, s);
     return out;
@@ -20,7 +20,7 @@ static const char* own(const char* s) {
 
 static const char* raw(const char* start, const char* end) {
     size_t n = (size_t)(end - start);
-    char* out = (char*)malloc(n + 1);
+    char* out = (char*)arca_scratch_alloc(n + 1);
     if (!out) return "";
     memcpy(out, start, n);
     out[n] = '\0';
@@ -166,7 +166,7 @@ const char* arca_json_get(const char* json, const char* key) {
         if (strcmp(name, key) == 0) {
             if (*start == '"') {
                 size_t cap = (size_t)(end - start) + 1;
-                char* out = (char*)malloc(cap);
+                char* out = (char*)arca_scratch_alloc(cap);
                 if (!out) return "";
                 const char* q = start;
                 const char* done = NULL;
@@ -229,7 +229,7 @@ const char* arca_json_array_get(const char* json, int64_t index) {
         if (i == index) {
             if (*vs == '"') {
                 size_t cap = (size_t)(ve - vs) + 1;
-                char* decoded = (char*)malloc(cap);
+                char* decoded = (char*)arca_scratch_alloc(cap);
                 if (!decoded) return own("");
                 const char* s = vs;
                 if (!read_string(&s, decoded, cap, NULL)) { free(decoded); return own(""); }

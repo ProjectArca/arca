@@ -309,6 +309,19 @@ void arca_svec_set(int64_t handle, int64_t idx, const char* s) {
     v->data[idx] = dup;
 }
 
+void arca_svec_append(int64_t handle, int64_t idx, const char* s) {
+    if (!handle || !s || !s[0]) return;
+    ArcaStringVec* v = (ArcaStringVec*)handle;
+    if (idx < 0 || idx >= v->len) return;
+    char* cur = v->data[idx];
+    size_t clen = cur ? strlen(cur) : 0;
+    size_t slen = strlen(s);
+    char* nbuf = (char*)realloc(cur, clen + slen + 1);
+    if (!nbuf) return;
+    memcpy(nbuf + clen, s, slen + 1);
+    v->data[idx] = nbuf;
+}
+
 int64_t arca_svec_len(int64_t handle) {
     if (!handle) return 0;
     return ((ArcaStringVec*)handle)->len;

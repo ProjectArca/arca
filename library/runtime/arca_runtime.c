@@ -40,12 +40,48 @@ int32_t arca_starts_with(const char* s, const char* prefix) {
     return strncmp(s, prefix, strlen(prefix)) == 0 ? 1 : 0;
 }
 
+#define ARCA_SCRATCH_CAP (4 * 1024 * 1024)
+static char* g_arca_scratch_buf = NULL;
+static size_t g_arca_scratch_off = 0;
+static int g_arca_scratch_depth = 0;
+
+void arca_scratch_begin(void) {
+    if (!g_arca_scratch_buf) {
+        g_arca_scratch_buf = (char*)malloc(ARCA_SCRATCH_CAP);
+    }
+    if (g_arca_scratch_depth == 0) {
+        g_arca_scratch_off = 0;
+    }
+    g_arca_scratch_depth++;
+}
+
+void arca_scratch_end(void) {
+    if (g_arca_scratch_depth > 0) {
+        g_arca_scratch_depth--;
+        if (g_arca_scratch_depth == 0) {
+            g_arca_scratch_off = 0;
+        }
+    }
+}
+
+void* arca_scratch_alloc(size_t n) {
+    if (g_arca_scratch_depth > 0 && g_arca_scratch_buf) {
+        size_t aligned = (n + 7) & ~(size_t)7;
+        if (g_arca_scratch_off + aligned <= ARCA_SCRATCH_CAP) {
+            void* p = g_arca_scratch_buf + g_arca_scratch_off;
+            g_arca_scratch_off += aligned;
+            return p;
+        }
+    }
+    return malloc(n);
+}
+
 const char* arca_strcat(const char* a, const char* b) {
     if (!a) a = "";
     if (!b) b = "";
     size_t alen = strlen(a);
     size_t blen = strlen(b);
-    char* result = (char*)malloc(alen + blen + 1);
+    char* result = (char*)arca_scratch_alloc(alen + blen + 1);
     if (!result) return a;
     memcpy(result, a, alen);
     memcpy(result + alen, b, blen + 1);

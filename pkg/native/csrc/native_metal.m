@@ -18,6 +18,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+extern void arca_scratch_begin(void);
+extern void arca_scratch_end(void);
+
 #define MAX_QUADS       16384
 #define MAX_GLYPHS      65536
 #define MAX_ICONS_FRAME 4096
@@ -172,6 +175,7 @@ typedef struct {
 
     // Last polled event state
     double ev_x, ev_y, ev_dx, ev_dy;
+    double last_move_ts;
     int64_t ev_key, ev_mods;
     char ev_text[128];
 } ArcaMetalWin;
@@ -652,6 +656,7 @@ double arca_native_win_height(int64_t h) { ArcaMetalWin *w = (ArcaMetalWin *)(in
 void arca_native_begin_frame(int64_t handle, int64_t clear_rgba) {
     ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
     if (!w) return;
+    arca_scratch_begin();
     w->quad_count = 0;
     w->glyph_count = 0;
     w->icon_inst_count = 0;
@@ -777,6 +782,25 @@ void arca_native_draw_text(int64_t handle, const char *text, double x, double y,
         CGFloat ascent = CTFontGetAscent(font);
         emit_ctline(w, line, (int)face, sz, (float)x, (float)y + (float)ascent, (uint32_t)rgba);
         CFRelease(line);
+    }
+}
+
+double arca_native_draw_text_advance(int64_t handle, const char *text, double x, double y, double size, int64_t face, int64_t rgba) {
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
+    if (!w || !text || !text[0]) return 0.0;
+    @autoreleasepool {
+        int sz = (int)(size + 0.5);
+        CTFontRef font = get_font(w, (int)face, sz);
+        NSString *ns = [NSString stringWithUTF8String:text];
+        if (!ns) return 0.0;
+        NSDictionary *attrs = @{ (id)kCTFontAttributeName: (__bridge id)font };
+        NSAttributedString *as = [[NSAttributedString alloc] initWithString:ns attributes:attrs];
+        CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)as);
+        CGFloat ascent = CTFontGetAscent(font);
+        double adv = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
+        emit_ctline(w, line, (int)face, sz, (float)x, (float)y + (float)ascent, (uint32_t)rgba);
+        CFRelease(line);
+        return adv;
     }
 }
 
@@ -919,6 +943,7 @@ void arca_native_end_frame(int64_t handle) {
         [cmd presentDrawable:drawable];
         [cmd commit];
     }
+    arca_scratch_end();
 }
 
 // Event kinds: 0=http_wake, 1=close, 2=mouse_down, 3=mouse_up, 4=mouse_move, 5=scroll, 6=key_down, 7=resize
@@ -968,7 +993,15 @@ int64_t arca_native_poll_event(int64_t handle) {
             }
             if (t == NSEventTypeLeftMouseDown) return 2;
             if (t == NSEventTypeLeftMouseUp)   return 3;
-            if (t == NSEventTypeMouseMoved || t == NSEventTypeLeftMouseDragged) return 4;
+            if (t == NSEventTypeLeftMouseDragged) return 8;
+            if (t == NSEventTypeMouseMoved) {
+                double now_ts = ev.timestamp;
+                if (now_ts - w->last_move_ts >= 0.033) {
+                    w->last_move_ts = now_ts;
+                    return 4;
+                }
+                continue;
+            }
             if (t == NSEventTypeScrollWheel) { w->ev_dx = ev.scrollingDeltaX; w->ev_dy = ev.scrollingDeltaY; return 5; }
             // Ignore non-actionable AppKit internal events (keeps idle CPU at 0.0%)
         }
