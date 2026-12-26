@@ -131,7 +131,8 @@ export fn webview_create(width: i64, height: i64) -> bool needs { Ffi } { return
 export fn webview_attach(win_h: i64, x: f64, y: f64, w: f64, hh: f64) -> i64 needs { Ffi } { return arca_native_webview_attach(win_h, x, y, w, hh) }
 export fn webview_set_frame(win_h: i64, wv_h: i64, x: f64, y: f64, w: f64, hh: f64) needs { Ffi } { arca_native_webview_set_frame(win_h, wv_h, x, y, w, hh) }
 export fn webview_set_visible(wv_h: i64, visible: bool) needs { Ffi } {
-    if visible { arca_native_webview_set_visible(wv_h, 1) } else { arca_native_webview_set_visible(wv_h, 0) }
+    let v: i64 = if visible { 1 } else { 0 }
+    arca_native_webview_set_visible(wv_h, v)
 }
 export fn webview_load_file(wv_h: i64, path: string) -> bool needs { Ffi, Fs } { return arca_native_webview_load_file(wv_h, path) == 1 }
 export fn webview_load_html(wv_h: i64, html: string, base_dir: string) -> bool needs { Ffi } { return arca_native_webview_load_html(wv_h, html, base_dir) == 1 }
