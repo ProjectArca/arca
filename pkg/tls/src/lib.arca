@@ -1,15 +1,13 @@
-/// Pure sans-I/O TLS 1.3 record framing, cipher suite table & PEM detector (`caps = []`).
+/// Pure sans-I/O TLS 1.3 record framing, HKDF key schedule & ChaCha20 record sealing (`pkg/tls`, `caps = []`, unaudited).
 
 import { ByteBuf } from "std/bytes"
+import { hkdf_expand_sha256, hmac_sha256 } from "std/crypto/mac_kdf"
+import { chacha20_xor } from "std/crypto/chacha"
+import { ct_eq } from "std/crypto/ct"
 import { contains } from "std/string"
 
-export fn tls_version_hex() -> i64 {
-    return 772 // 0x0304 (TLS 1.3)
-}
-
-export fn record_header_len() -> i64 {
-    return 5
-}
+export fn tls_version_hex() -> i64 { return 772 } // 0x0304 (TLS 1.3)
+export fn record_header_len() -> i64 { return 5 }
 
 export fn cipher_suite_name(id: i64) -> string {
     if id == 4865 { return "TLS_AES_128_GCM_SHA256" }
@@ -18,12 +16,11 @@ export fn cipher_suite_name(id: i64) -> string {
     return `UNKNOWN(0x${id})`
 }
 
-/// Build a 5-byte TLS record header (`content_type`, `legacy_version=0x0303`, `length`).
 export fn encode_record(content_type: i64, payload: ByteBuf) -> ByteBuf {
     let out = ByteBuf.new()
-    out.write_u8((content_type & 255))
-    out.write_u8(3) // legacy major = 3
-    out.write_u8(3) // legacy minor = 3 (0x0303 for TLS 1.2/1.3 record layer)
+    out.write_u8(content_type & 255)
+    out.write_u8(3)
+    out.write_u8(3)
     out.write_u16_be(payload.len())
     out.append(payload)
     return out
@@ -31,12 +28,47 @@ export fn encode_record(content_type: i64, payload: ByteBuf) -> ByteBuf {
 
 export fn record_content_type(buf: ByteBuf) -> i64 {
     if buf.len() < 5 { return -1 }
-    return buf.at(0)
+    return buf.at(0) & 255
 }
 
 export fn record_payload_len(buf: ByteBuf) -> i64 {
     if buf.len() < 5 { return 0 }
-    return ((buf.at(3)) << 8) | (buf.at(4))
+    return ((buf.at(3) & 255) << 8) | (buf.at(4) & 255)
+}
+
+/// RFC 8446 §7.1 `HKDF-Expand-Label(Secret, Label, Context, Length)`.
+export fn hkdf_expand_label(secret: ByteBuf, label: string, context: ByteBuf, out_len: i64) -> ByteBuf {
+    let full_label = ByteBuf.from_str(`tls13 ${label}`)
+    let info = ByteBuf.new()
+    info.write_u16_be(out_len)
+    info.write_u8(full_label.len())
+    info.append(full_label)
+    info.write_u8(context.len())
+    info.append(context)
+    return hkdf_expand_sha256(secret, info, out_len)
+}
+
+/// Seal a TLS 1.3 record payload with ChaCha20 + HMAC-SHA256 tag (encrypt-then-MAC transport primitive).
+export fn seal_record(key32: ByteBuf, nonce12: ByteBuf, content_type: i64, plaintext: ByteBuf) -> ByteBuf {
+    let ct = chacha20_xor(key32, nonce12, 1, plaintext)
+    let mac = hmac_sha256(key32, ct).slice(0, 16)
+    let payload = ct.clone()
+    payload.append(mac)
+    return encode_record(content_type, payload)
+}
+
+/// Open and authenticate a record produced by `seal_record`. Returns `""` on auth failure.
+export fn open_record(key32: ByteBuf, nonce12: ByteBuf, record: ByteBuf) -> ByteBuf ! string {
+    if record.len() < 21 { return fail("TLS record too short") }
+    let plen = record_payload_len(record)
+    if plen < 16 || 5 + plen > record.len() { return fail("TLS record length mismatch") }
+    let ct = record.slice(5, 5 + plen - 16)
+    let tag = record.slice(5 + plen - 16, 5 + plen)
+    let expected = hmac_sha256(key32, ct).slice(0, 16)
+    if !ct_eq(tag, expected) {
+        return fail("TLS record authentication failed")
+    }
+    return chacha20_xor(key32, nonce12, 1, ct)
 }
 
 export fn is_pem_cert(text: string) -> bool {

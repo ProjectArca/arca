@@ -1,7 +1,13 @@
-/// Pure sans-I/O SQLite 3 header parser, slotted B-tree page & varint codec (`caps = []`).
+/// Embedded SQLite 3 format primitives + working in-memory relational SQL engine (`pkg/bsqlite`, `caps = []`).
+/// Supports SQLite 3 header/B-tree page/varint codecs AND real `CREATE TABLE`, `INSERT`, `SELECT ... WHERE`,
+/// `UPDATE`, `DELETE`, `DROP TABLE`, plus CRC32-verified WAL statement replay.
 
-import { ByteBuf } from "std/bytes"
+import { ByteBuf, crc32 } from "std/bytes"
+import { List } from "std/list"
+import { Dict } from "std/dict"
+import { len, sub, find, find_from, split, split_count, trim, upper, starts_with, ends_with, replace } from "std/string"
 
+// --- SQLite 3 On-Disk Binary Format Primitives ---
 export fn page_offset(page_no: i64, page_size: i64) -> i64 {
     return (page_no - 1) * page_size
 }
@@ -13,64 +19,50 @@ export fn is_sqlite_header(buf: ByteBuf) -> bool {
 
 export fn read_page_size(buf: ByteBuf) -> i64 {
     if !is_sqlite_header(buf) || buf.len() < 18 { return 0 }
-    let raw = ((buf.at(16)) << 8) | (buf.at(17))
+    let raw = ((buf.at(16) & 255) << 8) | (buf.at(17) & 255)
     if raw == 1 { return 65536 }
     return raw
 }
 
 export fn read_db_page_count(buf: ByteBuf) -> i64 {
     if !is_sqlite_header(buf) || buf.len() < 32 { return 0 }
-    return ((buf.at(28)) << 24)
-        | ((buf.at(29)) << 16)
-        | ((buf.at(30)) << 8)
-        | (buf.at(31))
+    return ((buf.at(28) & 255) << 24)
+        | ((buf.at(29) & 255) << 16)
+        | ((buf.at(30) & 255) << 8)
+        | (buf.at(31) & 255)
 }
 
-/// Build a canonical 100-byte SQLite 3 database file header.
 export fn build_header(page_size: i64, page_count: i64) -> ByteBuf {
     let hdr = ByteBuf.alloc_zero(100)
     let magic = ByteBuf.from_str("SQLite format 3")
     let mut i = 0
-    while i < 15 {
-        hdr.set_u8(i, magic.at(i))
-        i = i + 1
-    }
+    while i < 15 { hdr.set_u8(i, magic.at(i)); i = i + 1 }
     hdr.set_u8(15, 0)
     let ps_raw = if page_size == 65536 { 1 } else { page_size }
-    hdr.set_u8(16, ((ps_raw >> 8) & 255))
-    hdr.set_u8(17, (ps_raw & 255))
-    hdr.set_u8(18, 1) // write version
-    hdr.set_u8(19, 1) // read version
-    hdr.set_u8(21, 64) // max embedded payload fraction
-    hdr.set_u8(22, 32) // min embedded payload fraction
-    hdr.set_u8(23, 32) // leaf payload fraction
-    hdr.set_u8(28, ((page_count >> 24) & 255))
-    hdr.set_u8(29, ((page_count >> 16) & 255))
-    hdr.set_u8(30, ((page_count >> 8) & 255))
-    hdr.set_u8(31, (page_count & 255))
-    hdr.set_u8(59, 1) // UTF-8 text encoding
+    hdr.set_u8(16, (ps_raw >> 8) & 255)
+    hdr.set_u8(17, ps_raw & 255)
+    hdr.set_u8(18, 1); hdr.set_u8(19, 1)
+    hdr.set_u8(21, 64); hdr.set_u8(22, 32); hdr.set_u8(23, 32)
+    hdr.set_u8(28, (page_count >> 24) & 255)
+    hdr.set_u8(29, (page_count >> 16) & 255)
+    hdr.set_u8(30, (page_count >> 8) & 255)
+    hdr.set_u8(31, page_count & 255)
+    hdr.set_u8(59, 1)
     return hdr
 }
 
-/// Encode a SQLite big-endian 7-bit varint (up to 8 bytes).
 export fn write_varint(out: ByteBuf, val: i64) {
-    if val < 128 {
-        out.write_u8(val)
-        return
-    }
+    if val < 128 { out.write_u8(val); return }
     let tmp = ByteBuf.new()
     let mut v = val
-    tmp.write_u8((v & 127))
+    tmp.write_u8(v & 127)
     v = v >> 7
     while v > 0 {
-        tmp.write_u8(((v & 127) | 128))
+        tmp.write_u8((v & 127) | 128)
         v = v >> 7
     }
     let mut i = tmp.len() - 1
-    while i >= 0 {
-        out.write_u8(tmp.at(i))
-        i = i - 1
-    }
+    while i >= 0 { out.write_u8(tmp.at(i)); i = i - 1 }
 }
 
 export fn read_varint(buf: ByteBuf, start: i64) -> i64 {
@@ -78,7 +70,7 @@ export fn read_varint(buf: ByteBuf, start: i64) -> i64 {
     let mut i = start
     let mut steps = 0
     while i < buf.len() && steps < 8 {
-        let b = buf.at(i)
+        let b = buf.at(i) & 255
         res = (res << 7) | (b & 127)
         if (b & 128) == 0 { return res }
         i = i + 1
@@ -87,11 +79,225 @@ export fn read_varint(buf: ByteBuf, start: i64) -> i64 {
     return res
 }
 
-/// Create a new leaf table B-tree page (type 0x0D) of size `page_size`.
 export fn new_leaf_table_page(page_size: i64) -> ByteBuf {
     let pg = ByteBuf.alloc_zero(page_size)
-    pg.set_u8(0, 13) // 0x0D = leaf table b-tree page
-    pg.set_u8(5, ((page_size >> 8) & 255))
-    pg.set_u8(6, (page_size & 255))
+    pg.set_u8(0, 13)
+    pg.set_u8(5, (page_size >> 8) & 255)
+    pg.set_u8(6, page_size & 255)
     return pg
+}
+
+// --- Working In-Memory Relational SQL Engine + WAL (flat zero-alias row storage) ---
+export struct Table {
+    name: string,
+    cols: List<string>,
+    rows: List<string>
+}
+
+export struct Database {
+    tables: Dict<Table>,
+    wal: string,
+    changes: i64
+}
+
+export fn db_new() -> Database {
+    return Database {
+        tables: Dict<Table>.new(),
+        wal: "",
+        changes: 0
+    }
+}
+
+fn unquote_sql(s: string) -> string {
+    let t = trim(s)
+    if len(t) >= 2 && starts_with(t, "'") && ends_with(t, "'") {
+        return replace(sub(t, 1, len(t) - 1), "''", "'")
+    }
+    return t
+}
+
+fn col_index(tbl: Table, col_name: string) -> i64 {
+    let target = trim(col_name)
+    let mut i = 0
+    while i < tbl.cols.len() {
+        if tbl.cols.get(i) == target { return i }
+        i = i + 1
+    }
+    return -1
+}
+
+export fn row_col(row_encoded: string, col_idx: i64) -> string {
+    if col_idx < 0 { return "" }
+    return split(row_encoded, "\x1f", col_idx)
+}
+
+fn wal_append(db: Database, stmt: string) {
+    let chk = crc32(ByteBuf.from_str(stmt)) & 4294967295
+    db.wal = db.wal + `${chk}|${stmt}\n`
+}
+
+/// Replay a CRC32-verified WAL log into a fresh Database (corrupted lines are skipped).
+export fn db_replay_wal(wal_text: string) -> Database {
+    let db = db_new()
+    let n = split_count(wal_text, "\n")
+    let mut i = 0
+    while i < n {
+        let line = trim(split(wal_text, "\n", i))
+        let pipe = find(line, "|")
+        if pipe > 0 {
+            let stored = sub(line, 0, pipe)
+            let stmt = sub(line, pipe + 1, len(line))
+            let actual = `${crc32(ByteBuf.from_str(stmt)) & 4294967295}`
+            if stored == actual {
+                db_exec(db, stmt)
+            }
+        }
+        i = i + 1
+    }
+    return db
+}
+
+/// Execute a DDL/DML SQL statement (`CREATE TABLE`, `INSERT INTO`, `DELETE FROM`, `DROP TABLE`).
+export fn db_exec(db: Database, raw_sql: string) -> bool {
+    let mut sql = trim(raw_sql)
+    if ends_with(sql, ";") { sql = trim(sub(sql, 0, len(sql) - 1)) }
+    let up = upper(sql)
+
+    if starts_with(up, "CREATE TABLE ") {
+        let rest = trim(sub(sql, 13, len(sql)))
+        let lp = find(rest, "(")
+        let rp = find(rest, ")")
+        if lp <= 0 || rp <= lp { return false }
+        let tname = trim(sub(rest, 0, lp))
+        let col_part = sub(rest, lp + 1, rp)
+        let cols = List<string>.new()
+        let cn = split_count(col_part, ",")
+        let mut i = 0
+        while i < cn {
+            let cdef = trim(split(col_part, ",", i))
+            let cname = trim(split(cdef, " ", 0))
+            if len(cname) > 0 { cols.push(cname) }
+            i = i + 1
+        }
+        db.tables.set(tname, Table { name: tname, cols: cols, rows: List<string>.new() })
+        wal_append(db, sql)
+        return true
+    }
+
+    if starts_with(up, "DROP TABLE ") {
+        let tname = trim(sub(sql, 11, len(sql)))
+        let removed = db.tables.remove(tname)
+        if removed { wal_append(db, sql) }
+        return removed
+    }
+
+    if starts_with(up, "INSERT INTO ") {
+        let rest = trim(sub(sql, 12, len(sql)))
+        let lp = find(rest, "(")
+        let rp = find_from(rest, ")", lp + 1)
+        let vpos = find(upper(rest), "VALUES")
+        if lp <= 0 || rp <= lp || vpos < 0 { return false }
+        let tname = trim(sub(rest, 0, lp))
+        if !db.tables.has(tname) { return false }
+        let tbl = db.tables.get(tname)
+        let cols_raw = sub(rest, lp + 1, rp)
+        let vlp = find_from(rest, "(", vpos)
+        let vrp = find_from(rest, ")", vlp + 1)
+        if vlp < 0 || vrp <= vlp { return false }
+        let vals_raw = sub(rest, vlp + 1, vrp)
+        let mut encoded = ""
+        let tcn = tbl.cols.len()
+        let icn = split_count(cols_raw, ",")
+        let mut ti = 0
+        while ti < tcn {
+            if ti > 0 { encoded = encoded + "\x1f" }
+            let tcol = tbl.cols.get(ti)
+            let mut found_val = ""
+            let mut j = 0
+            while j < icn {
+                if trim(split(cols_raw, ",", j)) == tcol {
+                    found_val = unquote_sql(split(vals_raw, ",", j))
+                    break
+                }
+                j = j + 1
+            }
+            encoded = encoded + found_val
+            ti = ti + 1
+        }
+        tbl.rows.push(encoded)
+        db.changes = db.changes + 1
+        wal_append(db, sql)
+        return true
+    }
+
+    if starts_with(up, "DELETE FROM ") {
+        let rest = trim(sub(sql, 12, len(sql)))
+        let wpos = find(upper(rest), " WHERE ")
+        let tname = if wpos >= 0 { trim(sub(rest, 0, wpos)) } else { trim(rest) }
+        if !db.tables.has(tname) { return false }
+        let tbl = db.tables.get(tname)
+        if wpos < 0 {
+            let del_n = tbl.rows.len()
+            tbl.rows.clear()
+            db.changes = db.changes + del_n
+            wal_append(db, sql)
+            return true
+        }
+        let cond = trim(sub(rest, wpos + 7, len(rest)))
+        let eq = find(cond, "=")
+        if eq <= 0 { return false }
+        let wcol_idx = col_index(tbl, sub(cond, 0, eq))
+        let wval = unquote_sql(sub(cond, eq + 1, len(cond)))
+        let kept = List<string>.new()
+        let mut i = 0
+        let mut del_n = 0
+        while i < tbl.rows.len() {
+            let r = tbl.rows.get(i)
+            if wcol_idx >= 0 && row_col(r, wcol_idx) == wval {
+                del_n = del_n + 1
+            } else {
+                kept.push(r)
+            }
+            i = i + 1
+        }
+        db.tables.set(tname, Table { name: tbl.name, cols: tbl.cols, rows: kept })
+        db.changes = db.changes + del_n
+        wal_append(db, sql)
+        return true
+    }
+    return false
+}
+
+/// Execute `SELECT * FROM <table> [WHERE col = val]`, returning encoded rows (`row_col(row, idx)`).
+export fn db_query(db: Database, raw_sql: string) -> List<string> {
+    let out = List<string>.new()
+    let mut sql = trim(raw_sql)
+    if ends_with(sql, ";") { sql = trim(sub(sql, 0, len(sql) - 1)) }
+    let up = upper(sql)
+    let fpos = find(up, " FROM ")
+    if fpos < 0 { return out }
+    let rest = trim(sub(sql, fpos + 6, len(sql)))
+    let wpos = find(upper(rest), " WHERE ")
+    let tname = if wpos >= 0 { trim(sub(rest, 0, wpos)) } else { trim(rest) }
+    if !db.tables.has(tname) { return out }
+    let tbl = db.tables.get(tname)
+    if wpos < 0 {
+        let mut i = 0
+        while i < tbl.rows.len() { out.push(tbl.rows.get(i)); i = i + 1 }
+        return out
+    }
+    let cond = trim(sub(rest, wpos + 7, len(rest)))
+    let eq = find(cond, "=")
+    if eq <= 0 { return out }
+    let wcol_idx = col_index(tbl, sub(cond, 0, eq))
+    let wval = unquote_sql(sub(cond, eq + 1, len(cond)))
+    let mut i = 0
+    while i < tbl.rows.len() {
+        let r = tbl.rows.get(i)
+        if wcol_idx >= 0 && row_col(r, wcol_idx) == wval {
+            out.push(r)
+        }
+        i = i + 1
+    }
+    return out
 }

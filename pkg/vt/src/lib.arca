@@ -1,4 +1,4 @@
-/// Pure sans-I/O headless VT100/xterm virtual terminal cell grid & ANSI parser (`caps = []`).
+/// Headless VT100/xterm emulator with scrollback ring buffer, SGR color tracking & minimal ANSI diff (`pkg/vt`, `caps = []`).
 
 import { List } from "std/list"
 import { ByteBuf } from "std/bytes"
@@ -17,10 +17,11 @@ export struct VtGrid {
     cursor_y: i64,
     cur_fg: i64,
     cur_bg: i64,
+    scrollback_lines: List<string>,
+    max_scrollback: i64,
     cells: List<VtCell>
 }
 
-/// Compute flat cell index in a `cols x rows` VT grid.
 export fn cell_index(cols: i64, x: i64, y: i64) -> i64 {
     return y * cols + x
 }
@@ -34,7 +35,28 @@ export fn vt_new(cols: i64, rows: i64) -> VtGrid {
         cells.push(VtCell { ch: " ", fg: 7, bg: 0 })
         i = i + 1
     }
-    return VtGrid { cols: c, rows: r, cursor_x: 0, cursor_y: 0, cur_fg: 7, cur_bg: 0, cells: cells }
+    return VtGrid {
+        cols: c,
+        rows: r,
+        cursor_x: 0,
+        cursor_y: 0,
+        cur_fg: 7,
+        cur_bg: 0,
+        scrollback_lines: List<string>.new(),
+        max_scrollback: 500,
+        cells: cells
+    }
+}
+
+export fn vt_row_text(g: VtGrid, row: i64) -> string {
+    if row < 0 || row >= g.rows { return "" }
+    let mut out = ""
+    let mut x = 0
+    while x < g.cols {
+        out = out + g.cells.get(cell_index(g.cols, x, row)).ch
+        x = x + 1
+    }
+    return out
 }
 
 export fn vt_clear(g: VtGrid) {
@@ -48,6 +70,13 @@ export fn vt_clear(g: VtGrid) {
 }
 
 fn vt_scroll_up(g: VtGrid) {
+    // Archive scrolled-off top row into scrollback ring buffer
+    let top = vt_row_text(g, 0)
+    if g.scrollback_lines.len() >= g.max_scrollback {
+        g.scrollback_lines.remove(0)
+    }
+    g.scrollback_lines.push(top)
+
     let mut y = 1
     while y < g.rows {
         let mut x = 0
@@ -85,31 +114,34 @@ export fn vt_put_char(g: VtGrid, ch: string) {
     g.cursor_x = g.cursor_x + 1
 }
 
-/// Feed UTF-8 text and basic CSI sequences (`H`, `J`, `m`) into the virtual screen buffer.
 export fn vt_write(g: VtGrid, input: string) {
     let buf = ByteBuf.from_str(input)
     let n = buf.len()
     let mut i = 0
     while i < n {
-        let b = buf.at(i)
+        let b = buf.at(i) & 255
         if b == 27 && i + 1 < n && buf.at(i + 1) == 91 {
             let p_start = i + 2
             let mut j = p_start
             while j < n {
-                let fc = buf.at(j)
+                let fc = buf.at(j) & 255
                 if fc >= 64 && fc <= 126 {
                     let params = sub(input, p_start, j)
-                    if fc == 72 { // CUP: ESC[row;colH
+                    if fc == 72 {
                         let r = parse_i64(params)
                         g.cursor_y = if r > 0 { r - 1 } else { 0 }
                         if g.cursor_y >= g.rows { g.cursor_y = g.rows - 1 }
                         g.cursor_x = 0
-                    } else if fc == 74 { // ED: clear screen
+                    } else if fc == 74 {
                         vt_clear(g)
-                    } else if fc == 109 { // SGR reset
-                        if params == "0" || params == "" {
-                            g.cur_fg = 7
-                            g.cur_bg = 0
+                    } else if fc == 109 {
+                        let code = parse_i64(params)
+                        if params == "" || code == 0 {
+                            g.cur_fg = 7; g.cur_bg = 0
+                        } else if code >= 30 && code <= 37 {
+                            g.cur_fg = code - 30
+                        } else if code >= 40 && code <= 47 {
+                            g.cur_bg = code - 40
                         }
                     }
                     i = j + 1
@@ -125,13 +157,24 @@ export fn vt_write(g: VtGrid, input: string) {
     }
 }
 
-export fn vt_row_text(g: VtGrid, row: i64) -> string {
-    if row < 0 || row >= g.rows { return "" }
+/// Emit minimal ANSI cursor-positioned diff string transforming `prev` grid into `next`.
+export fn vt_diff_ansi(prev: VtGrid, next: VtGrid) -> string {
     let mut out = ""
-    let mut x = 0
-    while x < g.cols {
-        out = out + g.cells.get(cell_index(g.cols, x, row)).ch
-        x = x + 1
+    let rows = if prev.rows < next.rows { prev.rows } else { next.rows }
+    let cols = if prev.cols < next.cols { prev.cols } else { next.cols }
+    let mut y = 0
+    while y < rows {
+        let mut x = 0
+        while x < cols {
+            let idx = cell_index(cols, x, y)
+            let oc = prev.cells.get(idx)
+            let nc = next.cells.get(idx)
+            if oc.ch != nc.ch || oc.fg != nc.fg || oc.bg != nc.bg {
+                out = out + `\x1b[${y + 1};${x + 1}H\x1b[${30 + (nc.fg & 7)}m${nc.ch}`
+            }
+            x = x + 1
+        }
+        y = y + 1
     }
     return out
 }

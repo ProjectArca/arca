@@ -1,6 +1,9 @@
-/// Pure sans-I/O HTTP/1.1 protocol parser, router, chunked codec & response builder (`caps = []`).
+/// Production sans-I/O HTTP/1.1 protocol parser, chunked codec, cookies, CORS, Router & WebSocket upgrade (`pkg/http`, `caps = []`).
 
 import { Dict } from "std/dict"
+import { List } from "std/list"
+import { ByteBuf } from "std/bytes"
+import { handshake_response } from "std/ws"
 import { len, sub, find, find_from, split, split_count, trim, lower, starts_with, parse_i64 } from "std/string"
 
 export struct HttpRequest {
@@ -19,7 +22,16 @@ export struct HttpResponse {
     body: string
 }
 
-/// Return the canonical HTTP reason phrase for common status codes.
+export struct RouteEntry {
+    method: string,
+    pattern: string,
+    handler_id: string
+}
+
+export struct Router {
+    routes: List<RouteEntry>
+}
+
 export fn reason_phrase(status: i64) -> string {
     if status == 100 { return "Continue" }
     if status == 101 { return "Switching Protocols" }
@@ -47,22 +59,24 @@ export fn reason_phrase(status: i64) -> string {
     return "Unknown"
 }
 
-export fn status_is_ok(status: i64) -> bool {
-    return status >= 200 && status < 300
-}
-
-export fn status_is_error(status: i64) -> bool {
-    return status >= 400
-}
+export fn status_is_ok(status: i64) -> bool { return status >= 200 && status < 300 }
+export fn status_is_error(status: i64) -> bool { return status >= 400 }
 
 export fn text_response(status: i64, body: string) -> string {
-    let reason = reason_phrase(status)
-    return `HTTP/1.1 ${status} ${reason}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${len(body)}\r\n\r\n${body}`
+    return `HTTP/1.1 ${status} ${reason_phrase(status)}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${len(body)}\r\n\r\n${body}`
 }
 
 export fn json_response(status: i64, json_body: string) -> string {
-    let reason = reason_phrase(status)
-    return `HTTP/1.1 ${status} ${reason}\r\nContent-Type: application/json\r\nContent-Length: ${len(json_body)}\r\n\r\n${json_body}`
+    return `HTTP/1.1 ${status} ${reason_phrase(status)}\r\nContent-Type: application/json\r\nContent-Length: ${len(json_body)}\r\n\r\n${json_body}`
+}
+
+export fn cors_headers(origin: string) -> string {
+    let o = if len(origin) > 0 { origin } else { "*" }
+    return `Access-Control-Allow-Origin: ${o}\r\nAccess-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\n`
+}
+
+export fn json_response_cors(status: i64, json_body: string, origin: string) -> string {
+    return `HTTP/1.1 ${status} ${reason_phrase(status)}\r\nContent-Type: application/json\r\n${cors_headers(origin)}Content-Length: ${len(json_body)}\r\n\r\n${json_body}`
 }
 
 export fn build_request(method: string, host: string, path: string, body: string, content_type: string) -> string {
@@ -74,7 +88,85 @@ export fn build_request(method: string, host: string, path: string, body: string
     return out + `\r\n${body}`
 }
 
-/// Match route pattern supporting `:param` segments and trailing `*` wildcard.
+fn to_hex_lower(val: i64) -> string {
+    if val == 0 { return "0" }
+    let digits = "0123456789abcdef"
+    let mut v = val
+    let mut out = ""
+    while v > 0 {
+        let d = v & 15
+        out = sub(digits, d, d + 1) + out
+        v = v >> 4
+    }
+    return out
+}
+
+fn parse_hex_int(s: string) -> i64 {
+    let b = ByteBuf.from_str(lower(trim(s)))
+    let mut acc = 0
+    let mut i = 0
+    while i < b.len() {
+        let c = b.at(i) & 255
+        if c >= 48 && c <= 57 { acc = acc * 16 + (c - 48) }
+        else if c >= 97 && c <= 102 { acc = acc * 16 + (c - 87) }
+        else { break }
+        i = i + 1
+    }
+    return acc
+}
+
+/// Encode body using HTTP/1.1 `Transfer-Encoding: chunked`.
+export fn encode_chunked(body: string, chunk_size: i64) -> string {
+    let cs = if chunk_size < 1 { 16 } else { chunk_size }
+    let n = len(body)
+    let mut out = ""
+    let mut off = 0
+    while off < n {
+        let end = if off + cs < n { off + cs } else { n }
+        let piece = sub(body, off, end)
+        out = out + `${to_hex_lower(len(piece))}\r\n${piece}\r\n`
+        off = end
+    }
+    return out + "0\r\n\r\n"
+}
+
+/// Decode HTTP/1.1 `Transfer-Encoding: chunked` body.
+export fn decode_chunked(raw: string) -> string {
+    let n = len(raw)
+    let mut out = ""
+    let mut pos = 0
+    while pos < n {
+        let crlf = find_from(raw, "\r\n", pos)
+        if crlf < 0 { break }
+        let size_line = sub(raw, pos, crlf)
+        let semi = find(size_line, ";")
+        let clean = if semi >= 0 { sub(size_line, 0, semi) } else { size_line }
+        let sz = parse_hex_int(clean)
+        pos = crlf + 2
+        if sz == 0 { break }
+        if pos + sz > n { break }
+        out = out + sub(raw, pos, pos + sz)
+        pos = pos + sz + 2
+    }
+    return out
+}
+
+/// Parse `Cookie:` header string (`a=1; b=2`) into a `Dict<string>`.
+export fn parse_cookies(header_val: string) -> Dict<string> {
+    let out = Dict<string>.new()
+    let n = split_count(header_val, ";")
+    let mut i = 0
+    while i < n {
+        let part = trim(split(header_val, ";", i))
+        let eq = find(part, "=")
+        if eq > 0 {
+            out.set(trim(sub(part, 0, eq)), trim(sub(part, eq + 1, len(part))))
+        }
+        i = i + 1
+    }
+    return out
+}
+
 export fn route_matches(pattern: string, path: string) -> bool {
     if pattern == path { return true }
     let p_count = split_count(pattern, "/")
@@ -109,28 +201,42 @@ export fn route_param(pattern: string, path: string, param_name: string) -> stri
     return ""
 }
 
-/// Parse URL query string `a=1&b=hello` into a `Dict<string>`.
+export fn router_new() -> Router {
+    return Router { routes: List<RouteEntry>.new() }
+}
+
+export fn router_add(r: Router, method: string, pattern: string, handler_id: string) {
+    r.routes.push(RouteEntry { method: method, pattern: pattern, handler_id: handler_id })
+}
+
+export fn router_dispatch(r: Router, method: string, path: string) -> string {
+    let mut i = 0
+    while i < r.routes.len() {
+        let rt = r.routes.get(i)
+        if (rt.method == "*" || rt.method == method) && route_matches(rt.pattern, path) {
+            return rt.handler_id
+        }
+        i = i + 1
+    }
+    return ""
+}
+
 export fn parse_query(qs: string) -> Dict<string> {
     let out = Dict<string>.new()
-    let mut s = qs
-    if starts_with(s, "?") { s = sub(s, 1, len(s)) }
+    let s = if starts_with(qs, "?") { sub(qs, 1, len(qs)) } else { qs }
     if len(s) == 0 { return out }
     let n = split_count(s, "&")
     let mut i = 0
     while i < n {
         let pair = split(s, "&", i)
         let eq = find(pair, "=")
-        if eq > 0 {
-            out.set(sub(pair, 0, eq), sub(pair, eq + 1, len(pair)))
-        } else if len(pair) > 0 {
-            out.set(pair, "")
-        }
+        if eq > 0 { out.set(sub(pair, 0, eq), sub(pair, eq + 1, len(pair))) }
+        else if len(pair) > 0 { out.set(pair, "") }
         i = i + 1
     }
     return out
 }
 
-/// Parse raw HTTP/1.1 request bytes into an `HttpRequest`.
 export fn parse_request(raw: string) -> HttpRequest {
     let headers = Dict<string>.new()
     let sep = find(raw, "\r\n\r\n")
@@ -153,10 +259,14 @@ export fn parse_request(raw: string) -> HttpRequest {
         }
         i = i + 1
     }
-    return HttpRequest { method: method, path: path, query: query, version: version, headers: headers, body: body }
+    let final_body = if headers.has("transfer-encoding") && lower(headers.get("transfer-encoding")) == "chunked" {
+        decode_chunked(body)
+    } else {
+        body
+    }
+    return HttpRequest { method: method, path: path, query: query, version: version, headers: headers, body: final_body }
 }
 
-/// Parse raw HTTP/1.1 response bytes into an `HttpResponse`.
 export fn parse_response(raw: string) -> HttpResponse {
     let headers = Dict<string>.new()
     let sep = find(raw, "\r\n\r\n")
@@ -178,4 +288,15 @@ export fn parse_response(raw: string) -> HttpResponse {
         i = i + 1
     }
     return HttpResponse { status: status, reason: reason, headers: headers, body: body }
+}
+
+/// If `req` is a valid WebSocket upgrade request, return the HTTP 101 response; else `""`.
+export fn maybe_ws_upgrade(req: HttpRequest) -> string {
+    if !req.headers.has("upgrade") || !req.headers.has("sec-websocket-key") {
+        return ""
+    }
+    if lower(req.headers.get("upgrade")) != "websocket" {
+        return ""
+    }
+    return handshake_response(req.headers.get("sec-websocket-key"))
 }
