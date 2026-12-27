@@ -43,7 +43,7 @@ if [ -f "${BIN_DIR}/arca" ]; then
     echo "📦 Current: v${CURRENT}"
     
     if [ "$FORCE_UPDATE" = false ]; then
-        echo "✅ Already installed. Use --force to reinstall."
+        echo "✅ Already installed. Use '--force' (or 'bash -s -- --force' when piping from curl) to reinstall."
         "${BIN_DIR}/arca" --version
         exit 0
     fi
