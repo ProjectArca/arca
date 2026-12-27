@@ -1204,20 +1204,40 @@ void arca_raster_box_shadow(int64_t h, double x, double y, double w, double hh, 
         erfc_init = 1;
     }
     double inv_span = 511.0 / (2.0 * pad);
-    int inner_y0 = clamp_i((int)ceil(sy0 + rs + pad), iy0, iy1);
-    int inner_y1 = clamp_i((int)floor(sy1 - rs - pad), iy0, iy1);
-    int inner_x0 = clamp_i((int)ceil(sx0 + rs + pad), ix0, ix1);
-    int inner_x1 = clamp_i((int)floor(sx1 - rs - pad), ix0, ix1);
+
+    /* Compute card border-box bounds so outer shadow is clipped out of element interior (CSS spec) */
+    double cx0, cy0, cx1, cy1;
+    xform_pt(&b->state, x, y, &cx0, &cy0);
+    xform_pt(&b->state, x + w, y + hh, &cx1, &cy1);
+    if (cx0 > cx1) { double t = cx0; cx0 = cx1; cx1 = t; }
+    if (cy0 > cy1) { double t = cy0; cy0 = cy1; cy1 = t; }
+    double card_cx = (cx0 + cx1) * 0.5, card_cy = (cy0 + cy1) * 0.5;
+    double card_hw = (cx1 - cx0) * 0.5, card_hh = (cy1 - cy0) * 0.5;
+    double card_rs = fmin(fmax(radius, 0.0) * sc, fmin(card_hw, card_hh));
 
     int step = (blur * sc >= 24.0) ? 4 : ((blur * sc >= 8.0) ? 2 : 1);
     int mode = b->state.blend_mode;
+    /* Fast skip bounds strictly inside card border-box (zero SDF calls for interior blocks!) */
+    int skip_y0 = (int)ceil(cy0 + card_rs + step);
+    int skip_y1 = (int)floor(cy1 - card_rs - step);
+    int skip_x0 = (int)ceil(cx0 + step);
+    int skip_x1 = (int)floor(cx1 - step);
+    int stride = b->width * 4;
     for (int py = iy0; py < iy1; py += step) {
         int rows_left = iy1 - py;
         int rh = (step < rows_left) ? step : rows_left;
-        int fast_row = (py >= inner_y0 && py + rh - 1 < inner_y1 && inner_x0 < inner_x1);
-        int x_end1 = fast_row ? inner_x0 : ix1;
-        for (int px = ix0; px < x_end1; px += step) {
-            double d = sdf_rrect(px + 0.5 * step, py + 0.5 * step, cx, cy, hw, hhh, rs);
+        int skip_row = (py >= skip_y0 && py + rh <= skip_y1 && skip_x0 < skip_x1);
+        for (int px = ix0; px < ix1; px += step) {
+            if (skip_row && px >= skip_x0 && px + step <= skip_x1) {
+                /* Jump right to skip_x1 aligned to step */
+                int jump = skip_x1 - ((skip_x1 - ix0) % step);
+                if (jump > px) { px = jump - step; continue; }
+            }
+            double sample_x = px + 0.5 * step;
+            double sample_y = py + 0.5 * step;
+            double dc = sdf_rrect(sample_x, sample_y, card_cx, card_cy, card_hw, card_hh, card_rs);
+            if (dc <= -0.5 * step) continue;
+            double d = sdf_rrect(sample_x, sample_y, cx, cy, hw, hhh, rs);
             if (d >= pad) continue;
             uint8_t ea;
             if (d <= -pad) {
@@ -1226,92 +1246,403 @@ void arca_raster_box_shadow(int64_t h, double x, double y, double w, double hh, 
                 int idx = clamp_i((int)((d + pad) * inv_span), 0, 511);
                 ea = (uint8_t)(((uint32_t)sa * erfc_lut[idx] + 127) / 255);
             }
+            if (dc < 0.5 * step) {
+                double clip_cov = clamp_d((dc + 0.5 * step) / (double)step, 0.0, 1.0);
+                ea = (uint8_t)round((double)ea * clip_cov);
+            }
             if (!ea) continue;
-            int px_end = (px + step < x_end1) ? (px + step) : x_end1;
+            int px_end = (px + step < ix1) ? (px + step) : ix1;
             for (int ry = 0; ry < rh; ry++) {
-                uint8_t *row = b->pixels + (size_t)(py + ry) * (size_t)b->width * 4;
+                uint8_t *row = b->pixels + (size_t)(py + ry) * (size_t)stride;
                 fill_span_rgba(row, px, px_end, sr, sg, sb, ea, mode);
-            }
-        }
-        if (fast_row) {
-            for (int ry = 0; ry < rh; ry++) {
-                uint8_t *row = b->pixels + (size_t)(py + ry) * (size_t)b->width * 4;
-                fill_span_rgba(row, inner_x0, inner_x1, sr, sg, sb, sa, mode);
-            }
-            for (int px = inner_x1; px < ix1; px += step) {
-                double d = sdf_rrect(px + 0.5 * step, py + 0.5 * step, cx, cy, hw, hhh, rs);
-                if (d >= pad) continue;
-                uint8_t ea;
-                if (d <= -pad) {
-                    ea = sa;
-                } else {
-                    int idx = clamp_i((int)((d + pad) * inv_span), 0, 511);
-                    ea = (uint8_t)(((uint32_t)sa * erfc_lut[idx] + 127) / 255);
-                }
-                if (!ea) continue;
-                int px_end = (px + step < ix1) ? (px + step) : ix1;
-                for (int ry = 0; ry < rh; ry++) {
-                    uint8_t *row = b->pixels + (size_t)(py + ry) * (size_t)b->width * 4;
-                    fill_span_rgba(row, px, px_end, sr, sg, sb, ea, mode);
-                }
             }
         }
     }
 }
 
 /* 3-pass separable box blur (O(1) per pixel, Gaussian approximation) */
-static void box_blur_h(uint8_t *src, uint8_t *dst, int w, int h, int rad) {
-    double inv = 1.0 / (double)(2 * rad + 1);
+static void box_blur_h(const uint8_t *src, uint8_t *dst, int w, int h, int rad) {
+    if (rad <= 0 || w <= 0 || h <= 0) {
+        if (src != dst && w > 0 && h > 0) memcpy(dst, src, (size_t)w * (size_t)h * 4);
+        return;
+    }
+    const uint64_t inv_fp = (1ULL << 20) / (uint64_t)(2 * rad + 1);
+    const uint64_t half_fp = 1ULL << 19;
     for (int y = 0; y < h; y++) {
-        uint8_t *srow = src + (size_t)y * (size_t)w * 4;
+        const uint8_t *srow = src + (size_t)y * (size_t)w * 4;
         uint8_t *drow = dst + (size_t)y * (size_t)w * 4;
-        int acc[4] = {0, 0, 0, 0};
+        int acc0 = 0, acc1 = 0, acc2 = 0, acc3 = 0;
         for (int k = -rad; k <= rad; k++) {
-            int cx = clamp_i(k, 0, w - 1);
-            for (int c = 0; c < 4; c++) acc[c] += srow[cx * 4 + c];
+            int cx = k < 0 ? 0 : (k >= w ? w - 1 : k);
+            const uint8_t *sp = srow + (size_t)cx * 4;
+            acc0 += sp[0]; acc1 += sp[1]; acc2 += sp[2]; acc3 += sp[3];
         }
         for (int x = 0; x < w; x++) {
-            for (int c = 0; c < 4; c++) drow[x * 4 + c] = (uint8_t)(acc[c] * inv);
-            int l = clamp_i(x - rad, 0, w - 1);
-            int r = clamp_i(x + rad + 1, 0, w - 1);
-            for (int c = 0; c < 4; c++) acc[c] += srow[r * 4 + c] - srow[l * 4 + c];
+            uint8_t *dp = drow + (size_t)x * 4;
+            dp[0] = (uint8_t)(((uint64_t)acc0 * inv_fp + half_fp) >> 20);
+            dp[1] = (uint8_t)(((uint64_t)acc1 * inv_fp + half_fp) >> 20);
+            dp[2] = (uint8_t)(((uint64_t)acc2 * inv_fp + half_fp) >> 20);
+            dp[3] = (uint8_t)(((uint64_t)acc3 * inv_fp + half_fp) >> 20);
+            int l = x - rad; if (l < 0) l = 0;
+            int r = x + rad + 1; if (r >= w) r = w - 1;
+            const uint8_t *pl = srow + (size_t)l * 4;
+            const uint8_t *pr = srow + (size_t)r * 4;
+            acc0 += pr[0] - pl[0]; acc1 += pr[1] - pl[1];
+            acc2 += pr[2] - pl[2]; acc3 += pr[3] - pl[3];
         }
     }
 }
 
-static void box_blur_v(uint8_t *src, uint8_t *dst, int w, int h, int rad) {
-    double inv = 1.0 / (double)(2 * rad + 1);
+static void box_blur_v(const uint8_t *src, uint8_t *dst, int w, int h, int rad) {
+    if (rad <= 0 || w <= 0 || h <= 0) {
+        if (src != dst && w > 0 && h > 0) memcpy(dst, src, (size_t)w * (size_t)h * 4);
+        return;
+    }
+    const uint64_t inv_fp = (1ULL << 20) / (uint64_t)(2 * rad + 1);
+    const uint64_t half_fp = 1ULL << 19;
+    const size_t stride = (size_t)w * 4;
     for (int x = 0; x < w; x++) {
-        int acc[4] = {0, 0, 0, 0};
+        const size_t xoff = (size_t)x * 4;
+        int acc0 = 0, acc1 = 0, acc2 = 0, acc3 = 0;
         for (int k = -rad; k <= rad; k++) {
-            int cy = clamp_i(k, 0, h - 1);
-            uint8_t *p = src + ((size_t)cy * (size_t)w + (size_t)x) * 4;
-            for (int c = 0; c < 4; c++) acc[c] += p[c];
+            int cy = k < 0 ? 0 : (k >= h ? h - 1 : k);
+            const uint8_t *p = src + (size_t)cy * stride + xoff;
+            acc0 += p[0]; acc1 += p[1]; acc2 += p[2]; acc3 += p[3];
         }
         for (int y = 0; y < h; y++) {
-            uint8_t *dp = dst + ((size_t)y * (size_t)w + (size_t)x) * 4;
-            for (int c = 0; c < 4; c++) dp[c] = (uint8_t)(acc[c] * inv);
-            int t = clamp_i(y - rad, 0, h - 1);
-            int bt = clamp_i(y + rad + 1, 0, h - 1);
-            uint8_t *pt = src + ((size_t)t * (size_t)w + (size_t)x) * 4;
-            uint8_t *pb = src + ((size_t)bt * (size_t)w + (size_t)x) * 4;
-            for (int c = 0; c < 4; c++) acc[c] += pb[c] - pt[c];
+            uint8_t *dp = dst + (size_t)y * stride + xoff;
+            dp[0] = (uint8_t)(((uint64_t)acc0 * inv_fp + half_fp) >> 20);
+            dp[1] = (uint8_t)(((uint64_t)acc1 * inv_fp + half_fp) >> 20);
+            dp[2] = (uint8_t)(((uint64_t)acc2 * inv_fp + half_fp) >> 20);
+            dp[3] = (uint8_t)(((uint64_t)acc3 * inv_fp + half_fp) >> 20);
+            int t = y - rad; if (t < 0) t = 0;
+            int bt = y + rad + 1; if (bt >= h) bt = h - 1;
+            const uint8_t *pt = src + (size_t)t * stride + xoff;
+            const uint8_t *pb = src + (size_t)bt * stride + xoff;
+            acc0 += pb[0] - pt[0]; acc1 += pb[1] - pt[1];
+            acc2 += pb[2] - pt[2]; acc3 += pb[3] - pt[3];
         }
     }
+}
+
+/* Reusable scratch buffers for zero-churn downsampled Gaussian blur */
+static uint8_t *g_blur_s0 = NULL;
+static size_t g_blur_s0_cap = 0;
+static uint8_t *g_blur_s1 = NULL;
+static size_t g_blur_s1_cap = 0;
+
+static int ensure_blur_scratch(size_t bytes) {
+    if (bytes > g_blur_s0_cap) {
+        uint8_t *n = (uint8_t *)realloc(g_blur_s0, bytes);
+        if (!n) return 0;
+        g_blur_s0 = n;
+        g_blur_s0_cap = bytes;
+    }
+    if (bytes > g_blur_s1_cap) {
+        uint8_t *n = (uint8_t *)realloc(g_blur_s1, bytes);
+        if (!n) return 0;
+        g_blur_s1 = n;
+        g_blur_s1_cap = bytes;
+    }
+    return 1;
+}
+
+/* Kovesi 3-pass separable box blur approximating true Gaussian sigma */
+static void gaussian_blur_3pass(uint8_t *buf, uint8_t *tmp, int w, int h, double sigma) {
+    if (sigma < 0.35 || w <= 0 || h <= 0) return;
+    double w_ideal = sqrt(4.0 * sigma * sigma + 1.0);
+    int wl = (int)floor(w_ideal);
+    if ((wl & 1) == 0) wl--;
+    if (wl < 1) wl = 1;
+    int wu = wl + 2;
+    double m_ideal = (12.0 * sigma * sigma - 3.0 * (double)wl * wl - 12.0 * wl - 9.0) / (-4.0 * wl - 4.0);
+    int m = clamp_i((int)round(m_ideal), 0, 3);
+    for (int pass = 0; pass < 3; pass++) {
+        int box_w = (pass < m) ? wl : wu;
+        int rad = clamp_i((box_w - 1) / 2, 1, 160);
+        box_blur_h(buf, tmp, w, h, rad);
+        box_blur_v(tmp, buf, w, h, rad);
+    }
+}
+
+static inline void sample_bilinear_rgba(const uint8_t *buf, int w, int h, double u, double v,
+                                        int *out_r, int *out_g, int *out_b, int *out_a) {
+    if (u < 0.0) u = 0.0; else if (u > (double)(w - 1)) u = (double)(w - 1);
+    if (v < 0.0) v = 0.0; else if (v > (double)(h - 1)) v = (double)(h - 1);
+    int x0 = (int)u, y0 = (int)v;
+    int x1 = (x0 + 1 < w) ? (x0 + 1) : x0;
+    int y1 = (y0 + 1 < h) ? (y0 + 1) : y0;
+    int fx = (int)((u - (double)x0) * 256.0 + 0.5);
+    int fy = (int)((v - (double)y0) * 256.0 + 0.5);
+    int ifx = 256 - fx, ify = 256 - fy;
+    int w00 = ifx * ify, w10 = fx * ify, w01 = ifx * fy, w11 = fx * fy;
+    const size_t stride = (size_t)w * 4;
+    const uint8_t *p00 = buf + (size_t)y0 * stride + (size_t)x0 * 4;
+    const uint8_t *p10 = buf + (size_t)y0 * stride + (size_t)x1 * 4;
+    const uint8_t *p01 = buf + (size_t)y1 * stride + (size_t)x0 * 4;
+    const uint8_t *p11 = buf + (size_t)y1 * stride + (size_t)x1 * 4;
+    *out_r = (p00[0] * w00 + p10[0] * w10 + p01[0] * w01 + p11[0] * w11 + 32768) >> 16;
+    *out_g = (p00[1] * w00 + p10[1] * w10 + p01[1] * w01 + p11[1] * w11 + 32768) >> 16;
+    *out_b = (p00[2] * w00 + p10[2] * w10 + p01[2] * w01 + p11[2] * w11 + 32768) >> 16;
+    *out_a = (p00[3] * w00 + p10[3] * w10 + p01[3] * w01 + p11[3] * w11 + 32768) >> 16;
 }
 
 void arca_raster_blur(int64_t h, double radius) {
     ArcaPixelBuf *b = arca_raster_get_buf(h);
     if (!b || radius < 0.5) return;
-    int rad = clamp_i((int)round(radius), 1, 64);
     size_t sz = (size_t)b->width * (size_t)b->height * 4;
-    uint8_t *tmp = (uint8_t *)malloc(sz);
-    if (!tmp) return;
-    for (int pass = 0; pass < 2; pass++) {
-        box_blur_h(b->pixels, tmp, b->width, b->height, rad);
-        box_blur_v(tmp, b->pixels, b->width, b->height, rad);
+    if (!ensure_blur_scratch(sz)) return;
+    gaussian_blur_3pass(b->pixels, g_blur_s1, b->width, b->height, radius);
+}
+
+/* Real CSS backdrop-filter: blur(R) clipped to transformed rounded rectangle SDF. */
+void arca_raster_backdrop_blur_rrect(int64_t h, double x, double y, double w, double hh, double radius, double blur_r) {
+    ArcaPixelBuf *b = arca_raster_get_buf(h);
+    if (!b || w <= 0.0 || hh <= 0.0 || blur_r < 0.5) return;
+    double alpha = clamp_d(b->state.alpha, 0.0, 1.0);
+    if (alpha <= 0.002) return;
+
+    double a = b->state.a, bb = b->state.b, c = b->state.c, d = b->state.d;
+    double det = a * d - bb * c;
+    if (fabs(det) < 1e-12) return;
+    double inv_det = 1.0 / det;
+    double sc = sqrt(fabs(det));
+    double sigma = blur_r * sc;
+
+    double p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y;
+    xform_pt(&b->state, x, y, &p0x, &p0y);
+    xform_pt(&b->state, x + w, y, &p1x, &p1y);
+    xform_pt(&b->state, x + w, y + hh, &p2x, &p2y);
+    xform_pt(&b->state, x, y + hh, &p3x, &p3y);
+    double minx = fmin(fmin(p0x, p1x), fmin(p2x, p3x));
+    double maxx = fmax(fmax(p0x, p1x), fmax(p2x, p3x));
+    double miny = fmin(fmin(p0y, p1y), fmin(p2y, p3y));
+    double maxy = fmax(fmax(p0y, p1y), fmax(p2y, p3y));
+
+    int dx0 = clamp_i((int)floor(minx) - 1, b->state.clip_x0, b->state.clip_x1);
+    int dy0 = clamp_i((int)floor(miny) - 1, b->state.clip_y0, b->state.clip_y1);
+    int dx1 = clamp_i((int)ceil(maxx) + 1, b->state.clip_x0, b->state.clip_x1);
+    int dy1 = clamp_i((int)ceil(maxy) + 1, b->state.clip_y0, b->state.clip_y1);
+    if (dx0 >= dx1 || dy0 >= dy1) return;
+
+    int pad = (int)ceil(sigma * 2.0);
+    int sx0 = clamp_i(dx0 - pad, 0, b->width);
+    int sy0 = clamp_i(dy0 - pad, 0, b->height);
+    int sx1 = clamp_i(dx1 + pad, 0, b->width);
+    int sy1 = clamp_i(dy1 + pad, 0, b->height);
+    int sw = sx1 - sx0, sh = sy1 - sy0;
+    if (sw <= 0 || sh <= 0) return;
+
+    int ds = (sigma >= 40.0) ? 8 : ((sigma >= 14.0) ? 4 : ((sigma >= 5.0) ? 2 : 1));
+    int dw = (sw + ds - 1) / ds;
+    int dh = (sh + ds - 1) / ds;
+    if (dw <= 0 || dh <= 0) return;
+
+    size_t dbytes = (size_t)dw * (size_t)dh * 4;
+    if (!ensure_blur_scratch(dbytes)) return;
+
+    /* Downsample source region (box average for crisp alias-free blur input) */
+    const size_t src_stride = (size_t)b->width * 4;
+    if (ds == 1) {
+        for (int row = 0; row < dh; row++) {
+            memcpy(g_blur_s0 + (size_t)row * (size_t)dw * 4,
+                   b->pixels + (size_t)(sy0 + row) * src_stride + (size_t)sx0 * 4,
+                   (size_t)dw * 4);
+        }
+    } else {
+        for (int gy = 0; gy < dh; gy++) {
+            int y_start = sy0 + gy * ds;
+            int y_end = y_start + ds; if (y_end > sy1) y_end = sy1;
+            uint8_t *drow = g_blur_s0 + (size_t)gy * (size_t)dw * 4;
+            for (int gx = 0; gx < dw; gx++) {
+                int x_start = sx0 + gx * ds;
+                int x_end = x_start + ds; if (x_end > sx1) x_end = sx1;
+                uint32_t ar = 0, ag = 0, ab = 0, aa = 0, cnt = 0;
+                for (int sy = y_start; sy < y_end; sy++) {
+                    const uint8_t *srow = b->pixels + (size_t)sy * src_stride;
+                    for (int sx = x_start; sx < x_end; sx++) {
+                        const uint8_t *sp = srow + (size_t)sx * 4;
+                        ar += sp[0]; ag += sp[1]; ab += sp[2]; aa += sp[3];
+                        cnt++;
+                    }
+                }
+                uint8_t *dp = drow + (size_t)gx * 4;
+                if (cnt > 0) {
+                    dp[0] = (uint8_t)(ar / cnt);
+                    dp[1] = (uint8_t)(ag / cnt);
+                    dp[2] = (uint8_t)(ab / cnt);
+                    dp[3] = (uint8_t)(aa / cnt);
+                }
+            }
+        }
     }
-    free(tmp);
+
+    gaussian_blur_3pass(g_blur_s0, g_blur_s1, dw, dh, sigma / (double)ds);
+
+    /* Composite blurred backdrop inside transformed rounded rect SDF */
+    double r = fmin(fmax(radius, 0.0), fmin(w, hh) * 0.5);
+    double hw = w * 0.5, hhh = hh * 0.5;
+    double lcx = x + hw, lcy = y + hhh;
+    double tx = b->state.tx, ty = b->state.ty;
+    double ia = d * inv_det, ib = -bb * inv_det, ic = -c * inv_det, id = a * inv_det;
+    double inv_ds = 1.0 / (double)ds;
+    uint8_t base_a = (uint8_t)clamp_i((int)round(alpha * 255.0), 0, 255);
+
+    for (int py = dy0; py < dy1; py++) {
+        uint8_t *drow = b->pixels + (size_t)py * src_stride;
+        double qy = (double)py + 0.5 - ty;
+        double v = ((double)py + 0.5 - (double)sy0) * inv_ds - 0.5;
+        for (int px = dx0; px < dx1; px++) {
+            double qx = (double)px + 0.5 - tx;
+            double lx = ia * qx + ic * qy;
+            double ly = ib * qx + id * qy;
+            double dist = sdf_rrect(lx, ly, lcx, lcy, hw, hhh, r) * sc;
+            if (dist >= 0.5) continue;
+            double u = ((double)px + 0.5 - (double)sx0) * inv_ds - 0.5;
+            int sr, sg, sb, sa_s;
+            sample_bilinear_rgba(g_blur_s0, dw, dh, u, v, &sr, &sg, &sb, &sa_s);
+            uint8_t ea = (dist <= -0.5) ? base_a : (uint8_t)round((double)base_a * (0.5 - dist));
+            if (ea == 255) {
+                uint8_t *dp = drow + (size_t)px * 4;
+                dp[0] = (uint8_t)sr; dp[1] = (uint8_t)sg; dp[2] = (uint8_t)sb; dp[3] = 255;
+            } else if (ea > 0) {
+                blend_pixel_mode(drow + (size_t)px * 4, (uint8_t)sr, (uint8_t)sg, (uint8_t)sb, ea, ARCA_BLEND_NORMAL);
+            }
+        }
+    }
+}
+
+/* Offscreen downsampled blur layer for CSS filter: blur(R) + mix-blend-mode */
+#define ARCA_MAX_BLUR_LAYERS 8
+typedef struct {
+    int active;
+    int64_t dst_h;
+    int64_t layer_h;
+    int lx0, ly0, lx1, ly1;
+    int ds;
+    double sigma;
+    double saved_alpha;
+    int saved_blend;
+    int clip_x0, clip_y0, clip_x1, clip_y1;
+} ArcaBlurLayer;
+
+static ArcaBlurLayer g_blur_layers[ARCA_MAX_BLUR_LAYERS];
+
+int64_t arca_raster_blur_layer_begin(int64_t dst_h, double x, double y, double w, double hh, double blur_r) {
+    ArcaPixelBuf *dst = arca_raster_get_buf(dst_h);
+    if (!dst || w <= 0.0 || hh <= 0.0 || blur_r < 0.5) return 0;
+    int slot = -1;
+    for (int i = 0; i < ARCA_MAX_BLUR_LAYERS; i++) {
+        if (!g_blur_layers[i].active) { slot = i; break; }
+    }
+    if (slot < 0) return 0;
+
+    double det = dst->state.a * dst->state.d - dst->state.b * dst->state.c;
+    double sc = (fabs(det) > 1e-12) ? sqrt(fabs(det)) : 1.0;
+    double sigma = blur_r * sc;
+
+    double p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y;
+    xform_pt(&dst->state, x, y, &p0x, &p0y);
+    xform_pt(&dst->state, x + w, y, &p1x, &p1y);
+    xform_pt(&dst->state, x + w, y + hh, &p2x, &p2y);
+    xform_pt(&dst->state, x, y + hh, &p3x, &p3y);
+    int pad = (int)ceil(sigma * 2.5);
+    int lx0 = (int)floor(fmin(fmin(p0x, p1x), fmin(p2x, p3x))) - pad;
+    int ly0 = (int)floor(fmin(fmin(p0y, p1y), fmin(p2y, p3y))) - pad;
+    int lx1 = (int)ceil(fmax(fmax(p0x, p1x), fmax(p2x, p3x))) + pad;
+    int ly1 = (int)ceil(fmax(fmax(p0y, p1y), fmax(p2y, p3y))) + pad;
+
+    int ds = (sigma >= 40.0) ? 8 : ((sigma >= 14.0) ? 4 : ((sigma >= 5.0) ? 2 : 1));
+    int lw = (lx1 - lx0 + ds - 1) / ds;
+    int lh = (ly1 - ly0 + ds - 1) / ds;
+    if (lw <= 0 || lh <= 0 || lw > 4096 || lh > 4096) return 0;
+
+    int64_t layer_h = arca_raster_alloc_buf(lw, lh);
+    if (layer_h <= 0) return 0;
+    ArcaPixelBuf *lb = arca_raster_get_buf(layer_h);
+    double inv_ds = 1.0 / (double)ds;
+    lb->state.a = dst->state.a * inv_ds;
+    lb->state.b = dst->state.b * inv_ds;
+    lb->state.c = dst->state.c * inv_ds;
+    lb->state.d = dst->state.d * inv_ds;
+    lb->state.tx = (dst->state.tx - (double)lx0) * inv_ds;
+    lb->state.ty = (dst->state.ty - (double)ly0) * inv_ds;
+    lb->state.alpha = 1.0;
+    lb->state.blend_mode = ARCA_BLEND_NORMAL;
+    lb->state.clip_x0 = 0; lb->state.clip_y0 = 0;
+    lb->state.clip_x1 = lw; lb->state.clip_y1 = lh;
+
+    ArcaBlurLayer *L = &g_blur_layers[slot];
+    L->active = 1;
+    L->dst_h = dst_h;
+    L->layer_h = layer_h;
+    L->lx0 = lx0; L->ly0 = ly0; L->lx1 = lx1; L->ly1 = ly1;
+    L->ds = ds;
+    L->sigma = sigma;
+    L->saved_alpha = dst->state.alpha;
+    L->saved_blend = dst->state.blend_mode;
+    L->clip_x0 = dst->state.clip_x0;
+    L->clip_y0 = dst->state.clip_y0;
+    L->clip_x1 = dst->state.clip_x1;
+    L->clip_y1 = dst->state.clip_y1;
+    return layer_h;
+}
+
+int64_t arca_raster_blur_layer_end(int64_t layer_h) {
+    int slot = -1;
+    for (int i = 0; i < ARCA_MAX_BLUR_LAYERS; i++) {
+        if (g_blur_layers[i].active && g_blur_layers[i].layer_h == layer_h) { slot = i; break; }
+    }
+    if (slot < 0) return 0;
+    ArcaBlurLayer L = g_blur_layers[slot];
+    g_blur_layers[slot].active = 0;
+
+    ArcaPixelBuf *lb = arca_raster_get_buf(layer_h);
+    ArcaPixelBuf *dst = arca_raster_get_buf(L.dst_h);
+    if (!lb || !dst) {
+        if (lb) arca_raster_destroy(layer_h);
+        return L.dst_h;
+    }
+
+    int lw = lb->width, lh = lb->height;
+    size_t bytes = (size_t)lw * (size_t)lh * 4;
+    if (ensure_blur_scratch(bytes)) {
+        /* Layer pixels are ALREADY premultiplied RGBA (blend_pixel_mode over transparent 0,0,0,0).
+         * Multiplying by alpha again would double-premultiply and halve glow brightness! */
+        memcpy(g_blur_s0, lb->pixels, bytes);
+        gaussian_blur_3pass(g_blur_s0, g_blur_s1, lw, lh, L.sigma / (double)L.ds);
+
+        int dx0 = clamp_i(L.lx0, L.clip_x0, L.clip_x1);
+        int dy0 = clamp_i(L.ly0, L.clip_y0, L.clip_y1);
+        int dx1 = clamp_i(L.lx1, L.clip_x0, L.clip_x1);
+        int dy1 = clamp_i(L.ly1, L.clip_y0, L.clip_y1);
+        double inv_ds = 1.0 / (double)L.ds;
+        double eff_a = clamp_d(L.saved_alpha, 0.0, 1.0);
+        int bm = L.saved_blend;
+        const size_t dst_stride = (size_t)dst->width * 4;
+
+        for (int py = dy0; py < dy1; py++) {
+            double v = ((double)py + 0.5 - (double)L.ly0) * inv_ds - 0.5;
+            uint8_t *drow = dst->pixels + (size_t)py * dst_stride;
+            for (int px = dx0; px < dx1; px++) {
+                double u = ((double)px + 0.5 - (double)L.lx0) * inv_ds - 0.5;
+                int pr, pg, pb, pa;
+                sample_bilinear_rgba(g_blur_s0, lw, lh, u, v, &pr, &pg, &pb, &pa);
+                if (pa <= 0) continue;
+                int r = (pr * 255 + (pa >> 1)) / pa;
+                int g = (pg * 255 + (pa >> 1)) / pa;
+                int b = (pb * 255 + (pa >> 1)) / pa;
+                if (r > 255) r = 255;
+                if (g > 255) g = 255;
+                if (b > 255) b = 255;
+                uint8_t ea = (eff_a >= 0.999) ? (uint8_t)pa : (uint8_t)round((double)pa * eff_a);
+                if (ea > 0) blend_pixel_mode(drow + (size_t)px * 4, (uint8_t)r, (uint8_t)g, (uint8_t)b, ea, bm);
+            }
+        }
+    }
+
+    arca_raster_destroy(layer_h);
+    return L.dst_h;
 }
 
 /* CSS filter / SVG feColorMatrix */
