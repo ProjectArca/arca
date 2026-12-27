@@ -30,7 +30,7 @@ impl<'a> Parser<'a> {
                     match p {
                         TemplatePart::Lit(s) => ast_parts.push(TemplateAstPart::Lit(s)),
                         TemplatePart::ExprSrc(src) => {
-                            let mut sub = Parser::new(Lexer::new(&src));
+                            let mut sub = Parser::new(Lexer::new(&src)).with_jsx(self.jsx_mode);
                             match sub.parse_expression(Precedence::Lowest) {
                                 Some(expr) => {
                                     self.diagnostics.extend(sub.diagnostics);
@@ -115,6 +115,7 @@ impl<'a> Parser<'a> {
             TokenKind::Group => self.parse_group_expr(token.span),
             TokenKind::ThrowKw => self.parse_throw_expr(),
             TokenKind::OpenBrace => self.parse_block_expr().map(Expr::Block),
+            TokenKind::Less if self.jsx_mode => self.parse_jsx_element(),
             _ => None,
         }
     }

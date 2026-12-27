@@ -133,6 +133,10 @@ impl<'a, F: Fn(&str) -> Option<String>> Renamer<'a, F> {
     }
 
     fn function(&mut self, f: &mut HirFn) {
+        self.scopes.clear();
+        for (_, def) in &mut f.param_defaults {
+            self.expr(def);
+        }
         self.scopes = vec![f.params.iter().map(|p| p.name.clone()).collect()];
         self.block(&mut f.body);
         self.scopes.clear();

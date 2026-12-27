@@ -461,6 +461,10 @@ impl Lowerer {
                 op: BinaryOp::Equal,
                 right: Box::new(self.lower_expr(right)),
             },
+            Expr::JsxElement { tag, attrs, children, .. } => {
+                self.lower_jsx_element(tag, attrs, children)
+            }
+            Expr::JsxFragment { children, .. } => self.lower_jsx_fragment(children),
         }
     }
 }

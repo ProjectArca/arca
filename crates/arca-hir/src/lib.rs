@@ -1,13 +1,17 @@
 //! High-level Intermediate Representation (HIR) and Lowering Engine for Arca.
 
 mod call_args;
+mod jsx_lower;
+mod jsx_resolve;
 mod lower;
 pub mod mono;
 mod rename;
+pub mod tw_compile;
 
 pub use call_args::resolve_call_args;
 pub use lower::Lowerer;
 pub use mono::monomorphize_program;
+pub use tw_compile::{compile_tw_classes, validate_tw_classes, CompiledTw};
 
 use arca_ast::*;
 use serde::{Deserialize, Serialize};

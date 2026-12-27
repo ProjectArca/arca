@@ -5,6 +5,7 @@ mod decl_fn;
 mod decl_mod;
 mod decl_types;
 mod expr;
+mod jsx;
 mod prefix;
 mod prefix_blocks;
 mod stmt;

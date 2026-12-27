@@ -150,6 +150,26 @@ pub enum TemplateAstPart {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub enum JsxAttr {
+    Named {
+        name: String,
+        value: Option<Expr>,
+        span: Span,
+    },
+    Spread {
+        expr: Expr,
+        span: Span,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum JsxChild {
+    Text(String, Span),
+    Expr(Expr),
+    Element(Expr),
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
     Literal {
         value: LiteralKind,
@@ -271,6 +291,17 @@ pub enum Expr {
         body: BlockExpr,
         span: Span,
     },
+    JsxElement {
+        tag: String,
+        attrs: Vec<JsxAttr>,
+        children: Vec<JsxChild>,
+        self_closing: bool,
+        span: Span,
+    },
+    JsxFragment {
+        children: Vec<JsxChild>,
+        span: Span,
+    },
 }
 
 impl Expr {
@@ -297,7 +328,9 @@ impl Expr {
                 | Expr::Throw { span, .. }
                 | Expr::ForLoop { span, .. }
                 | Expr::ForIn { span, .. }
-                | Expr::Provide { span, .. } => *span,
+                | Expr::Provide { span, .. }
+                | Expr::JsxElement { span, .. }
+                | Expr::JsxFragment { span, .. } => *span,
             Expr::Template { span, .. } => *span,
             Expr::Array(..) => Span::default(),
             Expr::Block(b) => b.span,

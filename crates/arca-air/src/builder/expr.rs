@@ -164,6 +164,11 @@ impl AirBuilder {
                 let defer_base = ctx.defer_stack.len();
                 let drop_base = ctx.owned_drops.len();
                 for stmt in &b.statements { self.lower_stmt(stmt, ctx, var_map); }
+                if let Some(fe) = &b.final_expr {
+                    if let HirExpr::VarRef(v) = &**fe {
+                        ctx.moved_vars.insert(v.clone());
+                    }
+                }
                 let res = b.final_expr.as_ref().map(|fe| self.lower_expr(fe, ctx, var_map))
                     .or_else(|| ctx.last_expr_value.take())
                     .unwrap_or(AirValue::ConstInt(0));

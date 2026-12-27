@@ -14,8 +14,10 @@ struct ParamSpec {
 }
 
 /// Resolve named call arguments (`foo(b: 2, a: 1)`) and fill omitted default parameters
-/// across all functions and struct methods in `hir`.
+/// across all functions and struct methods in `hir`. Also runs post-merge JSX desugaring
+/// (AOT Tailwind `TwStyle` synthesis, children list building, and props-struct packing).
 pub fn resolve_call_args(hir: &mut HirProgram) {
+    crate::jsx_resolve::resolve_jsx_in_program(hir);
     let mut fn_specs: HashMap<String, ParamSpec> = HashMap::new();
     let mut fn_ret_structs: HashMap<String, String> = HashMap::new();
     for (name, f) in &hir.functions {
@@ -195,6 +197,8 @@ fn resolve_expr(
                         if let Some(aname) = name_opt {
                             if let Some(pidx) = spec.params.iter().position(|p| p == aname) {
                                 slots[pidx] = Some(val.clone());
+                            } else if aname == "key" {
+                                // React `key` prop is consumed by reconciliation if the component doesn't take `key`.
                             } else {
                                 ok = false;
                             }
