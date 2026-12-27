@@ -1,0 +1,83 @@
+/// Pure sans-I/O procedural noise (value, smooth gradient, fBM fractal & Worley cellular, `pkg/noise`, `caps = []`).
+
+fn hash2d(ix: i64, iy: i64, seed: i64) -> i64 {
+    let mut h = ix * 374761393 + iy * 668265263 + seed * 1442695041
+    h = (h ^ (h >> 13)) * 1274126177
+    h = h ^ (h >> 16)
+    return h & 2147483647
+}
+
+fn hash_f01(ix: i64, iy: i64, seed: i64) -> f64 {
+    return to_f64(hash2d(ix, iy, seed)) / 2147483647.0
+}
+
+fn floor_i64(x: f64) -> i64 {
+    let i = to_i64(x)
+    if to_f64(i) > x { return i - 1 }
+    return i
+}
+
+fn fade(t: f64) -> f64 {
+    return t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+}
+
+fn lerp(a: f64, b: f64, t: f64) -> f64 {
+    return a + (b - a) * t
+}
+
+/// Smooth 2D value noise in `[0.0, 1.0]`.
+export fn value_2d(x: f64, y: f64, seed: i64) -> f64 {
+    let ix = floor_i64(x)
+    let iy = floor_i64(y)
+    let fx = fade(x - to_f64(ix))
+    let fy = fade(y - to_f64(iy))
+    let v00 = hash_f01(ix, iy, seed)
+    let v10 = hash_f01(ix + 1, iy, seed)
+    let v01 = hash_f01(ix, iy + 1, seed)
+    let v11 = hash_f01(ix + 1, iy + 1, seed)
+    let nx0 = lerp(v00, v10, fx)
+    let nx1 = lerp(v01, v11, fx)
+    return lerp(nx0, nx1, fy)
+}
+
+/// Multi-octave Fractional Brownian Motion (fBM) 2D noise in `[0.0, 1.0]`.
+export fn fbm_2d(x: f64, y: f64, octaves: i64, lacunarity: f64, gain: f64, seed: i64) -> f64 {
+    let mut sum = 0.0
+    let mut amp = 1.0
+    let mut freq = 1.0
+    let mut norm = 0.0
+    let mut i = 0
+    while i < octaves {
+        sum = sum + value_2d(x * freq, y * freq, seed + i * 97) * amp
+        norm = norm + amp
+        freq = freq * lacunarity
+        amp = amp * gain
+        i = i + 1
+    }
+    if norm <= 0.0 { return 0.0 }
+    return sum / norm
+}
+
+/// 2D Worley / Cellular distance noise (distance to nearest feature point).
+export fn cellular_2d(x: f64, y: f64, seed: i64) -> f64 {
+    let ix = floor_i64(x)
+    let iy = floor_i64(y)
+    let mut min_d = 999.0
+    let mut dy = -1
+    while dy <= 1 {
+        let mut dx = -1
+        while dx <= 1 {
+            let cx = ix + dx
+            let cy = iy + dy
+            let px = to_f64(cx) + hash_f01(cx, cy, seed)
+            let py = to_f64(cy) + hash_f01(cx, cy, seed + 131)
+            let ex = px - x
+            let ey = py - y
+            let d = f_sqrt(ex * ex + ey * ey)
+            if d < min_d { min_d = d }
+            dx = dx + 1
+        }
+        dy = dy + 1
+    }
+    return min_d
+}

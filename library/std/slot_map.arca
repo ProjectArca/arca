@@ -1,0 +1,113 @@
+/// Arca Standard Generational SlotMap, MinHeap & RingBuf (`std/slot_map`, pure sans-I/O).
+
+import { List } from "std/list"
+
+export struct SlotKey {
+    index: i64,
+    generation: i64
+}
+
+export struct SlotMap {
+    vals: List<i64>,
+    gens: List<i64>,
+    alive: List<i64>,
+    free_list: List<i64>,
+    live_count: i64
+}
+
+export fn slot_map_new() -> SlotMap {
+    return SlotMap {
+        vals: List<i64>.new(),
+        gens: List<i64>.new(),
+        alive: List<i64>.new(),
+        free_list: List<i64>.new(),
+        live_count: 0
+    }
+}
+
+export fn slot_map_insert(m: SlotMap, val: i64) -> SlotKey {
+    if !m.free_list.is_empty() {
+        let idx = m.free_list.pop()
+        let g = m.gens.get(idx)
+        m.vals.set(idx, val)
+        m.alive.set(idx, 1)
+        m.live_count = m.live_count + 1
+        return SlotKey { index: idx, generation: g }
+    }
+    let idx = m.vals.len()
+    m.vals.push(val)
+    m.gens.push(1)
+    m.alive.push(1)
+    m.live_count = m.live_count + 1
+    return SlotKey { index: idx, generation: 1 }
+}
+
+export fn slot_map_contains(m: SlotMap, key: SlotKey) -> bool {
+    if key.index < 0 || key.index >= m.vals.len() { return false }
+    return m.alive.get(key.index) == 1 && m.gens.get(key.index) == key.generation
+}
+
+export fn slot_map_get(m: SlotMap, key: SlotKey) -> i64 {
+    if !slot_map_contains(m, key) { return 0 }
+    return m.vals.get(key.index)
+}
+
+export fn slot_map_remove(m: SlotMap, key: SlotKey) -> bool {
+    if !slot_map_contains(m, key) { return false }
+    m.alive.set(key.index, 0)
+    m.gens.set(key.index, m.gens.get(key.index) + 1)
+    m.free_list.push(key.index)
+    m.live_count = m.live_count - 1
+    return true
+}
+
+export struct MinHeap {
+    data: List<i64>
+}
+
+export fn heap_new() -> MinHeap {
+    return MinHeap { data: List<i64>.new() }
+}
+
+export fn heap_push(h: MinHeap, val: i64) {
+    let mut i = h.data.len()
+    h.data.push(val)
+    while i > 0 {
+        let p = (i - 1) / 2
+        if h.data.get(p) <= h.data.get(i) { break }
+        let tmp = h.data.get(p)
+        h.data.set(p, h.data.get(i))
+        h.data.set(i, tmp)
+        i = p
+    }
+}
+
+export fn heap_pop(h: MinHeap) -> i64 {
+    let n = h.data.len()
+    if n == 0 { return 0 }
+    let root = h.data.get(0)
+    let last = h.data.pop()
+    if n == 1 { return root }
+    h.data.set(0, last)
+    let sz = n - 1
+    let mut i = 0
+    while true {
+        let l = i * 2 + 1
+        let r = i * 2 + 2
+        let mut smallest = i
+        if l < sz && h.data.get(l) < h.data.get(smallest) { smallest = l }
+        if r < sz && h.data.get(r) < h.data.get(smallest) { smallest = r }
+        if smallest == i { break }
+        let tmp = h.data.get(i)
+        h.data.set(i, h.data.get(smallest))
+        h.data.set(smallest, tmp)
+        i = smallest
+    }
+    return root
+}
+
+export fn heap_len(h: MinHeap) -> i64 { return h.data.len() }
+export fn heap_peek(h: MinHeap) -> i64 {
+    if h.data.is_empty() { return 0 }
+    return h.data.get(0)
+}

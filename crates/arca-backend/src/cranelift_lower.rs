@@ -64,6 +64,7 @@ pub(crate) fn lower_air_function(
 
     // Pre-scan register types (strings, floats, i32, aggregates, error unions) across all basic blocks.
     let mut eu_regs: std::collections::HashSet<RegisterId> = std::collections::HashSet::new();
+    let mut eu_ok_types: HashMap<RegisterId, Type> = HashMap::new();
     let mut alloca_agg_override: HashMap<RegisterId, (Option<String>, u32, u32)> = HashMap::new();
     for bb in &air_fn.blocks {
         for instr in &bb.instructions {
@@ -153,10 +154,28 @@ pub(crate) fn lower_air_function(
                         lctx.i32_regs.insert(*t);
                     }
                     if let Some(rt) = lctx.fn_ret_types.get(fn_name) {
-                        if matches!(rt, Type::ErrorUnion(_)) { eu_regs.insert(*t); }
+                        if let Type::ErrorUnion(vs) = rt {
+                            eu_regs.insert(*t);
+                            if let Some(ok_t) = vs.first() {
+                                eu_ok_types.insert(*t, ok_t.clone());
+                            }
+                        }
                         let el = lctx.layouts.layout_of_type(rt);
                         if el.is_aggregate {
                             lctx.agg_regs.insert(*t, (el.struct_name, el.size));
+                        }
+                    }
+                    if fn_name == "__arca_eu_unwrap" {
+                        if let Some(AirValue::Register(src)) = args.first() {
+                            if let Some(ok_ty) = eu_ok_types.get(src).cloned() {
+                                if matches!(ok_ty, Type::Primitive(PrimitiveType::String)) { lctx.str_regs.insert(*t); }
+                                if matches!(ok_ty, Type::Primitive(PrimitiveType::F64)) { lctx.float_regs.insert(*t); }
+                                if matches!(ok_ty, Type::Primitive(PrimitiveType::I32)) { lctx.i32_regs.insert(*t); }
+                                let el = lctx.layouts.layout_of_type(&ok_ty);
+                                if el.is_aggregate {
+                                    lctx.agg_regs.insert(*t, (el.struct_name, el.size));
+                                }
+                            }
                         }
                     }
                     if matches!(
@@ -1336,16 +1355,30 @@ fn lower_terminator(
         }
         AirTerminator::Ret(Some(v)) => {
             if let Some(sret) = lctx.sret_ptr {
-                if matches!(ret_type, Type::ErrorUnion(_)) {
+                if let Type::ErrorUnion(variants) = ret_type {
                     let is_already_eu = matches!(v, AirValue::Register(r) if eu_regs.contains(r));
                     if is_already_eu {
                         let (src, _) = lctx.lower_val(builder, v)?;
                         lctx.emit_memcpy(builder, sret, src, LayoutTable::EU_SIZE)?;
                     } else {
-                        // Wrap an `ok` scalar/pointer value into `{ is_err: 0, ok: v, err: 0 }`
+                        // Wrap an `ok` scalar/pointer/struct value into `{ is_err: 0, ok: v, err: 0 }`
                         lctx.emit_zero(builder, sret, LayoutTable::EU_SIZE)?;
                         let (rv, vt) = lctx.lower_val(builder, v)?;
-                        if vt == types::F64 {
+                        let ok_agg_sz = variants
+                            .first()
+                            .map(|ok_t| lctx.layouts.layout_of_type(ok_t))
+                            .filter(|el| el.is_aggregate)
+                            .map(|el| el.size.max(8));
+                        if let Some(sz) = ok_agg_sz {
+                            // Heap-copy aggregate `ok` payload so it never dangles past this stack frame!
+                            let sz_val = builder.ins().iconst(lctx.ptr_ty, sz as i64);
+                            let heap = lctx
+                                .call_c_import(builder, "malloc", &[lctx.ptr_ty], Some(lctx.ptr_ty), &[sz_val])?
+                                .unwrap();
+                            lctx.emit_memcpy(builder, heap, rv, sz)?;
+                            let hp = lctx.coerce(builder, heap, lctx.ptr_ty, types::I64);
+                            builder.ins().store(MemFlagsData::new(), hp, sret, LayoutTable::EU_OFF_OK);
+                        } else if vt == types::F64 {
                             builder.ins().store(MemFlagsData::new(), rv, sret, LayoutTable::EU_OFF_OK);
                         } else if vt == types::F32 {
                             let fv = builder.ins().fpromote(types::F64, rv);

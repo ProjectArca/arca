@@ -1,0 +1,74 @@
+/// Arca Standard UUID v4 & v7 Generator / Validator (`std/uuid`).
+
+import { uuid_v4 as os_uuid_v4, hex as rand_hex } from "std/random"
+import { unix_ms } from "std/time"
+import { ByteBuf } from "std/bytes"
+import { len, sub, repeat } from "std/string"
+
+fn is_hex(c: i64) -> bool {
+    return (c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102)
+}
+
+fn to_hex_padded(v: i64, width: i64) -> string {
+    let alpha = "0123456789abcdef"
+    let mut val = v
+    let mut out = ""
+    let mut i = 0
+    while i < width {
+        let d = val & 15
+        out = sub(alpha, d, d + 1) + out
+        val = val >> 4
+        i = i + 1
+    }
+    let pad = width - len(out)
+    if pad > 0 { return repeat("0", pad) + out }
+    return out
+}
+
+/// Generate a random RFC 4122 UUID v4.
+export fn v4() -> string needs { Random } {
+    return os_uuid_v4()
+}
+
+/// Generate a time-ordered RFC 9562 UUID v7 from current Unix milliseconds + OS randomness.
+export fn v7() -> string needs { Clock, Random } {
+    return v7_from_ms(unix_ms(), rand_hex(10))
+}
+
+/// Pure deterministic UUID v7 formatter from `(unix_ms, 20-char random hex)`.
+export fn v7_from_ms(ms: i64, rand20: string) -> string {
+    let ts_hex = to_hex_padded(ms, 12)
+    let p1 = sub(ts_hex, 0, 8)
+    let p2 = sub(ts_hex, 8, 12)
+    let r = if len(rand20) >= 20 { rand20 } else { rand20 + repeat("0", 20 - len(rand20)) }
+    // Version nibble '7' + 3 random hex
+    let p3 = "7" + sub(r, 1, 4)
+    // Variant nibble '8'..'b' -> force 'a' (1010) for deterministic valid RFC 9562 variant
+    let p4 = "a" + sub(r, 5, 8)
+    let p5 = sub(r, 8, 20)
+    return `${p1}-${p2}-${p3}-${p4}-${p5}`
+}
+
+/// Validate canonical `8-4-4-4-12` UUID string format.
+export fn is_valid(s: string) -> bool {
+    let b = ByteBuf.from_str(s)
+    if b.len() != 36 { return false }
+    let mut i = 0
+    while i < 36 {
+        let ch = b.at(i)
+        if i == 8 || i == 13 || i == 18 || i == 23 {
+            if ch != 45 { return false }
+        } else {
+            if !is_hex(ch) { return false }
+        }
+        i = i + 1
+    }
+    return true
+}
+
+export fn version(s: string) -> i64 {
+    if !is_valid(s) { return 0 }
+    let ch = ByteBuf.from_str(s).at(14)
+    if ch >= 48 && ch <= 57 { return ch - 48 }
+    return 0
+}

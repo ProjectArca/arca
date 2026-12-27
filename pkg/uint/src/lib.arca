@@ -1,0 +1,221 @@
+/// Pure sans-I/O fixed-width 256-bit unsigned integer arithmetic (`pkg/uint`, `caps = []`).
+/// Eight 32-bit limbs in little-endian order (`d0` least significant, `d7` most significant).
+/// Uses 64-bit intermediates so carries never overflow signed `i64`.
+
+import { ByteBuf } from "std/bytes"
+import { List } from "std/list"
+import { sub, len, starts_with, repeat } from "std/string"
+
+export struct U256 {
+    limbs: List<i64>
+}
+
+export fn u256_zero() -> U256 {
+    let l = List<i64>.new()
+    let mut i = 0
+    while i < 8 { l.push(0); i = i + 1 }
+    return U256 { limbs: l }
+}
+
+export fn u256_from_u64(v: i64) -> U256 {
+    let r = u256_zero()
+    r.limbs.set(0, v & 4294967295)
+    r.limbs.set(1, (v >> 32) & 4294967295)
+    return r
+}
+
+export fn u256_from_be_bytes(buf: ByteBuf) -> U256 {
+    let r = u256_zero()
+    let n = buf.len()
+    let mut i = 0
+    while i < 8 {
+        let mut limb = 0
+        let mut b = 0
+        while b < 4 {
+            let from_end = i * 4 + b
+            let idx = n - 1 - from_end
+            if idx >= 0 {
+                limb = limb | ((buf.at(idx) & 255) << (b * 8))
+            }
+            b = b + 1
+        }
+        r.limbs.set(i, limb & 4294967295)
+        i = i + 1
+    }
+    return r
+}
+
+export fn u256_to_be_bytes(a: U256) -> ByteBuf {
+    let out = ByteBuf.new()
+    let mut i = 7
+    while i >= 0 {
+        let limb = a.limbs.get(i)
+        out.write_u8((limb >> 24) & 255)
+        out.write_u8((limb >> 16) & 255)
+        out.write_u8((limb >> 8) & 255)
+        out.write_u8(limb & 255)
+        i = i - 1
+    }
+    return out
+}
+
+export fn u256_to_hex(a: U256) -> string {
+    return u256_to_be_bytes(a).to_hex()
+}
+
+fn hex_nibble(c: i64) -> i64 {
+    if c >= 48 && c <= 57 { return c - 48 }
+    if c >= 65 && c <= 70 { return c - 55 }
+    if c >= 97 && c <= 102 { return c - 87 }
+    return 0
+}
+
+export fn u256_from_hex(raw: string) -> U256 {
+    let mut s = raw
+    if starts_with(s, "0x") || starts_with(s, "0X") {
+        s = sub(s, 2, len(s))
+    }
+    let pad = 64 - len(s)
+    if pad > 0 { s = repeat("0", pad) + s }
+    let sb = ByteBuf.from_str(s)
+    let buf = ByteBuf.new()
+    let mut i = 0
+    while i < 64 {
+        let hi = hex_nibble(sb.at(i))
+        let lo = hex_nibble(sb.at(i + 1))
+        buf.write_u8((hi << 4) | lo)
+        i = i + 2
+    }
+    return u256_from_be_bytes(buf)
+}
+
+export fn u256_is_zero(a: U256) -> bool {
+    let mut i = 0
+    while i < 8 {
+        if a.limbs.get(i) != 0 { return false }
+        i = i + 1
+    }
+    return true
+}
+
+export fn u256_cmp(a: U256, b: U256) -> i64 {
+    let mut i = 7
+    while i >= 0 {
+        let la = a.limbs.get(i)
+        let lb = b.limbs.get(i)
+        if la < lb { return -1 }
+        if la > lb { return 1 }
+        i = i - 1
+    }
+    return 0
+}
+
+export fn u256_add(a: U256, b: U256) -> U256 {
+    let out = u256_zero()
+    let mut carry = 0
+    let mut i = 0
+    while i < 8 {
+        let sum = a.limbs.get(i) + b.limbs.get(i) + carry
+        out.limbs.set(i, sum & 4294967295)
+        carry = (sum >> 32) & 1
+        i = i + 1
+    }
+    return out
+}
+
+export fn u256_sub(a: U256, b: U256) -> U256 {
+    let out = u256_zero()
+    let mut brw = 0
+    let mut i = 0
+    while i < 8 {
+        let la = a.limbs.get(i)
+        let lb = b.limbs.get(i)
+        let delta = la - lb - brw
+        let underflow = delta < 0
+        let val = if underflow { (delta + 4294967296) & 4294967295 } else { delta & 4294967295 }
+        out.limbs.set(i, val)
+        brw = if underflow { 1 } else { 0 }
+        i = i + 1
+    }
+    return out
+}
+
+export fn u256_add_mod(a: U256, b: U256, m: U256) -> U256 {
+    let mut carry = 0
+    let out = u256_zero()
+    let mut i = 0
+    while i < 8 {
+        let sum = a.limbs.get(i) + b.limbs.get(i) + carry
+        out.limbs.set(i, sum & 4294967295)
+        carry = (sum >> 32) & 1
+        i = i + 1
+    }
+    if carry != 0 || u256_cmp(out, m) >= 0 {
+        return u256_sub(out, m)
+    }
+    return out
+}
+
+export fn u256_sub_mod(a: U256, b: U256, m: U256) -> U256 {
+    if u256_cmp(a, b) >= 0 {
+        return u256_sub(a, b)
+    }
+    return u256_add(u256_sub(a, b), m)
+}
+
+export fn u256_get_bit(a: U256, bit_idx: i64) -> i64 {
+    if bit_idx < 0 || bit_idx >= 256 { return 0 }
+    let li = bit_idx / 32
+    let bi = bit_idx % 32
+    return (a.limbs.get(li) >> bi) & 1
+}
+
+/// Exact modular multiplication `(a * b) mod m` via double-and-add (overflow-free for all 256-bit primes!).
+export fn u256_mul_mod(a: U256, b: U256, m: U256) -> U256 {
+    let mut res = u256_zero()
+    let mut cur = a
+    if u256_cmp(cur, m) >= 0 { cur = u256_sub(cur, m) }
+    let mut i = 0
+    while i < 256 {
+        if u256_get_bit(b, i) == 1 {
+            res = u256_add_mod(res, cur, m)
+        }
+        cur = u256_add_mod(cur, cur, m)
+        i = i + 1
+    }
+    return res
+}
+
+/// Exact modular exponentiation `(base ^ exp) mod m` via binary square-and-multiply.
+export fn u256_pow_mod(base: U256, exp: U256, m: U256) -> U256 {
+    let mut res = u256_from_u64(1)
+    let mut cur = base
+    let mut i = 0
+    while i < 256 {
+        if u256_get_bit(exp, i) == 1 {
+            res = u256_mul_mod(res, cur, m)
+        }
+        cur = u256_mul_mod(cur, cur, m)
+        i = i + 1
+    }
+    return res
+}
+
+/// Schoolbook wrapping 256x256 -> low 256-bit multiplication.
+export fn u256_mul_low(a: U256, b: U256) -> U256 {
+    let out = u256_zero()
+    let mut i = 0
+    while i < 8 {
+        let mut carry = 0
+        let ai = a.limbs.get(i)
+        let mut j = 0
+        while i + j < 8 {
+            let cur = out.limbs.get(i + j) + ai * b.limbs.get(j) + carry
+            out.limbs.set(i + j, cur & 4294967295)
+            carry = (cur >> 32) & 4294967295
+            j = j + 1
+        }
+        i = i + 1
+    }
+    return out
+}

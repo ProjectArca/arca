@@ -1,0 +1,180 @@
+/// Arca Standard Bit Manipulation & Endianness Helpers (`std/bits`, pure sans-I/O).
+
+import { ByteBuf } from "std/bytes"
+
+export fn mask32(x: i64) -> i64 {
+    return x & 4294967295
+}
+
+export fn popcount64(x: i64) -> i64 {
+    let mut v = x
+    let mut c = 0
+    let mut i = 0
+    while i < 64 {
+        if (v & 1) != 0 { c = c + 1 }
+        v = v >> 1
+        i = i + 1
+    }
+    return c
+}
+
+export fn clz64(x: i64) -> i64 {
+    if x == 0 { return 64 }
+    let mut n = 0
+    let mut i = 63
+    while i >= 0 {
+        if ((x >> i) & 1) != 0 { return n }
+        n = n + 1
+        i = i - 1
+    }
+    return 64
+}
+
+export fn ctz64(x: i64) -> i64 {
+    if x == 0 { return 64 }
+    let mut v = x
+    let mut n = 0
+    while n < 64 {
+        if (v & 1) != 0 { return n }
+        v = v >> 1
+        n = n + 1
+    }
+    return 64
+}
+
+export fn rotl32(x: i64, n: i64) -> i64 {
+    let u = mask32(x)
+    let r = n & 31
+    if r == 0 { return u }
+    return mask32((u << r) | (u >> (32 - r)))
+}
+
+export fn rotr32(x: i64, n: i64) -> i64 {
+    let u = mask32(x)
+    let r = n & 31
+    if r == 0 { return u }
+    return mask32((u >> r) | (u << (32 - r)))
+}
+
+export fn shr_u64(x: i64, n: i64) -> i64 {
+    let s = n & 63
+    if s == 0 { return x }
+    let shifted = x >> s
+    if s == 1 {
+        return shifted & 9223372036854775807
+    }
+    // Use typed i64 variable so C99 never truncates literal `1` to 32-bit int!
+    let one: i64 = 1
+    let shift_w: i64 = 64 - s
+    let mask: i64 = (one << shift_w) - one
+    return shifted & mask
+}
+
+export fn rotl64(x: i64, n: i64) -> i64 {
+    let r = n & 63
+    if r == 0 { return x }
+    return (x << r) | shr_u64(x, 64 - r)
+}
+
+export fn rotr64(x: i64, n: i64) -> i64 {
+    let r = n & 63
+    if r == 0 { return x }
+    return shr_u64(x, r) | (x << (64 - r))
+}
+
+export fn bswap16(x: i64) -> i64 {
+    let u = x & 65535
+    return ((u & 255) << 8) | ((u >> 8) & 255)
+}
+
+export fn bswap32(x: i64) -> i64 {
+    let u = mask32(x)
+    return ((u & 255) << 24)
+        | (((u >> 8) & 255) << 16)
+        | (((u >> 16) & 255) << 8)
+        | ((u >> 24) & 255)
+}
+
+export fn bswap64(x: i64) -> i64 {
+    let mut out = 0
+    let mut i = 0
+    while i < 8 {
+        let b = shr_u64(x, i * 8) & 255
+        out = out | (b << ((7 - i) * 8))
+        i = i + 1
+    }
+    return out
+}
+
+export fn read_u16_le(buf: ByteBuf, off: i64) -> i64 {
+    return (buf.at(off) & 255) | ((buf.at(off + 1) & 255) << 8)
+}
+
+export fn read_u16_be(buf: ByteBuf, off: i64) -> i64 {
+    return ((buf.at(off) & 255) << 8) | (buf.at(off + 1) & 255)
+}
+
+export fn read_u32_le(buf: ByteBuf, off: i64) -> i64 {
+    return (buf.at(off) & 255)
+        | ((buf.at(off + 1) & 255) << 8)
+        | ((buf.at(off + 2) & 255) << 16)
+        | ((buf.at(off + 3) & 255) << 24)
+}
+
+export fn read_u32_be(buf: ByteBuf, off: i64) -> i64 {
+    return ((buf.at(off) & 255) << 24)
+        | ((buf.at(off + 1) & 255) << 16)
+        | ((buf.at(off + 2) & 255) << 8)
+        | (buf.at(off + 3) & 255)
+}
+
+export fn read_u64_be(buf: ByteBuf, off: i64) -> i64 {
+    let mut v = 0
+    let mut i = 0
+    while i < 8 {
+        v = (v << 8) | (buf.at(off + i) & 255)
+        i = i + 1
+    }
+    return v
+}
+
+export fn read_u64_le(buf: ByteBuf, off: i64) -> i64 {
+    let mut v: i64 = 0
+    let mut i: i64 = 0
+    while i < 8 {
+        let byte_v: i64 = buf.at(off + i) & 255
+        v = v | (byte_v << (i * 8))
+        i = i + 1
+    }
+    return v
+}
+
+export fn write_u32_le(buf: ByteBuf, v: i64) {
+    buf.write_u8(v & 255)
+    buf.write_u8((v >> 8) & 255)
+    buf.write_u8((v >> 16) & 255)
+    buf.write_u8((v >> 24) & 255)
+}
+
+export fn write_u32_be(buf: ByteBuf, v: i64) {
+    buf.write_u8((v >> 24) & 255)
+    buf.write_u8((v >> 16) & 255)
+    buf.write_u8((v >> 8) & 255)
+    buf.write_u8(v & 255)
+}
+
+export fn write_u64_be(buf: ByteBuf, v: i64) {
+    let mut i = 7
+    while i >= 0 {
+        buf.write_u8(shr_u64(v, i * 8) & 255)
+        i = i - 1
+    }
+}
+
+export fn write_u64_le(buf: ByteBuf, v: i64) {
+    let mut i = 0
+    while i < 8 {
+        buf.write_u8(shr_u64(v, i * 8) & 255)
+        i = i + 1
+    }
+}

@@ -1,0 +1,336 @@
+/// Arca Standard Encodings (`std/enc`, pure sans-I/O).
+/// Hex, Base64 (std & URL-safe), Base32 (RFC 4648), Base58 (Bitcoin), and Percent-encoding (RFC 3986).
+
+import { ByteBuf } from "std/bytes"
+import { List } from "std/list"
+import { len, sub } from "std/string"
+
+fn hex_char_val(c: i64) -> i64 {
+    if c >= 48 && c <= 57 { return c - 48 }
+    if c >= 65 && c <= 70 { return c - 55 }
+    if c >= 97 && c <= 102 { return c - 87 }
+    return -1
+}
+
+export fn hex_encode(data: ByteBuf) -> string {
+    return data.to_hex()
+}
+
+export fn hex_decode(src: string) -> ByteBuf ! string {
+    let raw = ByteBuf.from_str(src)
+    let n = raw.len()
+    if (n % 2) != 0 {
+        return fail("hex string must have even length")
+    }
+    let out = ByteBuf.new()
+    let mut i = 0
+    while i < n {
+        let hi = hex_char_val(raw.at(i))
+        let lo = hex_char_val(raw.at(i + 1))
+        if hi < 0 || lo < 0 {
+            return fail("invalid hex character")
+        }
+        out.write_u8((hi << 4) | lo)
+        i = i + 2
+    }
+    return out
+}
+
+fn b64_encode_alpha(data: ByteBuf, alpha: string, padded: bool) -> string {
+    let n = data.len()
+    let mut out = ""
+    let mut i = 0
+    while i < n {
+        let b0 = data.at(i) & 255
+        let has1 = i + 1 < n
+        let has2 = i + 2 < n
+        let b1 = if has1 { data.at(i + 1) & 255 } else { 0 }
+        let b2 = if has2 { data.at(i + 2) & 255 } else { 0 }
+        let trip = (b0 << 16) | (b1 << 8) | b2
+        let c0 = (trip >> 18) & 63
+        let c1 = (trip >> 12) & 63
+        let c2 = (trip >> 6) & 63
+        let c3 = trip & 63
+        out = out + sub(alpha, c0, c0 + 1) + sub(alpha, c1, c1 + 1)
+        if has1 {
+            out = out + sub(alpha, c2, c2 + 1)
+        } else if padded {
+            out = out + "="
+        }
+        if has2 {
+            out = out + sub(alpha, c3, c3 + 1)
+        } else if padded {
+            out = out + "="
+        }
+        i = i + 3
+    }
+    return out
+}
+
+fn b64_val(ch: i64) -> i64 {
+    if ch >= 65 && ch <= 90 { return ch - 65 }
+    if ch >= 97 && ch <= 122 { return ch - 71 }
+    if ch >= 48 && ch <= 57 { return ch + 4 }
+    if ch == 43 || ch == 45 { return 62 }
+    if ch == 47 || ch == 95 { return 63 }
+    return -1
+}
+
+export fn base64_encode(data: ByteBuf) -> string {
+    return b64_encode_alpha(data, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", true)
+}
+
+export fn base64url_encode(data: ByteBuf) -> string {
+    return b64_encode_alpha(data, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", false)
+}
+
+/// Lossy non-throwing base64/base64url decoder returning decoded bytes directly.
+export fn base64_decode_unchecked(src: string) -> ByteBuf {
+    let raw = ByteBuf.from_str(src)
+    let out = ByteBuf.new()
+    let n = raw.len()
+    let mut i = 0
+    while i < n {
+        let c0 = raw.at(i)
+        if c0 == 61 { break }
+        let v0 = b64_val(c0)
+        if v0 < 0 || i + 1 >= n || raw.at(i + 1) == 61 { break }
+        let v1 = b64_val(raw.at(i + 1))
+        if v1 < 0 { break }
+        out.write_u8(((v0 << 2) | (v1 >> 4)) & 255)
+        if i + 2 < n && raw.at(i + 2) != 61 {
+            let v2 = b64_val(raw.at(i + 2))
+            if v2 < 0 { break }
+            out.write_u8(((v1 << 4) | (v2 >> 2)) & 255)
+            if i + 3 < n && raw.at(i + 3) != 61 {
+                let v3 = b64_val(raw.at(i + 3))
+                if v3 < 0 { break }
+                out.write_u8(((v2 << 6) | v3) & 255)
+            }
+        }
+        i = i + 4
+    }
+    return out
+}
+
+export fn base64_decode(src: string) -> ByteBuf ! string {
+    let raw = ByteBuf.from_str(src)
+    let out = ByteBuf.new()
+    let n = raw.len()
+    let mut i = 0
+    while i < n {
+        let c0 = raw.at(i)
+        if c0 == 61 { break } // '='
+        let v0 = b64_val(c0)
+        if v0 < 0 { return fail("invalid base64 character") }
+        let mut v1 = -1
+        if i + 1 < n && raw.at(i + 1) != 61 {
+            v1 = b64_val(raw.at(i + 1))
+            if v1 < 0 { return fail("invalid base64 character") }
+        }
+        if v1 < 0 { return fail("truncated base64 input") }
+        out.write_u8(((v0 << 2) | (v1 >> 4)) & 255)
+        if i + 2 < n && raw.at(i + 2) != 61 {
+            let v2 = b64_val(raw.at(i + 2))
+            if v2 < 0 { return fail("invalid base64 character") }
+            out.write_u8(((v1 << 4) | (v2 >> 2)) & 255)
+            if i + 3 < n && raw.at(i + 3) != 61 {
+                let v3 = b64_val(raw.at(i + 3))
+                if v3 < 0 { return fail("invalid base64 character") }
+                out.write_u8(((v2 << 6) | v3) & 255)
+            }
+        }
+        i = i + 4
+    }
+    return out
+}
+
+export fn base32_encode(data: ByteBuf) -> string {
+    let alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+    let n = data.len()
+    let mut out = ""
+    let mut buf = 0
+    let mut bits = 0
+    let mut i = 0
+    while i < n {
+        buf = (buf << 8) | (data.at(i) & 255)
+        bits = bits + 8
+        while bits >= 5 {
+            let idx = (buf >> (bits - 5)) & 31
+            out = out + sub(alpha, idx, idx + 1)
+            bits = bits - 5
+        }
+        i = i + 1
+    }
+    if bits > 0 {
+        let idx = (buf << (5 - bits)) & 31
+        out = out + sub(alpha, idx, idx + 1)
+    }
+    while (len(out) % 8) != 0 {
+        out = out + "="
+    }
+    return out
+}
+
+fn b32_val(ch: i64) -> i64 {
+    if ch >= 65 && ch <= 90 { return ch - 65 }
+    if ch >= 97 && ch <= 122 { return ch - 97 }
+    if ch >= 50 && ch <= 55 { return ch - 24 }
+    return -1
+}
+
+export fn base32_decode(src: string) -> ByteBuf ! string {
+    let raw = ByteBuf.from_str(src)
+    let out = ByteBuf.new()
+    let mut buf = 0
+    let mut bits = 0
+    let mut i = 0
+    while i < raw.len() {
+        let c = raw.at(i)
+        if c == 61 { break } // '='
+        let v = b32_val(c)
+        if v < 0 { return fail("invalid base32 character") }
+        buf = (buf << 5) | v
+        bits = bits + 5
+        if bits >= 8 {
+            out.write_u8((buf >> (bits - 8)) & 255)
+            bits = bits - 8
+        }
+        i = i + 1
+    }
+    return out
+}
+
+/// Base58 encode (Bitcoin alphabet: no `0`, `O`, `I`, `l`).
+export fn base58_encode(data: ByteBuf) -> string {
+    let alpha = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+    let n = data.len()
+    let mut zeros = 0
+    while zeros < n && data.at(zeros) == 0 {
+        zeros = zeros + 1
+    }
+    let digits = List<i64>.new()
+    let mut i = zeros
+    while i < n {
+        let mut carry = data.at(i) & 255
+        let mut j = 0
+        while j < digits.len() {
+            carry = carry + digits.get(j) * 256
+            digits.set(j, carry % 58)
+            carry = carry / 58
+            j = j + 1
+        }
+        while carry > 0 {
+            digits.push(carry % 58)
+            carry = carry / 58
+        }
+        i = i + 1
+    }
+    let mut out = ""
+    let mut z = 0
+    while z < zeros {
+        out = out + "1"
+        z = z + 1
+    }
+    let mut k = digits.len() - 1
+    while k >= 0 {
+        let d = digits.get(k)
+        out = out + sub(alpha, d, d + 1)
+        k = k - 1
+    }
+    return out
+}
+
+export fn base58_decode(src: string) -> ByteBuf ! string {
+    let alpha = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+    let abuf = ByteBuf.from_str(alpha)
+    let raw = ByteBuf.from_str(src)
+    let n = raw.len()
+    let mut zeros = 0
+    while zeros < n && raw.at(zeros) == 49 { // '1'
+        zeros = zeros + 1
+    }
+    let bytes = List<i64>.new()
+    let mut i = zeros
+    while i < n {
+        let ch = raw.at(i)
+        let mut val = -1
+        let mut ai = 0
+        while ai < 58 {
+            if abuf.at(ai) == ch { val = ai; break }
+            ai = ai + 1
+        }
+        if val < 0 { return fail("invalid base58 character") }
+        let mut carry = val
+        let mut j = 0
+        while j < bytes.len() {
+            carry = carry + bytes.get(j) * 58
+            bytes.set(j, carry & 255)
+            carry = carry >> 8
+            j = j + 1
+        }
+        while carry > 0 {
+            bytes.push(carry & 255)
+            carry = carry >> 8
+        }
+        i = i + 1
+    }
+    let out = ByteBuf.new()
+    let mut z = 0
+    while z < zeros {
+        out.write_u8(0)
+        z = z + 1
+    }
+    let mut k = bytes.len() - 1
+    while k >= 0 {
+        out.write_u8(bytes.get(k))
+        k = k - 1
+    }
+    return out
+}
+
+fn is_unreserved(c: i64) -> bool {
+    return (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+        || (c >= 48 && c <= 57) || c == 45 || c == 46 || c == 95 || c == 126
+}
+
+export fn percent_encode(src: string) -> string {
+    let hex = "0123456789ABCDEF"
+    let raw = ByteBuf.from_str(src)
+    let mut out = ""
+    let mut i = 0
+    while i < raw.len() {
+        let c = raw.at(i) & 255
+        if is_unreserved(c) {
+            out = out + sub(src, i, i + 1)
+        } else {
+            let hi = (c >> 4) & 15
+            let lo = c & 15
+            out = out + "%" + sub(hex, hi, hi + 1) + sub(hex, lo, lo + 1)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+export fn percent_decode(src: string) -> string {
+    let raw = ByteBuf.from_str(src)
+    let out = ByteBuf.new()
+    let n = raw.len()
+    let mut i = 0
+    while i < n {
+        let c = raw.at(i)
+        if c == 37 && i + 2 < n {
+            let h1 = hex_char_val(raw.at(i + 1))
+            let h2 = hex_char_val(raw.at(i + 2))
+            if h1 >= 0 && h2 >= 0 {
+                out.write_u8((h1 << 4) | h2)
+                i = i + 3
+                continue
+            }
+        }
+        out.write_u8(c)
+        i = i + 1
+    }
+    return out.to_str()
+}

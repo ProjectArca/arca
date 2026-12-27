@@ -1,0 +1,99 @@
+/// Pure sans-I/O Ethereum RLP (Recursive Length Prefix) codec & EIP-55 address checksum (`pkg/rlp`, `caps = []`).
+
+import { ByteBuf } from "std/bytes"
+import { List } from "std/list"
+import { keccak256 } from "std/crypto/sha"
+import { lower, upper, sub, len, starts_with } from "std/string"
+
+fn encode_length_be(val: i64) -> ByteBuf {
+    let out = ByteBuf.new()
+    if val == 0 {
+        return out
+    }
+    let tmp = ByteBuf.new()
+    let mut v = val
+    while v > 0 {
+        tmp.write_u8(v & 255)
+        v = v >> 8
+    }
+    let mut i = tmp.len() - 1
+    while i >= 0 {
+        out.write_u8(tmp.at(i))
+        i = i - 1
+    }
+    return out
+}
+
+/// RLP-encode a raw byte buffer.
+export fn encode_bytes(data: ByteBuf) -> ByteBuf {
+    let out = ByteBuf.new()
+    let n = data.len()
+    if n == 1 && (data.at(0) & 255) < 128 {
+        out.write_u8(data.at(0) & 255)
+        return out
+    }
+    if n <= 55 {
+        out.write_u8(128 + n)
+        out.append(data)
+        return out
+    }
+    let len_bytes = encode_length_be(n)
+    out.write_u8(183 + len_bytes.len())
+    out.append(len_bytes)
+    out.append(data)
+    return out
+}
+
+export fn encode_str(s: string) -> ByteBuf {
+    return encode_bytes(ByteBuf.from_str(s))
+}
+
+export fn encode_u64(val: i64) -> ByteBuf {
+    return encode_bytes(encode_length_be(val))
+}
+
+/// RLP-encode a list of already-RLP-encoded items.
+export fn encode_list(items: List<ByteBuf>) -> ByteBuf {
+    let payload = ByteBuf.new()
+    let mut i = 0
+    while i < items.len() {
+        payload.append(items.get(i))
+        i = i + 1
+    }
+    let out = ByteBuf.new()
+    let plen = payload.len()
+    if plen <= 55 {
+        out.write_u8(192 + plen)
+        out.append(payload)
+        return out
+    }
+    let len_bytes = encode_length_be(plen)
+    out.write_u8(247 + len_bytes.len())
+    out.append(len_bytes)
+    out.append(payload)
+    return out
+}
+
+/// Compute EIP-55 mixed-case checksummed Ethereum address (`0x...`).
+export fn eip55_checksum(raw_addr: string) -> string {
+    let mut hex_l = lower(raw_addr)
+    if starts_with(hex_l, "0x") {
+        hex_l = sub(hex_l, 2, len(hex_l))
+    }
+    let h = keccak256(ByteBuf.from_str(hex_l)).to_hex()
+    let hb = ByteBuf.from_str(h)
+    let mut out = "0x"
+    let mut i = 0
+    while i < len(hex_l) {
+        let ch = sub(hex_l, i, i + 1)
+        let hc = hb.at(i) & 255
+        let hval = if hc >= 48 && hc <= 57 { hc - 48 } else { hc - 87 }
+        if hval >= 8 {
+            out = out + upper(ch)
+        } else {
+            out = out + ch
+        }
+        i = i + 1
+    }
+    return out
+}

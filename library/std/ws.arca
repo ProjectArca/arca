@@ -1,0 +1,92 @@
+/// Arca Standard RFC 6455 WebSocket Handshake & Frame Codec (`std/ws`, pure sans-I/O).
+
+import { ByteBuf } from "std/bytes"
+import { sha1 } from "std/crypto/sha"
+import { base64_encode } from "std/enc"
+
+/// Compute RFC 6455 `Sec-WebSocket-Accept` response header from client key.
+export fn compute_accept_key(client_key: string) -> string {
+    let guid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+    let digest = sha1(ByteBuf.from_str(client_key + guid))
+    return base64_encode(digest)
+}
+
+/// Build an HTTP/1.1 101 Switching Protocols WebSocket upgrade response.
+export fn handshake_response(client_key: string) -> string {
+    let acc = compute_accept_key(client_key)
+    return `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${acc}\r\n\r\n`
+}
+
+/// Encode an unmasked server-to-client WebSocket frame (`opcode`: 1=text, 2=binary, 8=close, 9=ping, 10=pong).
+export fn encode_frame(opcode: i64, payload: ByteBuf, fin: bool) -> ByteBuf {
+    let out = ByteBuf.new()
+    let b0 = (if fin { 128 } else { 0 }) | (opcode & 15)
+    out.write_u8(b0)
+    let plen = payload.len()
+    if plen <= 125 {
+        out.write_u8(plen)
+    } else if plen <= 65535 {
+        out.write_u8(126)
+        out.write_u16_be(plen)
+    } else {
+        out.write_u8(127)
+        out.write_u32_be(0)
+        out.write_u32_be(plen)
+    }
+    out.append(payload)
+    return out
+}
+
+export fn encode_text_frame(text: string) -> ByteBuf {
+    return encode_frame(1, ByteBuf.from_str(text), true)
+}
+
+export struct WsFrame {
+    fin: bool,
+    opcode: i64,
+    masked: bool,
+    payload: ByteBuf
+}
+
+/// Decode a single WebSocket frame (automatically unmasks client-to-server payloads).
+export fn decode_frame(buf: ByteBuf) -> WsFrame ! string {
+    let n = buf.len()
+    if n < 2 { return fail("truncated websocket frame") }
+    let b0 = buf.at(0) & 255
+    let b1 = buf.at(1) & 255
+    let fin = (b0 & 128) != 0
+    let opcode = b0 & 15
+    let masked = (b1 & 128) != 0
+    let mut plen = b1 & 127
+    let mut off = 2
+    if plen == 126 {
+        if n < 4 { return fail("truncated websocket extended length") }
+        plen = ((buf.at(2) & 255) << 8) | (buf.at(3) & 255)
+        off = 4
+    } else if plen == 127 {
+        if n < 10 { return fail("truncated websocket 64-bit length") }
+        plen = ((buf.at(6) & 255) << 24)
+            | ((buf.at(7) & 255) << 16)
+            | ((buf.at(8) & 255) << 8)
+            | (buf.at(9) & 255)
+        off = 10
+    }
+    let mut mask_off = 0
+    if masked {
+        if off + 4 > n { return fail("truncated websocket mask key") }
+        mask_off = off
+        off = off + 4
+    }
+    if off + plen > n { return fail("truncated websocket payload") }
+    let payload = ByteBuf.new()
+    let mut i = 0
+    while i < plen {
+        let mut b = buf.at(off + i) & 255
+        if masked {
+            b = b ^ (buf.at(mask_off + (i & 3)) & 255)
+        }
+        payload.write_u8(b)
+        i = i + 1
+    }
+    return WsFrame { fin: fin, opcode: opcode, masked: masked, payload: payload }
+}

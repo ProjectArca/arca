@@ -279,6 +279,22 @@ impl CodeGenerator {
             self.emit_air_value(right);
             self.emit(");\n");
             self.var_types.insert(target, "const char*".to_string());
+        } else if matches!(op, BinaryOp::Shl) {
+            self.emit_indent();
+            self.emit(&tn);
+            self.emit(" = (int64_t)((uint64_t)(");
+            self.emit_air_value(left);
+            self.emit(") << (");
+            self.emit_air_value(right);
+            self.emit(" & 63));\n");
+        } else if matches!(op, BinaryOp::Shr) {
+            self.emit_indent();
+            self.emit(&tn);
+            self.emit(" = (int64_t)(");
+            self.emit_air_value(left);
+            self.emit(") >> (");
+            self.emit_air_value(right);
+            self.emit(" & 63);\n");
         } else {
             self.emit_indent();
             self.emit(&tn);

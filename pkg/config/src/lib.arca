@@ -1,0 +1,96 @@
+/// Layered configuration loader (`.env` + TOML + ENV overrides + origin tracking, `pkg/config`).
+
+import { Dict } from "std/dict"
+import { exists, read } from "std/fs"
+import { get as env_get } from "std/env"
+import { len, sub, find, trim, split, split_count, starts_with, ends_with } from "std/string"
+import { parse_flat } from "toml"
+
+export struct Config {
+    values: Dict<string>,
+    origins: Dict<string> // "default" | "dotenv" | "toml" | "env"
+}
+
+export fn config_new() -> Config {
+    return Config {
+        values: Dict<string>.new(),
+        origins: Dict<string>.new()
+    }
+}
+
+export fn set_default(cfg: Config, key: string, val: string) {
+    if !cfg.values.has(key) {
+        cfg.values.set(key, val)
+        cfg.origins.set(key, "default")
+    }
+}
+
+/// Pure `.env` parser supporting comments (`#`), `export KEY=VAL`, and quoted values.
+export fn load_dotenv_str(cfg: Config, text: string) {
+    let n = split_count(text, "\n")
+    let mut i = 0
+    while i < n {
+        let mut line = trim(split(text, "\n", i))
+        if len(line) == 0 || starts_with(line, "#") {
+            i = i + 1
+            continue
+        }
+        if starts_with(line, "export ") {
+            line = trim(sub(line, 7, len(line)))
+        }
+        let eq = find(line, "=")
+        if eq > 0 {
+            let k = trim(sub(line, 0, eq))
+            let mut v = trim(sub(line, eq + 1, len(line)))
+            if len(v) >= 2 && ((starts_with(v, "\"") && ends_with(v, "\"")) || (starts_with(v, "'") && ends_with(v, "'"))) {
+                v = sub(v, 1, len(v) - 1)
+            }
+            cfg.values.set(k, v)
+            cfg.origins.set(k, "dotenv")
+        }
+        i = i + 1
+    }
+}
+
+export fn load_toml_str(cfg: Config, text: string) {
+    let flat = parse_flat(text)
+    let mut i = 0
+    while i < flat.len() {
+        let k = flat.key_at(i)
+        cfg.values.set(k, flat.val_at(i))
+        cfg.origins.set(k, "toml")
+        i = i + 1
+    }
+}
+
+export fn load_dotenv_file(cfg: Config, path: string) -> bool needs { Fs } {
+    if !exists(path) { return false }
+    load_dotenv_str(cfg, read(path))
+    return true
+}
+
+export fn load_toml_file(cfg: Config, path: string) -> bool needs { Fs } {
+    if !exists(path) { return false }
+    load_toml_str(cfg, read(path))
+    return true
+}
+
+export fn override_from_env(cfg: Config, key: string, env_name: string) -> bool needs { Env } {
+    let v = env_get(env_name)
+    if len(v) > 0 {
+        cfg.values.set(key, v)
+        cfg.origins.set(key, "env")
+        return true
+    }
+    return false
+}
+
+export fn get(cfg: Config, key: string, fallback: string) -> string {
+    if cfg.values.has(key) { return cfg.values.get(key) }
+    return fallback
+}
+
+export fn origin(cfg: Config, key: string) -> string {
+    if cfg.origins.has(key) { return cfg.origins.get(key) }
+    return "missing"
+}
