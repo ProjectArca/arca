@@ -52,7 +52,8 @@ import {
 
 export struct ReactPaintResult {
     hover_id: i64,
-    clicked_id: i64
+    clicked_id: i64,
+    content_h: f64
 }
 
 fn font_face_for(weight: i64, family: i64) -> i64 {
@@ -142,13 +143,34 @@ fn paint_boxes(
             let knob_sz = b.h - 4.0
             let kx = node.checked ? (b.x + b.w - knob_sz - 2.0) : (b.x + 2.0)
             push_quad(win, kx, b.y + 2.0, knob_sz, knob_sz, knob_sz * 0.5, 0xFFFFFFFF)
+        } else if str_eq(node.tag, "ProgressBar") {
+            let pct = node.progress < 0.0 ? 0.0 : (node.progress > 1.0 ? 1.0 : node.progress)
+            let fw = b.w * pct
+            if fw > 1.0 {
+                push_quad(win, b.x, b.y, fw, b.h, radius, txt_rgba)
+            }
         } else if str_eq(node.tag, "Image") && node.tex_id >= 0 {
-            draw_tex(win, node.tex_id, b.x, b.y, b.w, b.h, 0xFFFFFFFF)
-        } else if (str_eq(node.tag, "Icon") || str_eq(node.tag, "IconButton")) && str_len(node.icon) > 0 {
-            let iid = icon_lookup(node.icon)
+            if node.img_w > 0 && node.img_h > 0 {
+                let fw = to_f64(node.img_w)
+                let fh = to_f64(node.img_h)
+                let sx = (b.w - 16.0) / fw
+                let sy = (b.h - 16.0) / fh
+                let fit = sx < sy ? sx : sy
+                let base_sc = fit < 1.0 ? fit : 1.0
+                let eff_sc = base_sc * (node.zoom > 0.05 ? node.zoom : 1.0)
+                let dw = fw * eff_sc
+                let dh = fh * eff_sc
+                let dx = b.x + (b.w - dw) * 0.5
+                let dy = b.y + (b.h - dh) * 0.5
+                draw_tex(win, node.tex_id, dx, dy, dw, dh, 0xFFFFFFFF)
+            } else {
+                draw_tex(win, node.tex_id, b.x, b.y, b.w, b.h, 0xFFFFFFFF)
+            }
+        } else if str_eq(node.tag, "Icon") || str_eq(node.tag, "IconButton") {
+            let iid = node.icon_id >= 0 ? node.icon_id : (str_len(node.icon) > 0 ? icon_lookup(node.icon) : -1)
             if iid >= 0 {
                 let isz = b.w < b.h ? b.w : b.h
-                let draw_sz = str_eq(node.tag, "IconButton") ? (isz - 14.0) : isz
+                let draw_sz = str_eq(node.tag, "IconButton") ? (isz - 12.0) : isz
                 let ix = b.x + (b.w - draw_sz) * 0.5
                 let iy = b.y + (b.h - draw_sz) * 0.5
                 draw_icon(win, iid, ix, iy, draw_sz, txt_rgba)
@@ -167,18 +189,25 @@ fn paint_boxes(
                 let caret_x = tx + to_f64(str_len(node.value)) * fs * 0.54
                 push_quad(win, caret_x, ty, 1.5, fs + 2.0, 0.0, tw_resolve_color(-12, theme))
             }
-        } else if str_len(node.text) > 0 {
-            let tx = b.x + pl
-            let ty = (str_eq(node.tag, "Button") || str_eq(node.tag, "Badge") || str_eq(node.tag, "Select") || str_eq(node.tag, "Avatar"))
-                ? (b.y + (b.h - fs) * 0.5 - 1.0)
-                : (b.y + pt)
-            if str_eq(node.tag, "Markdown") || str_eq(node.tag, "CodeBlock") {
-                let _ = draw_text_wrapped(win, node.text, tx, ty, b.w - pl * 2.0, fs, face, fs * 1.45, txt_rgba)
-            } else {
-                draw_text(win, node.text, tx, ty, fs, face, txt_rgba)
-                if tw.underline || (is_hov && tw.hover_underline) {
-                    let uw = to_f64(str_len(node.text)) * fs * 0.54
-                    push_quad(win, tx, ty + fs + 1.0, uw, 1.0, 0.0, txt_rgba)
+        } else if str_len(node.text) > 0 || (str_eq(node.tag, "Button") && node.icon_id >= 0) {
+            let mut tx = b.x + pl
+            if str_eq(node.tag, "Button") && node.icon_id >= 0 {
+                let isz = fs + 1.0
+                draw_icon(win, node.icon_id, tx, b.y + (b.h - isz) * 0.5, isz, txt_rgba)
+                tx = tx + isz + 6.0
+            }
+            if str_len(node.text) > 0 {
+                let ty = (str_eq(node.tag, "Button") || str_eq(node.tag, "Badge") || str_eq(node.tag, "Select") || str_eq(node.tag, "Avatar"))
+                    ? (b.y + (b.h - fs) * 0.5 - 1.0)
+                    : (b.y + pt)
+                if str_eq(node.tag, "Markdown") || str_eq(node.tag, "CodeBlock") {
+                    let _ = draw_text_wrapped(win, node.text, tx, ty, b.w - pl * 2.0, fs, face, fs * 1.45, txt_rgba)
+                } else {
+                    draw_text(win, node.text, tx, ty, fs, face, txt_rgba)
+                    if tw.underline || (is_hov && tw.hover_underline) {
+                        let uw = to_f64(str_len(node.text)) * fs * 0.54
+                        push_quad(win, tx, ty + fs + 1.0, uw, 1.0, 0.0, txt_rgba)
+                    }
                 }
             }
         }
@@ -207,6 +236,15 @@ export fn paint_react_region(
     icon_lookup: (string) -> i64
 ) -> ReactPaintResult needs { Ui } {
     let boxes = react_layout_region(root, rx, ry, rw, rh)
+    let mut max_bottom = ry
+    let mut bi = 0
+    while bi < boxes.len() {
+        let bx = boxes.get(bi)
+        if bx.y + bx.h > max_bottom {
+            max_bottom = bx.y + bx.h
+        }
+        bi = bi + 1
+    }
     let hover_id = paint_boxes(win, boxes, mx, my, mouse_down, theme, icon_lookup)
     let mut clicked_id = -1
     if clicked && hover_id >= 0 {
@@ -216,7 +254,7 @@ export fn paint_react_region(
         clicked_id = hover_id
         react_dispatch_right_click(hover_id)
     }
-    return ReactPaintResult { hover_id: hover_id, clicked_id: clicked_id }
+    return ReactPaintResult { hover_id: hover_id, clicked_id: clicked_id, content_h: max_bottom - ry }
 }
 
 /// Mount a root `.arcax` component into a native macOS Metal desktop window with a

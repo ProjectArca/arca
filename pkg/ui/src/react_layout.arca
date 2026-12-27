@@ -89,13 +89,14 @@ fn measure_intrinsic_w(el_id: i64, avail_w: f64) -> f64 {
         return clamp_size(min2(tw_est, avail_w), tw.min_w, tw.max_w)
     }
     if str_eq(node.tag, "Button") && el_children_len(node.children_handle) == 0 {
-        let tw_est = estimate_text_w(node.text, tw.font_size) + pl + pr
+        let icon_extra = node.icon_id >= 0 ? 20.0 : 0.0
+        let tw_est = estimate_text_w(node.text, tw.font_size) + pl + pr + icon_extra
         return clamp_size(tw_est, tw.min_w, tw.max_w)
     }
     if str_eq(node.tag, "Icon") || str_eq(node.tag, "IconButton") || str_eq(node.tag, "Switch") || str_eq(node.tag, "Avatar") {
         return clamp_size(max2(tw.w, 24.0), tw.min_w, tw.max_w)
     }
-    if str_eq(node.tag, "Input") || str_eq(node.tag, "TextArea") || str_eq(node.tag, "Divider") || str_eq(node.tag, "Markdown") || str_eq(node.tag, "CodeBlock") {
+    if str_eq(node.tag, "Input") || str_eq(node.tag, "TextArea") || str_eq(node.tag, "Divider") || str_eq(node.tag, "ProgressBar") || str_eq(node.tag, "Markdown") || str_eq(node.tag, "CodeBlock") {
         return clamp_size(avail_w, tw.min_w, tw.max_w)
     }
 

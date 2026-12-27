@@ -16,22 +16,38 @@ import {
     noop_f64
 } from "react"
 
+fn apply_overrides(base: TwStyle, bgColor: i64, fgColor: i64, borderColor: i64, w: f64, h: f64) -> TwStyle {
+    let mut out = base
+    if bgColor != 0 { out.bg = bgColor }
+    if fgColor != 0 { out.text_color = fgColor }
+    if borderColor != 0 { out.border_color = borderColor }
+    if w >= 0.0 { out.w = w }
+    if h >= 0.0 { out.h = h }
+    return out
+}
+
 export fn View(
     className: string = "",
     tw: TwStyle = tw_empty(),
     key: string = "",
     active: bool = false,
     disabled: bool = false,
+    bgColor: i64 = 0,
+    fgColor: i64 = 0,
+    borderColor: i64 = 0,
+    w: f64 = -1.0,
+    h: f64 = -1.0,
     onClick: () -> void = noop,
     onDoubleClick: () -> void = noop,
     onRightClick: () -> void = noop,
     children: i64 = 0
 ) -> Element {
+    let merged = apply_overrides(tw, bgColor, fgColor, borderColor, w, h)
     return el_create(
         "View",
         key: key,
         className: className,
-        tw: tw,
+        tw: merged,
         children: children,
         active: active,
         disabled: disabled,
@@ -47,6 +63,11 @@ export fn Row(
     key: string = "",
     active: bool = false,
     disabled: bool = false,
+    bgColor: i64 = 0,
+    fgColor: i64 = 0,
+    borderColor: i64 = 0,
+    w: f64 = -1.0,
+    h: f64 = -1.0,
     onClick: () -> void = noop,
     onDoubleClick: () -> void = noop,
     onRightClick: () -> void = noop,
@@ -55,7 +76,7 @@ export fn Row(
     let mut base = tw_empty()
     base.display = 1
     base.flex_dir = 1
-    let merged = tw_merge(base, tw)
+    let merged = apply_overrides(tw_merge(base, tw), bgColor, fgColor, borderColor, w, h)
     return el_create(
         "Row",
         key: key,
@@ -76,6 +97,11 @@ export fn Col(
     key: string = "",
     active: bool = false,
     disabled: bool = false,
+    bgColor: i64 = 0,
+    fgColor: i64 = 0,
+    borderColor: i64 = 0,
+    w: f64 = -1.0,
+    h: f64 = -1.0,
     onClick: () -> void = noop,
     onDoubleClick: () -> void = noop,
     onRightClick: () -> void = noop,
@@ -84,7 +110,7 @@ export fn Col(
     let mut base = tw_empty()
     base.display = 1
     base.flex_dir = 2
-    let merged = tw_merge(base, tw)
+    let merged = apply_overrides(tw_merge(base, tw), bgColor, fgColor, borderColor, w, h)
     return el_create(
         "Col",
         key: key,
@@ -163,18 +189,22 @@ export fn Text(
     className: string = "",
     tw: TwStyle = tw_empty(),
     key: string = "",
+    fgColor: i64 = 0,
     onClick: () -> void = noop
 ) -> Element {
     let mut base = tw_empty()
     base.font_size = 13.0
     base.font_weight = 400
     base.text_color = -15
-    return el_create("Text", key: key, text: text, className: className, tw: tw_merge(base, tw), onClick: onClick)
+    let merged = apply_overrides(tw_merge(base, tw), 0, fgColor, 0, -1.0, -1.0)
+    return el_create("Text", key: key, text: text, className: className, tw: merged, onClick: onClick)
 }
 
 export fn Icon(
     name: string = "",
+    iconId: i64 = -1,
     size: f64 = 16.0,
+    fgColor: i64 = 0,
     className: string = "",
     tw: TwStyle = tw_empty(),
     key: string = ""
@@ -183,22 +213,32 @@ export fn Icon(
     base.w = size
     base.h = size
     base.text_color = -16
-    return el_create("Icon", key: key, icon: name, className: className, tw: tw_merge(base, tw))
+    let merged = apply_overrides(tw_merge(base, tw), 0, fgColor, 0, -1.0, -1.0)
+    return el_create("Icon", key: key, icon: name, icon_id: iconId, className: className, tw: merged)
 }
 
 export fn Image(
     src: string = "",
     texId: i64 = -1,
+    imgW: i64 = 0,
+    imgH: i64 = 0,
+    zoom: f64 = 1.0,
+    w: f64 = -1.0,
+    h: f64 = -1.0,
     className: string = "",
     tw: TwStyle = tw_empty(),
     key: string = "",
     onClick: () -> void = noop
 ) -> Element {
-    return el_create("Image", key: key, src: src, tex_id: texId, className: className, tw: tw, onClick: onClick)
+    let merged = apply_overrides(tw, 0, 0, 0, w, h)
+    return el_create("Image", key: key, src: src, tex_id: texId, img_w: imgW, img_h: imgH, zoom: zoom, className: className, tw: merged, onClick: onClick)
 }
 
 export fn Badge(
     label: string = "",
+    bgColor: i64 = 0,
+    fgColor: i64 = 0,
+    borderColor: i64 = 0,
     className: string = "",
     tw: TwStyle = tw_empty(),
     key: string = ""
@@ -215,7 +255,24 @@ export fn Badge(
     base.font_size = 11.0
     base.font_weight = 500
     base.text_color = -16
-    return el_create("Badge", key: key, text: label, className: className, tw: tw_merge(base, tw))
+    let merged = apply_overrides(tw_merge(base, tw), bgColor, fgColor, borderColor, -1.0, -1.0)
+    return el_create("Badge", key: key, text: label, className: className, tw: merged)
+}
+
+export fn ProgressBar(
+    value: f64 = 0.0,
+    fillColor: i64 = -12,
+    className: string = "",
+    tw: TwStyle = tw_empty(),
+    key: string = ""
+) -> Element {
+    let mut base = tw_empty()
+    base.w = -2.0
+    base.h = 6.0
+    base.radius = 9999.0
+    base.bg = -9
+    base.text_color = fillColor
+    return el_create("ProgressBar", key: key, progress: value, className: className, tw: tw_merge(base, tw))
 }
 
 export fn Avatar(
@@ -272,6 +329,12 @@ export fn CodeBlock(
 
 export fn Button(
     label: string = "",
+    iconId: i64 = -1,
+    bgColor: i64 = 0,
+    fgColor: i64 = 0,
+    borderColor: i64 = 0,
+    w: f64 = -1.0,
+    h: f64 = -1.0,
     className: string = "",
     tw: TwStyle = tw_empty(),
     key: string = "",
@@ -300,12 +363,14 @@ export fn Button(
     base.font_weight = 500
     base.text_color = -15
     base.cursor = 1
+    let merged = apply_overrides(tw_merge(base, tw), bgColor, fgColor, borderColor, w, h)
     return el_create(
         "Button",
         key: key,
         text: label,
+        icon_id: iconId,
         className: className,
-        tw: tw_merge(base, tw),
+        tw: merged,
         children: children,
         active: active,
         disabled: disabled,
@@ -316,7 +381,11 @@ export fn Button(
 
 export fn IconButton(
     icon: string = "",
+    iconId: i64 = -1,
     size: f64 = 16.0,
+    bgColor: i64 = 0,
+    fgColor: i64 = 0,
+    borderColor: i64 = 0,
     className: string = "",
     tw: TwStyle = tw_empty(),
     key: string = "",
@@ -332,12 +401,14 @@ export fn IconButton(
     base.hover_bg = -7
     base.text_color = -16
     base.cursor = 1
+    let merged = apply_overrides(tw_merge(base, tw), bgColor, fgColor, borderColor, -1.0, -1.0)
     return el_create(
         "IconButton",
         key: key,
         icon: icon,
+        icon_id: iconId,
         className: className,
-        tw: tw_merge(base, tw),
+        tw: merged,
         active: active,
         disabled: disabled,
         onClick: onClick,
