@@ -8,6 +8,7 @@ test_caps = []
 allow_ffi = true
 
 [dependencies]
+react = { source = "arca" }
 ui = { source = "arca" }
 
 [c_sources]

@@ -1,0 +1,402 @@
+/// Dynamic Tailwind Runtime Parser (LRU-cached), `cn()` helper, and Dark/Light Theme Tokens (`caps = []`).
+///
+/// Static `className="..."` strings are compiled AOT by the compiler into `TwStyle` structs
+/// (zero runtime parsing). Dynamic `className={cn(...)}` strings are parsed once and cached
+/// in a persistent `HeapMap<TwStyle>`.
+
+import { HeapMap, rt_slot_get, rt_slot_set } from "std/cell"
+import { len as str_len, sub as str_sub, find as str_find, eq as str_eq } from "std/string"
+import { TwStyle, tw_empty, tw_merge } from "react"
+
+fn slot_tw_cache() -> i64 { return 30 }
+
+export struct Theme {
+    is_dark: bool,
+    bg: i64,
+    surface: i64,
+    elevated: i64,
+    modal: i64,
+    sidebar: i64,
+    rail: i64,
+    hover: i64,
+    active: i64,
+    pill: i64,
+    input: i64,
+    backdrop: i64,
+    accent: i64,
+    accent_hover: i64,
+    accent_soft: i64,
+    primary: i64,
+    secondary: i64,
+    muted: i64,
+    white: i64,
+    subtle: i64,
+    strong: i64,
+    success: i64,
+    warning: i64,
+    danger: i64,
+    info: i64
+}
+
+export fn dark_theme() -> Theme {
+    return Theme {
+        is_dark: true,
+        bg: 0x09090BFF,
+        surface: 0x111114FF,
+        elevated: 0x16161AFF,
+        modal: 0x141418FF,
+        sidebar: 0x0D0D10FF,
+        rail: 0x0A0A0DFF,
+        hover: 0x1E1E24FF,
+        active: 0x25252EFF,
+        pill: 0x1A1A20FF,
+        input: 0x121216FF,
+        backdrop: 0x00000099,
+        accent: 0x3B82F6FF,
+        accent_hover: 0x2563EBFF,
+        accent_soft: 0x3B82F626,
+        primary: 0xF4F4F5FF,
+        secondary: 0xA1A1AAFF,
+        muted: 0x71717AFF,
+        white: 0xFFFFFFFF,
+        subtle: 0x27272AFF,
+        strong: 0x3F3F46FF,
+        success: 0x22C55EFF,
+        warning: 0xF59E0BFF,
+        danger: 0xEF4444FF,
+        info: 0x60A5FAFF
+    }
+}
+
+export fn light_theme() -> Theme {
+    return Theme {
+        is_dark: false,
+        bg: 0xFAFAFBFF,
+        surface: 0xFFFFFFFF,
+        elevated: 0xFFFFFFFF,
+        modal: 0xFFFFFFFF,
+        sidebar: 0xF4F4F6FF,
+        rail: 0xEFEFF2FF,
+        hover: 0xE8E8EEFF,
+        active: 0xDFDFE7FF,
+        pill: 0xEDEDf2FF,
+        input: 0xFFFFFFFF,
+        backdrop: 0x09090B66,
+        accent: 0x2563EBFF,
+        accent_hover: 0x1D4ED8FF,
+        accent_soft: 0x2563EB1F,
+        primary: 0x18181BFF,
+        secondary: 0x52525BFF,
+        muted: 0x71717AFF,
+        white: 0xFFFFFFFF,
+        subtle: 0xE4E4E7FF,
+        strong: 0xD4D4D8FF,
+        success: 0x16A34AFF,
+        warning: 0xD97706FF,
+        danger: 0xDC2626FF,
+        info: 0x2563EBFF
+    }
+}
+
+/// Resolve a packed `TwStyle` color value (`0` = unset, negative = semantic token, positive = RGBA).
+export fn tw_resolve_color(code: i64, theme: Theme) -> i64 {
+    if code == 0 { return 0 }
+    if code > 0 { return code }
+    if code == -1 { return theme.bg }
+    if code == -2 { return theme.surface }
+    if code == -3 { return theme.elevated }
+    if code == -4 { return theme.modal }
+    if code == -5 { return theme.sidebar }
+    if code == -6 { return theme.rail }
+    if code == -7 { return theme.hover }
+    if code == -8 { return theme.active }
+    if code == -9 { return theme.pill }
+    if code == -10 { return theme.input }
+    if code == -11 { return theme.backdrop }
+    if code == -12 { return theme.accent }
+    if code == -13 { return theme.accent_hover }
+    if code == -14 { return theme.accent_soft }
+    if code == -15 { return theme.primary }
+    if code == -16 { return theme.secondary }
+    if code == -17 { return theme.muted }
+    if code == -18 { return theme.white }
+    if code == -19 { return theme.subtle }
+    if code == -20 { return theme.strong }
+    if code == -21 { return theme.success }
+    if code == -22 { return theme.warning }
+    if code == -23 { return theme.danger }
+    if code == -24 { return theme.info }
+    if code == -25 { return 0 }
+    return 0
+}
+
+/// Compose Tailwind class strings cleanly, omitting empty segments.
+export fn cn(a: string, b: string) -> string {
+    if str_len(a) == 0 { return b }
+    if str_len(b) == 0 { return a }
+    return `${a} ${b}`
+}
+
+export fn cn3(a: string, b: string, c: string) -> string {
+    return cn(cn(a, b), c)
+}
+
+export fn cn4(a: string, b: string, c: string, d: string) -> string {
+    return cn(cn3(a, b, c), d)
+}
+
+fn ensure_tw_cache() -> HeapMap<TwStyle> {
+    let h = rt_slot_get(slot_tw_cache())
+    if h != 0 {
+        return HeapMap<TwStyle>.from_handle(h)
+    }
+    let m = HeapMap<TwStyle>.new()
+    rt_slot_set(slot_tw_cache(), m.handle)
+    return m
+}
+
+fn parse_tw_color_name(base: string) -> i64 {
+    if str_eq(base, "bg") { return -1 }
+    if str_eq(base, "surface") { return -2 }
+    if str_eq(base, "elevated") { return -3 }
+    if str_eq(base, "modal") { return -4 }
+    if str_eq(base, "sidebar") { return -5 }
+    if str_eq(base, "rail") { return -6 }
+    if str_eq(base, "hover") { return -7 }
+    if str_eq(base, "active") { return -8 }
+    if str_eq(base, "pill") { return -9 }
+    if str_eq(base, "input") { return -10 }
+    if str_eq(base, "backdrop") { return -11 }
+    if str_eq(base, "accent") { return -12 }
+    if str_eq(base, "accent-hover") { return -13 }
+    if str_eq(base, "accent-soft") { return -14 }
+    if str_eq(base, "primary") { return -15 }
+    if str_eq(base, "secondary") { return -16 }
+    if str_eq(base, "muted") { return -17 }
+    if str_eq(base, "white") { return 0xFFFFFFFF }
+    if str_eq(base, "black") { return 0x000000FF }
+    if str_eq(base, "subtle") { return -19 }
+    if str_eq(base, "strong") { return -20 }
+    if str_eq(base, "success") { return -21 }
+    if str_eq(base, "warning") { return -22 }
+    if str_eq(base, "danger") { return -23 }
+    if str_eq(base, "info") { return -24 }
+    if str_eq(base, "transparent") { return -25 }
+    if str_eq(base, "zinc-950") { return 0x09090BFF }
+    if str_eq(base, "zinc-900") { return 0x18181BFF }
+    if str_eq(base, "zinc-800") { return 0x27272AFF }
+    if str_eq(base, "zinc-700") { return 0x3F3F46FF }
+    if str_eq(base, "zinc-500") { return 0x71717AFF }
+    if str_eq(base, "zinc-400") { return 0xA1A1AAFF }
+    if str_eq(base, "zinc-200") { return 0xE4E4E7FF }
+    if str_eq(base, "zinc-100") { return 0xF4F4F5FF }
+    if str_eq(base, "blue-500") { return 0x3B82F6FF }
+    if str_eq(base, "blue-600") { return 0x2563EBFF }
+    if str_eq(base, "emerald-500") || str_eq(base, "green-500") { return 0x22C55EFF }
+    if str_eq(base, "amber-500") { return 0xF59E0BFF }
+    if str_eq(base, "red-500") { return 0xEF4444FF }
+    if str_eq(base, "violet-500") { return 0x8B5CF6FF }
+    return 0
+}
+
+fn parse_tw_scale(s: string) -> f64 {
+    if str_eq(s, "px") { return 1.0 }
+    if str_eq(s, "full") { return -2.0 }
+    if str_eq(s, "screen") { return -3.0 }
+    if str_eq(s, "auto") { return -4.0 }
+    if str_eq(s, "0") { return 0.0 }
+    if str_eq(s, "0.5") { return 2.0 }
+    if str_eq(s, "1") { return 4.0 }
+    if str_eq(s, "1.5") { return 6.0 }
+    if str_eq(s, "2") { return 8.0 }
+    if str_eq(s, "2.5") { return 10.0 }
+    if str_eq(s, "3") { return 12.0 }
+    if str_eq(s, "3.5") { return 14.0 }
+    if str_eq(s, "4") { return 16.0 }
+    if str_eq(s, "5") { return 20.0 }
+    if str_eq(s, "6") { return 24.0 }
+    if str_eq(s, "7") { return 28.0 }
+    if str_eq(s, "8") { return 32.0 }
+    if str_eq(s, "9") { return 36.0 }
+    if str_eq(s, "10") { return 40.0 }
+    if str_eq(s, "11") { return 44.0 }
+    if str_eq(s, "12") { return 48.0 }
+    if str_eq(s, "14") { return 56.0 }
+    if str_eq(s, "16") { return 64.0 }
+    if str_eq(s, "20") { return 80.0 }
+    if str_eq(s, "24") { return 96.0 }
+    if str_eq(s, "32") { return 128.0 }
+    if str_eq(s, "48") { return 192.0 }
+    if str_eq(s, "64") { return 256.0 }
+    if str_eq(s, "72") { return 288.0 }
+    if str_eq(s, "80") { return 320.0 }
+    let slen = str_len(s)
+    if slen >= 3 && str_eq(str_sub(s, 0, 1), "[") && str_eq(str_sub(s, slen - 1, 1), "]") {
+        let mut inner = str_sub(s, 1, slen - 2)
+        let ilen = str_len(inner)
+        if ilen >= 2 && str_eq(str_sub(inner, ilen - 2, 2), "px") {
+            inner = str_sub(inner, 0, ilen - 2)
+        }
+        return parse_f64(inner)
+    }
+    let parsed = parse_f64(s)
+    if parsed > 0.0 {
+        return parsed * 4.0
+    }
+    return -1.0
+}
+
+fn apply_tw_token(tw: TwStyle, tok: string) -> TwStyle {
+    let mut out = tw
+    let tlen = str_len(tok)
+    if tlen == 0 { return out }
+
+    if tlen > 6 && str_eq(str_sub(tok, 0, 6), "hover:") {
+        let rest = str_sub(tok, 6, tlen - 6)
+        let rlen = str_len(rest)
+        if rlen > 3 && str_eq(str_sub(rest, 0, 3), "bg-") {
+            out.hover_bg = parse_tw_color_name(str_sub(rest, 3, rlen - 3))
+        } else if rlen > 5 && str_eq(str_sub(rest, 0, 5), "text-") {
+            out.hover_text_color = parse_tw_color_name(str_sub(rest, 5, rlen - 5))
+        } else if rlen > 7 && str_eq(str_sub(rest, 0, 7), "border-") {
+            out.hover_border_color = parse_tw_color_name(str_sub(rest, 7, rlen - 7))
+        } else if str_eq(rest, "underline") {
+            out.hover_underline = true
+        }
+        return out
+    }
+
+    if str_eq(tok, "flex") { out.display = 1; return out }
+    if str_eq(tok, "hidden") { out.display = 2; return out }
+    if str_eq(tok, "flex-row") { out.display = 1; out.flex_dir = 1; return out }
+    if str_eq(tok, "flex-col") { out.display = 1; out.flex_dir = 2; return out }
+    if str_eq(tok, "flex-1") || str_eq(tok, "grow") { out.flex_grow = 1.0; return out }
+    if str_eq(tok, "flex-none") { out.flex_grow = 0.0; return out }
+    if str_eq(tok, "shrink-0") { out.flex_shrink = 0.0; return out }
+    if str_eq(tok, "items-start") { out.align_items = 1; return out }
+    if str_eq(tok, "items-center") { out.align_items = 2; return out }
+    if str_eq(tok, "items-end") { out.align_items = 3; return out }
+    if str_eq(tok, "items-stretch") { out.align_items = 4; return out }
+    if str_eq(tok, "justify-start") { out.justify = 1; return out }
+    if str_eq(tok, "justify-center") { out.justify = 2; return out }
+    if str_eq(tok, "justify-end") { out.justify = 3; return out }
+    if str_eq(tok, "justify-between") { out.justify = 4; return out }
+    if str_eq(tok, "overflow-hidden") { out.overflow = 1; return out }
+    if str_eq(tok, "overflow-auto") || str_eq(tok, "overflow-y-auto") { out.overflow = 2; return out }
+    if str_eq(tok, "relative") { out.position = 1; return out }
+    if str_eq(tok, "absolute") || str_eq(tok, "fixed") { out.position = 2; return out }
+    if str_eq(tok, "inset-0") { out.top = 0.0; out.right = 0.0; out.bottom = 0.0; out.left = 0.0; return out }
+    if str_eq(tok, "border") { out.border_w = 1.0; return out }
+    if str_eq(tok, "border-0") { out.border_w = 0.0; return out }
+    if str_eq(tok, "border-2") { out.border_w = 2.0; return out }
+    if str_eq(tok, "border-t") { out.border_top_w = 1.0; return out }
+    if str_eq(tok, "border-r") { out.border_right_w = 1.0; return out }
+    if str_eq(tok, "border-b") { out.border_bottom_w = 1.0; return out }
+    if str_eq(tok, "border-l") { out.border_left_w = 1.0; return out }
+    if str_eq(tok, "rounded-none") { out.radius = 0.0; return out }
+    if str_eq(tok, "rounded-sm") { out.radius = 4.0; return out }
+    if str_eq(tok, "rounded") || str_eq(tok, "rounded-md") { out.radius = 6.0; return out }
+    if str_eq(tok, "rounded-lg") { out.radius = 8.0; return out }
+    if str_eq(tok, "rounded-xl") { out.radius = 12.0; return out }
+    if str_eq(tok, "rounded-2xl") { out.radius = 16.0; return out }
+    if str_eq(tok, "rounded-full") { out.radius = 9999.0; return out }
+    if str_eq(tok, "text-2xs") { out.font_size = 10.0; return out }
+    if str_eq(tok, "text-xs") { out.font_size = 11.5; return out }
+    if str_eq(tok, "text-sm") { out.font_size = 13.0; return out }
+    if str_eq(tok, "text-base") { out.font_size = 14.0; return out }
+    if str_eq(tok, "text-lg") { out.font_size = 16.0; return out }
+    if str_eq(tok, "text-xl") { out.font_size = 18.0; return out }
+    if str_eq(tok, "font-normal") { out.font_weight = 400; return out }
+    if str_eq(tok, "font-medium") { out.font_weight = 500; return out }
+    if str_eq(tok, "font-semibold") { out.font_weight = 600; return out }
+    if str_eq(tok, "font-bold") { out.font_weight = 700; return out }
+    if str_eq(tok, "font-sans") { out.font_family = 1; return out }
+    if str_eq(tok, "font-mono") { out.font_family = 2; return out }
+    if str_eq(tok, "truncate") { out.truncate = true; return out }
+    if str_eq(tok, "underline") { out.underline = true; return out }
+    if str_eq(tok, "cursor-pointer") { out.cursor = 1; return out }
+    if str_eq(tok, "cursor-text") { out.cursor = 2; return out }
+
+    if tlen > 2 && str_eq(str_sub(tok, 0, 2), "p-") {
+        let v = parse_tw_scale(str_sub(tok, 2, tlen - 2))
+        if v >= 0.0 { out.pt = v; out.pr = v; out.pb = v; out.pl = v }
+        return out
+    }
+    if tlen > 3 && str_eq(str_sub(tok, 0, 3), "px-") {
+        let v = parse_tw_scale(str_sub(tok, 3, tlen - 3))
+        if v >= 0.0 { out.pl = v; out.pr = v }
+        return out
+    }
+    if tlen > 3 && str_eq(str_sub(tok, 0, 3), "py-") {
+        let v = parse_tw_scale(str_sub(tok, 3, tlen - 3))
+        if v >= 0.0 { out.pt = v; out.pb = v }
+        return out
+    }
+    if tlen > 4 && str_eq(str_sub(tok, 0, 4), "gap-") {
+        let v = parse_tw_scale(str_sub(tok, 4, tlen - 4))
+        if v >= 0.0 { out.gap = v }
+        return out
+    }
+    if tlen > 2 && str_eq(str_sub(tok, 0, 2), "w-") {
+        out.w = parse_tw_scale(str_sub(tok, 2, tlen - 2))
+        return out
+    }
+    if tlen > 2 && str_eq(str_sub(tok, 0, 2), "h-") {
+        out.h = parse_tw_scale(str_sub(tok, 2, tlen - 2))
+        return out
+    }
+    if tlen > 3 && str_eq(str_sub(tok, 0, 3), "bg-") {
+        let c = parse_tw_color_name(str_sub(tok, 3, tlen - 3))
+        if c != 0 { out.bg = c }
+        return out
+    }
+    if tlen > 5 && str_eq(str_sub(tok, 0, 5), "text-") {
+        let c = parse_tw_color_name(str_sub(tok, 5, tlen - 5))
+        if c != 0 { out.text_color = c }
+        return out
+    }
+    if tlen > 7 && str_eq(str_sub(tok, 0, 7), "border-") {
+        let c = parse_tw_color_name(str_sub(tok, 7, tlen - 7))
+        if c != 0 { out.border_color = c }
+        return out
+    }
+    return out
+}
+
+/// Parse a dynamic Tailwind class string with persistent caching.
+export fn tw_parse_cached(raw: string) -> TwStyle {
+    if str_len(raw) == 0 {
+        return tw_empty()
+    }
+    let cache = ensure_tw_cache()
+    if cache.has(raw) {
+        return cache.get(raw)
+    }
+    let mut tw = tw_empty()
+    let total = str_len(raw)
+    let mut start = 0
+    while start < total {
+        let rest = str_sub(raw, start, total - start)
+        let sp = str_find(rest, " ")
+        if sp < 0 {
+            tw = apply_tw_token(tw, rest)
+            start = total
+        } else {
+            if sp > 0 {
+                tw = apply_tw_token(tw, str_sub(rest, 0, sp))
+            }
+            start = start + sp + 1
+        }
+    }
+    cache.set(raw, tw)
+    return tw
+}
+
+/// Fast path: returns AOT `tw` immediately if `class_name` is empty; otherwise overlays
+/// cached dynamic Tailwind utilities on top of `tw`.
+export fn tw_effective(tw: TwStyle, class_name: string) -> TwStyle {
+    if str_len(class_name) == 0 {
+        return tw
+    }
+    return tw_merge(tw, tw_parse_cached(class_name))
+}

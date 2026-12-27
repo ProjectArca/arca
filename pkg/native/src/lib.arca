@@ -193,3 +193,4 @@ export fn proc_stream_status(h: i64) -> i64 needs { Process } { return arca_nati
 export fn proc_stream_close(h: i64) needs { Process } { arca_native_proc_stream_close(h) }
 
 export * from "./tree_render"
+export * from "./react_mount"

@@ -1,0 +1,305 @@
+/// Apple Metal GPU Mount & Renderer for `pkg/react` + `pkg/ui` `.arcax` Trees.
+///
+/// Supports both:
+/// - `mount_app(root, title, width, height)` — full zero-idle-CPU desktop event loop
+/// - `paint_react_region(...)` — embed `.arcax` components cleanly into any Metal window region
+
+import { List } from "std/list"
+import { len as str_len, eq as str_eq } from "std/string"
+import {
+    Element,
+    el_get,
+    react_render,
+    react_is_dirty,
+    react_mark_dirty,
+    react_dispatch_click,
+    react_dispatch_double_click,
+    react_dispatch_right_click,
+    react_dispatch_scroll
+} from "react"
+import {
+    Theme,
+    dark_theme,
+    tw_effective,
+    tw_resolve_color,
+    LayoutBox,
+    react_layout_region,
+    react_hit_test,
+    hit_rect
+} from "ui"
+import {
+    window_open,
+    window_close,
+    win_width,
+    win_height,
+    begin_frame,
+    end_frame,
+    push_quad,
+    push_quad_ex,
+    push_clip,
+    pop_clip,
+    draw_text,
+    draw_text_wrapped,
+    draw_icon,
+    draw_tex,
+    want_cursor,
+    poll_event,
+    ev_x,
+    ev_y,
+    ev_dy,
+    ev_clicks
+} from "./lib"
+
+export struct ReactPaintResult {
+    hover_id: i64,
+    clicked_id: i64
+}
+
+fn font_face_for(weight: i64, family: i64) -> i64 {
+    if family == 2 { return 4 } // Monospace
+    if weight >= 700 { return 3 } // Bold
+    if weight >= 600 { return 2 } // Semibold
+    if weight >= 500 { return 1 } // Medium
+    return 0 // Regular
+}
+
+fn paint_boxes(
+    win: i64,
+    boxes: List<LayoutBox>,
+    mx: f64,
+    my: f64,
+    mouse_down: bool,
+    theme: Theme,
+    icon_lookup: (string) -> i64
+) -> i64 needs { Ui } {
+    let hover_id = react_hit_test(boxes, mx, my)
+    let n = boxes.len()
+    let mut i = 0
+    while i < n {
+        let b = boxes.get(i)
+        let node = el_get(b.el_id)
+        let tw = tw_effective(node.tw, node.class_name)
+        let is_hov = hit_rect(mx, my, b.x, b.y, b.w, b.h)
+            && hit_rect(mx, my, b.clip_x, b.clip_y, b.clip_w, b.clip_h)
+
+        if is_hov && tw.cursor > 0 {
+            want_cursor(win, tw.cursor)
+        }
+
+        let mut fill_code = tw.bg
+        if node.active && tw.active_bg != 0 {
+            fill_code = tw.active_bg
+        } else if is_hov && mouse_down && tw.active_bg != 0 {
+            fill_code = tw.active_bg
+        } else if is_hov && tw.hover_bg != 0 {
+            fill_code = tw.hover_bg
+        }
+
+        let mut border_code = tw.border_color
+        if node.focused && tw.focus_border_color != 0 {
+            border_code = tw.focus_border_color
+        } else if is_hov && tw.hover_border_color != 0 {
+            border_code = tw.hover_border_color
+        }
+
+        let fill_rgba = tw_resolve_color(fill_code, theme)
+        let border_rgba = tw_resolve_color(border_code, theme)
+        let radius = tw.radius >= 0.0 ? (tw.radius > 9000.0 ? (b.h * 0.5) : tw.radius) : 0.0
+        let bw = tw.border_w > 0.0 ? tw.border_w : 0.0
+
+        push_clip(win, b.clip_x, b.clip_y, b.clip_w, b.clip_h)
+
+        // Subtle elevation shadow for floating panels / modals / context menus
+        if tw.shadow > 0 {
+            let spread = to_f64(tw.shadow) * 2.5
+            push_quad(win, b.x - spread * 0.4, b.y + spread * 0.8, b.w + spread * 0.8, b.h + spread * 0.6, radius + 2.0, 0x00000044)
+        }
+
+        if fill_rgba != 0 || (bw > 0.0 && border_rgba != 0) {
+            if bw > 0.0 && border_rgba != 0 {
+                push_quad_ex(win, b.x, b.y, b.w, b.h, radius, bw, fill_rgba, border_rgba)
+            } else {
+                push_quad(win, b.x, b.y, b.w, b.h, radius, fill_rgba)
+            }
+        }
+
+        // Side-specific borders (`border-t`, `border-b`, `border-l`, `border-r`)
+        if border_rgba != 0 {
+            if tw.border_top_w > 0.0 { push_quad(win, b.x, b.y, b.w, tw.border_top_w, 0.0, border_rgba) }
+            if tw.border_bottom_w > 0.0 { push_quad(win, b.x, b.y + b.h - tw.border_bottom_w, b.w, tw.border_bottom_w, 0.0, border_rgba) }
+            if tw.border_left_w > 0.0 { push_quad(win, b.x, b.y, tw.border_left_w, b.h, 0.0, border_rgba) }
+            if tw.border_right_w > 0.0 { push_quad(win, b.x + b.w - tw.border_right_w, b.y, tw.border_right_w, b.h, 0.0, border_rgba) }
+        }
+
+        let txt_code = (is_hov && tw.hover_text_color != 0) ? tw.hover_text_color : tw.text_color
+        let txt_rgba = tw_resolve_color(txt_code != 0 ? txt_code : -15, theme)
+        let fs = tw.font_size > 0.0 ? tw.font_size : 13.0
+        let face = font_face_for(tw.font_weight, tw.font_family)
+        let pl = tw.pl >= 0.0 ? tw.pl : 0.0
+        let pt = tw.pt >= 0.0 ? tw.pt : 0.0
+
+        if str_eq(node.tag, "Switch") {
+            let knob_sz = b.h - 4.0
+            let kx = node.checked ? (b.x + b.w - knob_sz - 2.0) : (b.x + 2.0)
+            push_quad(win, kx, b.y + 2.0, knob_sz, knob_sz, knob_sz * 0.5, 0xFFFFFFFF)
+        } else if str_eq(node.tag, "Image") && node.tex_id >= 0 {
+            draw_tex(win, node.tex_id, b.x, b.y, b.w, b.h, 0xFFFFFFFF)
+        } else if (str_eq(node.tag, "Icon") || str_eq(node.tag, "IconButton")) && str_len(node.icon) > 0 {
+            let iid = icon_lookup(node.icon)
+            if iid >= 0 {
+                let isz = b.w < b.h ? b.w : b.h
+                let draw_sz = str_eq(node.tag, "IconButton") ? (isz - 14.0) : isz
+                let ix = b.x + (b.w - draw_sz) * 0.5
+                let iy = b.y + (b.h - draw_sz) * 0.5
+                draw_icon(win, iid, ix, iy, draw_sz, txt_rgba)
+            }
+        } else if str_eq(node.tag, "Input") || str_eq(node.tag, "TextArea") {
+            let shown = str_len(node.value) > 0 ? node.value : node.placeholder
+            let c = str_len(node.value) > 0 ? txt_rgba : tw_resolve_color(-17, theme)
+            let tx = b.x + pl
+            let ty = str_eq(node.tag, "Input") ? (b.y + (b.h - fs) * 0.5 - 1.0) : (b.y + pt)
+            if str_eq(node.tag, "TextArea") {
+                let _ = draw_text_wrapped(win, shown, tx, ty, b.w - pl * 2.0, fs, face, fs * 1.45, c)
+            } else {
+                draw_text(win, shown, tx, ty, fs, face, c)
+            }
+            if node.focused {
+                let caret_x = tx + to_f64(str_len(node.value)) * fs * 0.54
+                push_quad(win, caret_x, ty, 1.5, fs + 2.0, 0.0, tw_resolve_color(-12, theme))
+            }
+        } else if str_len(node.text) > 0 {
+            let tx = b.x + pl
+            let ty = (str_eq(node.tag, "Button") || str_eq(node.tag, "Badge") || str_eq(node.tag, "Select") || str_eq(node.tag, "Avatar"))
+                ? (b.y + (b.h - fs) * 0.5 - 1.0)
+                : (b.y + pt)
+            if str_eq(node.tag, "Markdown") || str_eq(node.tag, "CodeBlock") {
+                let _ = draw_text_wrapped(win, node.text, tx, ty, b.w - pl * 2.0, fs, face, fs * 1.45, txt_rgba)
+            } else {
+                draw_text(win, node.text, tx, ty, fs, face, txt_rgba)
+                if tw.underline || (is_hov && tw.hover_underline) {
+                    let uw = to_f64(str_len(node.text)) * fs * 0.54
+                    push_quad(win, tx, ty + fs + 1.0, uw, 1.0, 0.0, txt_rgba)
+                }
+            }
+        }
+
+        pop_clip(win)
+        i = i + 1
+    }
+    return hover_id
+}
+
+/// Paint any `.arcax` `Element` subtree inside `[rx, ry, rw, rh]` of an existing Metal window
+/// and optionally dispatch click / right-click events directly to the hit element's closures.
+export fn paint_react_region(
+    win: i64,
+    root: Element,
+    rx: f64,
+    ry: f64,
+    rw: f64,
+    rh: f64,
+    mx: f64,
+    my: f64,
+    mouse_down: bool,
+    clicked: bool,
+    right_clicked: bool,
+    theme: Theme,
+    icon_lookup: (string) -> i64
+) -> ReactPaintResult needs { Ui } {
+    let boxes = react_layout_region(root, rx, ry, rw, rh)
+    let hover_id = paint_boxes(win, boxes, mx, my, mouse_down, theme, icon_lookup)
+    let mut clicked_id = -1
+    if clicked && hover_id >= 0 {
+        clicked_id = hover_id
+        react_dispatch_click(hover_id)
+    } else if right_clicked && hover_id >= 0 {
+        clicked_id = hover_id
+        react_dispatch_right_click(hover_id)
+    }
+    return ReactPaintResult { hover_id: hover_id, clicked_id: clicked_id }
+}
+
+/// Mount a root `.arcax` component into a native macOS Metal desktop window with a
+/// zero-idle-CPU event loop (only re-renders on state/store updates or user events).
+export fn mount_app(
+    root: () -> Element,
+    title: string,
+    width: i64,
+    height: i64,
+    theme: Theme = dark_theme(),
+    icon_lookup: (string) -> i64 = (_name: string) => -1
+) needs { Ui } {
+    let win = window_open(title, width, height)
+    if win == 0 { return }
+
+    let mut running = true
+    let mut mx = -1.0
+    let mut my = -1.0
+    let mut mouse_down = false
+    let mut cur_tree = react_render(root)
+    let mut needs_paint = true
+
+    while running {
+        let ev = poll_event(win)
+        if ev == 1 {
+            running = false
+        } else if ev == 2 {
+            mx = ev_x(win)
+            my = ev_y(win)
+            needs_paint = true
+        } else if ev == 3 {
+            mx = ev_x(win)
+            my = ev_y(win)
+            mouse_down = true
+            let boxes = react_layout_region(cur_tree, 0.0, 0.0, win_width(win), win_height(win))
+            let hit = react_hit_test(boxes, mx, my)
+            if hit >= 0 {
+                if ev_clicks(win) >= 2 {
+                    react_dispatch_double_click(hit)
+                } else {
+                    react_dispatch_click(hit)
+                }
+            }
+            needs_paint = true
+        } else if ev == 4 {
+            mouse_down = false
+            needs_paint = true
+        } else if ev == 5 {
+            mx = ev_x(win)
+            my = ev_y(win)
+            let boxes = react_layout_region(cur_tree, 0.0, 0.0, win_width(win), win_height(win))
+            let hit = react_hit_test(boxes, mx, my)
+            if hit >= 0 {
+                react_dispatch_right_click(hit)
+            }
+            needs_paint = true
+        } else if ev == 6 {
+            let dy = ev_dy(win)
+            let boxes = react_layout_region(cur_tree, 0.0, 0.0, win_width(win), win_height(win))
+            let hit = react_hit_test(boxes, mx, my)
+            if hit >= 0 {
+                react_dispatch_scroll(hit, dy)
+            }
+            needs_paint = true
+        } else if ev == 7 || ev == 8 || ev == 9 {
+            needs_paint = true
+        }
+
+        if react_is_dirty() {
+            cur_tree = react_render(root)
+            needs_paint = true
+        }
+
+        if needs_paint {
+            let ww = win_width(win)
+            let wh = win_height(win)
+            begin_frame(win, theme.bg)
+            let boxes = react_layout_region(cur_tree, 0.0, 0.0, ww, wh)
+            let _ = paint_boxes(win, boxes, mx, my, mouse_down, theme, icon_lookup)
+            end_frame(win)
+            needs_paint = false
+        }
+    }
+
+    window_close(win)
+}

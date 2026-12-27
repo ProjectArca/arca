@@ -1,0 +1,555 @@
+/// Declarative `.arcax` UI Component Kit (`caps = []`).
+///
+/// ReactJS-parity primitives with AOT + dynamic Tailwind `className`, semantic
+/// Dark/Light theming, and direct closure event callbacks.
+
+import {
+    Element,
+    TwStyle,
+    tw_empty,
+    tw_merge,
+    el_create,
+    noop,
+    noop_str,
+    noop_bool,
+    noop_i64,
+    noop_f64
+} from "react"
+
+export fn View(
+    className: string = "",
+    tw: TwStyle = tw_empty(),
+    key: string = "",
+    active: bool = false,
+    disabled: bool = false,
+    onClick: () -> void = noop,
+    onDoubleClick: () -> void = noop,
+    onRightClick: () -> void = noop,
+    children: i64 = 0
+) -> Element {
+    return el_create(
+        "View",
+        key: key,
+        className: className,
+        tw: tw,
+        children: children,
+        active: active,
+        disabled: disabled,
+        onClick: onClick,
+        onDoubleClick: onDoubleClick,
+        onRightClick: onRightClick
+    )
+}
+
+export fn Row(
+    className: string = "",
+    tw: TwStyle = tw_empty(),
+    key: string = "",
+    active: bool = false,
+    disabled: bool = false,
+    onClick: () -> void = noop,
+    onDoubleClick: () -> void = noop,
+    onRightClick: () -> void = noop,
+    children: i64 = 0
+) -> Element {
+    let mut base = tw_empty()
+    base.display = 1
+    base.flex_dir = 1
+    let merged = tw_merge(base, tw)
+    return el_create(
+        "Row",
+        key: key,
+        className: className,
+        tw: merged,
+        children: children,
+        active: active,
+        disabled: disabled,
+        onClick: onClick,
+        onDoubleClick: onDoubleClick,
+        onRightClick: onRightClick
+    )
+}
+
+export fn Col(
+    className: string = "",
+    tw: TwStyle = tw_empty(),
+    key: string = "",
+    active: bool = false,
+    disabled: bool = false,
+    onClick: () -> void = noop,
+    onDoubleClick: () -> void = noop,
+    onRightClick: () -> void = noop,
+    children: i64 = 0
+) -> Element {
+    let mut base = tw_empty()
+    base.display = 1
+    base.flex_dir = 2
+    let merged = tw_merge(base, tw)
+    return el_create(
+        "Col",
+        key: key,
+        className: className,
+        tw: merged,
+        children: children,
+        active: active,
+        disabled: disabled,
+        onClick: onClick,
+        onDoubleClick: onDoubleClick,
+        onRightClick: onRightClick
+    )
+}
+
+export fn Stack(
+    className: string = "",
+    tw: TwStyle = tw_empty(),
+    key: string = "",
+    children: i64 = 0
+) -> Element {
+    return el_create("Stack", key: key, className: className, tw: tw, children: children)
+}
+
+export fn Scroll(
+    className: string = "",
+    tw: TwStyle = tw_empty(),
+    key: string = "",
+    scrollY: f64 = 0.0,
+    onScroll: (f64) -> void = noop_f64,
+    children: i64 = 0
+) -> Element {
+    let mut base = tw_empty()
+    base.display = 1
+    base.flex_dir = 2
+    base.overflow = 2
+    let merged = tw_merge(base, tw)
+    return el_create(
+        "Scroll",
+        key: key,
+        className: className,
+        tw: merged,
+        children: children,
+        scroll_y: scrollY,
+        onScroll: onScroll
+    )
+}
+
+export fn Spacer(className: string = "", tw: TwStyle = tw_empty()) -> Element {
+    let mut base = tw_empty()
+    base.flex_grow = 1.0
+    return el_create("Spacer", className: className, tw: tw_merge(base, tw))
+}
+
+export fn Divider(className: string = "", tw: TwStyle = tw_empty()) -> Element {
+    let mut base = tw_empty()
+    base.h = 1.0
+    base.w = -2.0
+    base.bg = -19
+    return el_create("Divider", className: className, tw: tw_merge(base, tw))
+}
+
+export fn SplitPane(
+    className: string = "",
+    tw: TwStyle = tw_empty(),
+    children: i64 = 0
+) -> Element {
+    let mut base = tw_empty()
+    base.display = 1
+    base.flex_dir = 1
+    base.flex_grow = 1.0
+    return el_create("SplitPane", className: className, tw: tw_merge(base, tw), children: children)
+}
+
+export fn Text(
+    text: string = "",
+    className: string = "",
+    tw: TwStyle = tw_empty(),
+    key: string = "",
+    onClick: () -> void = noop
+) -> Element {
+    let mut base = tw_empty()
+    base.font_size = 13.0
+    base.font_weight = 400
+    base.text_color = -15
+    return el_create("Text", key: key, text: text, className: className, tw: tw_merge(base, tw), onClick: onClick)
+}
+
+export fn Icon(
+    name: string = "",
+    size: f64 = 16.0,
+    className: string = "",
+    tw: TwStyle = tw_empty(),
+    key: string = ""
+) -> Element {
+    let mut base = tw_empty()
+    base.w = size
+    base.h = size
+    base.text_color = -16
+    return el_create("Icon", key: key, icon: name, className: className, tw: tw_merge(base, tw))
+}
+
+export fn Image(
+    src: string = "",
+    texId: i64 = -1,
+    className: string = "",
+    tw: TwStyle = tw_empty(),
+    key: string = "",
+    onClick: () -> void = noop
+) -> Element {
+    return el_create("Image", key: key, src: src, tex_id: texId, className: className, tw: tw, onClick: onClick)
+}
+
+export fn Badge(
+    label: string = "",
+    className: string = "",
+    tw: TwStyle = tw_empty(),
+    key: string = ""
+) -> Element {
+    let mut base = tw_empty()
+    base.pl = 8.0
+    base.pr = 8.0
+    base.pt = 3.0
+    base.pb = 3.0
+    base.radius = 9999.0
+    base.bg = -9
+    base.border_w = 1.0
+    base.border_color = -19
+    base.font_size = 11.0
+    base.font_weight = 500
+    base.text_color = -16
+    return el_create("Badge", key: key, text: label, className: className, tw: tw_merge(base, tw))
+}
+
+export fn Avatar(
+    label: string = "",
+    className: string = "",
+    tw: TwStyle = tw_empty(),
+    key: string = ""
+) -> Element {
+    let mut base = tw_empty()
+    base.w = 28.0
+    base.h = 28.0
+    base.radius = 9999.0
+    base.bg = -12
+    base.text_color = -18
+    base.font_size = 11.5
+    base.font_weight = 600
+    base.align_items = 2
+    base.justify = 2
+    return el_create("Avatar", key: key, text: label, className: className, tw: tw_merge(base, tw))
+}
+
+export fn Markdown(
+    text: string = "",
+    className: string = "",
+    tw: TwStyle = tw_empty(),
+    key: string = ""
+) -> Element {
+    let mut base = tw_empty()
+    base.font_size = 13.0
+    base.text_color = -15
+    return el_create("Markdown", key: key, text: text, className: className, tw: tw_merge(base, tw))
+}
+
+export fn CodeBlock(
+    text: string = "",
+    className: string = "",
+    tw: TwStyle = tw_empty(),
+    key: string = ""
+) -> Element {
+    let mut base = tw_empty()
+    base.pl = 12.0
+    base.pr = 12.0
+    base.pt = 10.0
+    base.pb = 10.0
+    base.radius = 8.0
+    base.bg = -10
+    base.border_w = 1.0
+    base.border_color = -19
+    base.font_size = 12.0
+    base.font_family = 2
+    base.text_color = -15
+    return el_create("CodeBlock", key: key, text: text, className: className, tw: tw_merge(base, tw))
+}
+
+export fn Button(
+    label: string = "",
+    className: string = "",
+    tw: TwStyle = tw_empty(),
+    key: string = "",
+    active: bool = false,
+    disabled: bool = false,
+    onClick: () -> void = noop,
+    onRightClick: () -> void = noop,
+    children: i64 = 0
+) -> Element {
+    let mut base = tw_empty()
+    base.display = 1
+    base.flex_dir = 1
+    base.align_items = 2
+    base.justify = 2
+    base.pl = 12.0
+    base.pr = 12.0
+    base.pt = 6.0
+    base.pb = 6.0
+    base.gap = 6.0
+    base.radius = 6.0
+    base.bg = -9
+    base.hover_bg = -7
+    base.border_w = 1.0
+    base.border_color = -19
+    base.font_size = 12.0
+    base.font_weight = 500
+    base.text_color = -15
+    base.cursor = 1
+    return el_create(
+        "Button",
+        key: key,
+        text: label,
+        className: className,
+        tw: tw_merge(base, tw),
+        children: children,
+        active: active,
+        disabled: disabled,
+        onClick: onClick,
+        onRightClick: onRightClick
+    )
+}
+
+export fn IconButton(
+    icon: string = "",
+    size: f64 = 16.0,
+    className: string = "",
+    tw: TwStyle = tw_empty(),
+    key: string = "",
+    active: bool = false,
+    disabled: bool = false,
+    onClick: () -> void = noop,
+    onRightClick: () -> void = noop
+) -> Element {
+    let mut base = tw_empty()
+    base.w = size + 14.0
+    base.h = size + 14.0
+    base.radius = 6.0
+    base.hover_bg = -7
+    base.text_color = -16
+    base.cursor = 1
+    return el_create(
+        "IconButton",
+        key: key,
+        icon: icon,
+        className: className,
+        tw: tw_merge(base, tw),
+        active: active,
+        disabled: disabled,
+        onClick: onClick,
+        onRightClick: onRightClick
+    )
+}
+
+export fn Input(
+    value: string = "",
+    placeholder: string = "",
+    className: string = "",
+    tw: TwStyle = tw_empty(),
+    key: string = "",
+    focused: bool = false,
+    disabled: bool = false,
+    onClick: () -> void = noop,
+    onChange: (string) -> void = noop_str,
+    onKeyDown: (i64) -> void = noop_i64
+) -> Element {
+    let mut base = tw_empty()
+    base.h = 34.0
+    base.pl = 10.0
+    base.pr = 10.0
+    base.pt = 7.0
+    base.pb = 7.0
+    base.radius = 6.0
+    base.bg = -10
+    base.border_w = 1.0
+    base.border_color = focused ? -12 : -19
+    base.font_size = 12.5
+    base.text_color = -15
+    base.cursor = 2
+    return el_create(
+        "Input",
+        key: key,
+        value: value,
+        placeholder: placeholder,
+        className: className,
+        tw: tw_merge(base, tw),
+        focused: focused,
+        disabled: disabled,
+        onClick: onClick,
+        onChange: onChange,
+        onKeyDown: onKeyDown
+    )
+}
+
+export fn TextArea(
+    value: string = "",
+    placeholder: string = "",
+    className: string = "",
+    tw: TwStyle = tw_empty(),
+    key: string = "",
+    focused: bool = false,
+    disabled: bool = false,
+    onClick: () -> void = noop,
+    onChange: (string) -> void = noop_str,
+    onKeyDown: (i64) -> void = noop_i64
+) -> Element {
+    let mut base = tw_empty()
+    base.min_h = 84.0
+    base.pl = 10.0
+    base.pr = 10.0
+    base.pt = 8.0
+    base.pb = 8.0
+    base.radius = 8.0
+    base.bg = -10
+    base.border_w = 1.0
+    base.border_color = focused ? -12 : -19
+    base.font_size = 12.5
+    base.text_color = -15
+    base.cursor = 2
+    return el_create(
+        "TextArea",
+        key: key,
+        value: value,
+        placeholder: placeholder,
+        className: className,
+        tw: tw_merge(base, tw),
+        focused: focused,
+        disabled: disabled,
+        onClick: onClick,
+        onChange: onChange,
+        onKeyDown: onKeyDown
+    )
+}
+
+export fn Switch(
+    checked: bool = false,
+    className: string = "",
+    tw: TwStyle = tw_empty(),
+    key: string = "",
+    disabled: bool = false,
+    onToggle: (bool) -> void = noop_bool
+) -> Element {
+    let mut base = tw_empty()
+    base.w = 36.0
+    base.h = 20.0
+    base.radius = 9999.0
+    base.bg = checked ? -12 : -20
+    base.cursor = 1
+    return el_create(
+        "Switch",
+        key: key,
+        className: className,
+        tw: tw_merge(base, tw),
+        checked: checked,
+        disabled: disabled,
+        onClick: () => onToggle(!checked),
+        onToggle: onToggle
+    )
+}
+
+export fn Select(
+    value: string = "",
+    className: string = "",
+    tw: TwStyle = tw_empty(),
+    key: string = "",
+    onClick: () -> void = noop
+) -> Element {
+    let mut base = tw_empty()
+    base.h = 30.0
+    base.pl = 10.0
+    base.pr = 10.0
+    base.radius = 6.0
+    base.bg = -9
+    base.hover_bg = -7
+    base.border_w = 1.0
+    base.border_color = -19
+    base.font_size = 12.0
+    base.text_color = -15
+    base.cursor = 1
+    return el_create("Select", key: key, value: value, text: value, className: className, tw: tw_merge(base, tw), onClick: onClick)
+}
+
+export fn Modal(
+    open: bool = true,
+    className: string = "",
+    tw: TwStyle = tw_empty(),
+    onBackdropClick: () -> void = noop,
+    children: i64 = 0
+) -> Element {
+    if !open {
+        return el_create("Fragment")
+    }
+    let mut base = tw_empty()
+    base.position = 2
+    base.top = 0.0
+    base.right = 0.0
+    base.bottom = 0.0
+    base.left = 0.0
+    base.display = 1
+    base.flex_dir = 2
+    base.align_items = 2
+    base.justify = 2
+    base.bg = -11
+    return el_create("Modal", className: className, tw: tw_merge(base, tw), children: children, onClick: onBackdropClick)
+}
+
+export fn Popover(
+    className: string = "",
+    tw: TwStyle = tw_empty(),
+    children: i64 = 0
+) -> Element {
+    let mut base = tw_empty()
+    base.position = 2
+    base.display = 1
+    base.flex_dir = 2
+    base.bg = -3
+    base.border_w = 1.0
+    base.border_color = -20
+    base.radius = 10.0
+    base.shadow = 3
+    return el_create("Popover", className: className, tw: tw_merge(base, tw), children: children)
+}
+
+export fn ContextMenu(
+    className: string = "",
+    tw: TwStyle = tw_empty(),
+    children: i64 = 0
+) -> Element {
+    let mut base = tw_empty()
+    base.position = 2
+    base.display = 1
+    base.flex_dir = 2
+    base.pt = 4.0
+    base.pb = 4.0
+    base.pl = 4.0
+    base.pr = 4.0
+    base.bg = -3
+    base.border_w = 1.0
+    base.border_color = -20
+    base.radius = 8.0
+    base.shadow = 4
+    return el_create("ContextMenu", className: className, tw: tw_merge(base, tw), children: children)
+}
+
+export fn Tooltip(
+    text: string = "",
+    className: string = "",
+    tw: TwStyle = tw_empty()
+) -> Element {
+    let mut base = tw_empty()
+    base.pl = 8.0
+    base.pr = 8.0
+    base.pt = 4.0
+    base.pb = 4.0
+    base.radius = 6.0
+    base.bg = -3
+    base.border_w = 1.0
+    base.border_color = -20
+    base.font_size = 11.0
+    base.text_color = -15
+    return el_create("Tooltip", text: text, className: className, tw: tw_merge(base, tw))
+}
