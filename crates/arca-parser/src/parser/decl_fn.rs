@@ -98,7 +98,7 @@ impl<'a> Parser<'a> {
         self.advance();
         let type_params = self.parse_type_params();
 
-        let (params, param_defaults) = self.parse_fn_params_with_defaults();
+        let (params, param_defaults, prelude_stmts) = self.parse_fn_params_full();
         let return_type = if self.current_token.kind == TokenKind::Arrow {
             self.advance();
             self.parse_type_annotation()
@@ -151,7 +151,12 @@ impl<'a> Parser<'a> {
             None
         };
 
-        let body = self.parse_block_expr()?;
+        let mut body = self.parse_block_expr()?;
+        if !prelude_stmts.is_empty() {
+            let mut stmts = prelude_stmts;
+            stmts.extend(body.statements);
+            body.statements = stmts;
+        }
         let end_span = body.span;
 
         Some(FnDecl {

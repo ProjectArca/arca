@@ -300,6 +300,13 @@ impl Lowerer {
                     init: Box::new(init_hir),
                 }
             }
+            Stmt::ArrayDestructure { names, init, .. } => {
+                let init_hir = self.lower_expr(init);
+                HirStmt::ArrayDestructure {
+                    names: names.clone(),
+                    init: Box::new(init_hir),
+                }
+            }
             Stmt::Return { value, .. } => HirStmt::Return(value.as_ref().map(|e| self.lower_expr(e))),
             Stmt::Defer { body, .. } => HirStmt::Defer(self.lower_expr(body)),
             Stmt::Break { .. } => HirStmt::Break,

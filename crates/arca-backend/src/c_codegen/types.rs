@@ -174,6 +174,7 @@ impl CodeGenerator {
             },
             AirInstruction::Call { fn_name, args, .. } => self.type_for_call(fn_name, args),
             AirInstruction::IndirectCall { ret_type, .. } => self.type_to_c(ret_type),
+            AirInstruction::MakeClosure { fn_type, .. } => self.type_to_c(fn_type),
             AirInstruction::StructInit { struct_name, .. } => {
                 if struct_name.is_empty() { "int64_t".to_string() } else { self.p(struct_name) }
             }

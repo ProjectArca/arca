@@ -51,7 +51,9 @@ impl MonoCtx {
                     scope.insert(name.clone(), ty);
                 }
             }
-            HirStmt::Destructure { init, .. } | HirStmt::Assign { value: init, .. } => {
+            HirStmt::Destructure { init, .. }
+            | HirStmt::ArrayDestructure { init, .. }
+            | HirStmt::Assign { value: init, .. } => {
                 self.rewrite_expr(init, subs, env);
             }
             HirStmt::Return(Some(e)) | HirStmt::Defer(e) | HirStmt::Expr(e) => {

@@ -14,9 +14,19 @@ impl<'a> Parser<'a> {
     fn parse_expression_inner(&mut self, precedence: Precedence) -> Option<Expr> {
         let mut left = self.parse_prefix_expression()?;
 
-        while self.current_token.kind != TokenKind::Semicolon
-            && precedence < Precedence::for_token(&self.current_token.kind)
-        {
+        while self.current_token.kind != TokenKind::Semicolon {
+            let next_prec = if self.current_token.kind == TokenKind::Question {
+                if self.is_ternary_ahead() {
+                    Precedence::Ternary
+                } else {
+                    Precedence::CallMember
+                }
+            } else {
+                Precedence::for_token(&self.current_token.kind)
+            };
+            if precedence >= next_prec {
+                break;
+            }
             let operator = self.current_token.clone();
             left = match self.parse_infix_expression(left.clone()) {
                 Some(expr) => expr,
@@ -36,6 +46,52 @@ impl<'a> Parser<'a> {
         }
 
         Some(left)
+    }
+
+    fn is_ternary_ahead(&mut self) -> bool {
+        if self.current_token.kind != TokenKind::Question {
+            return false;
+        }
+        // Quick rejection for tokens that follow postfix `expr?` rather than starting a ternary branch.
+        if matches!(
+            self.peek_token.kind,
+            TokenKind::Semicolon
+                | TokenKind::CloseParen
+                | TokenKind::CloseBrace
+                | TokenKind::CloseBracket
+                | TokenKind::Comma
+                | TokenKind::Dot
+                | TokenKind::OptionalChain
+                | TokenKind::Plus
+                | TokenKind::Star
+                | TokenKind::Slash
+                | TokenKind::Percent
+                | TokenKind::Equal
+                | TokenKind::NotEqual
+                | TokenKind::LessEqual
+                | TokenKind::Greater
+                | TokenKind::GreaterEqual
+                | TokenKind::And
+                | TokenKind::Or
+                | TokenKind::Assign
+                | TokenKind::Question
+                | TokenKind::Colon
+                | TokenKind::Eof
+        ) {
+            return false;
+        }
+        let saved_lex = self.lexer.save();
+        let saved_cur = self.current_token.clone();
+        let saved_peek = self.peek_token.clone();
+        let diag_len = self.diagnostics.len();
+        self.advance(); // consume `?`
+        let is_tern = self.parse_expression(Precedence::Lowest).is_some()
+            && self.current_token.kind == TokenKind::Colon;
+        self.lexer.restore(saved_lex);
+        self.current_token = saved_cur;
+        self.peek_token = saved_peek;
+        self.diagnostics.truncate(diag_len);
+        is_tern
     }
 
     pub(crate) fn parse_infix_expression(&mut self, left: Expr) -> Option<Expr> {
@@ -94,6 +150,52 @@ impl<'a> Parser<'a> {
             }
             TokenKind::Question => {
                 self.advance();
+                // Speculatively check for ternary `cond ? then_expr : else_expr`.
+                // If no matching `:` follows, backtrack and emit postfix `TryPropagate` (`expr?`).
+                let saved_lex = self.lexer.save();
+                let saved_cur = self.current_token.clone();
+                let saved_peek = self.peek_token.clone();
+                let diag_len = self.diagnostics.len();
+                let can_start_ternary = !matches!(
+                    self.current_token.kind,
+                    TokenKind::Semicolon
+                        | TokenKind::CloseParen
+                        | TokenKind::CloseBrace
+                        | TokenKind::CloseBracket
+                        | TokenKind::Comma
+                        | TokenKind::Dot
+                        | TokenKind::Eof
+                );
+                if can_start_ternary {
+                    if let Some(then_expr) = self.parse_expression(Precedence::Lowest) {
+                        if self.current_token.kind == TokenKind::Colon {
+                            self.advance();
+                            if let Some(else_expr) = self.parse_expression(Precedence::Lowest) {
+                                let end_span = else_expr.span();
+                                let then_span = then_expr.span();
+                                return Some(Expr::If {
+                                    span: Span::new(
+                                        left.span().start,
+                                        end_span.end,
+                                        left.span().start_loc,
+                                        end_span.end_loc,
+                                    ),
+                                    cond: Box::new(left),
+                                    then_branch: BlockExpr {
+                                        statements: Vec::new(),
+                                        final_expr: Some(Box::new(then_expr)),
+                                        span: then_span,
+                                    },
+                                    else_branch: Some(Box::new(else_expr)),
+                                });
+                            }
+                        }
+                    }
+                }
+                self.lexer.restore(saved_lex);
+                self.current_token = saved_cur;
+                self.peek_token = saved_peek;
+                self.diagnostics.truncate(diag_len);
                 Some(Expr::TryPropagate {
                     span: Span::new(left.span().start, op_token.span.end, left.span().start_loc, op_token.span.end_loc),
                     expr: Box::new(left),

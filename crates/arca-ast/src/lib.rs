@@ -321,6 +321,11 @@ pub enum Stmt {
         init: Box<Expr>,
         span: Span,
     },
+    ArrayDestructure {
+        names: Vec<String>,
+        init: Box<Expr>,
+        span: Span,
+    },
     Return {
         value: Option<Expr>,
         span: Span,

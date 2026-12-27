@@ -25,6 +25,7 @@ pub struct Parser<'a> {
     pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) file_path: Option<String>,
     pub(crate) depth: usize,
+    pub(crate) jsx_mode: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -38,7 +39,13 @@ impl<'a> Parser<'a> {
             diagnostics: Vec::new(),
             file_path: None,
             depth: 0,
+            jsx_mode: false,
         }
+    }
+
+    pub fn with_jsx(mut self, enabled: bool) -> Self {
+        self.jsx_mode = enabled;
+        self
     }
 
     pub(crate) fn with_depth<T>(&mut self, f: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
@@ -62,7 +69,11 @@ impl<'a> Parser<'a> {
     }
 
     pub fn with_file<S: Into<String>>(mut self, file_path: S) -> Self {
-        self.file_path = Some(file_path.into());
+        let fp = file_path.into();
+        if fp.ends_with(".arcax") {
+            self.jsx_mode = true;
+        }
+        self.file_path = Some(fp);
         self
     }
 

@@ -179,11 +179,15 @@ pub(crate) fn module_file(base: &Path) -> Option<PathBuf> {
     let base_no_ext = base.with_extension("");
     [
         base_no_ext.with_extension("arca"),
+        base_no_ext.with_extension("arcax"),
         base.join("index.arca"),
+        base.join("index.arcax"),
         base.join("mod.arca"),
         base.join("lib.arca"),
         base.join("src").join("index.arca"),
+        base.join("src").join("index.arcax"),
         base.join("src").join("lib.arca"),
+        base.join("src").join("lib.arcax"),
         base.to_path_buf(),
     ]
         .into_iter()

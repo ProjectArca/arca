@@ -169,6 +169,12 @@ impl<'a, F: Fn(&str) -> Option<String>> Renamer<'a, F> {
                     self.bind(field);
                 }
             }
+            HirStmt::ArrayDestructure { names, init } => {
+                self.expr(init);
+                for n in names {
+                    self.bind(n);
+                }
+            }
             HirStmt::Return(e) => {
                 if let Some(e) = e {
                     self.expr(e);

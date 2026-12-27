@@ -135,6 +135,7 @@ fn resolve_stmt(
         | HirStmt::Defer(e)
         | HirStmt::Expr(e) => resolve_expr(e, fn_specs, method_specs, fn_ret_structs, var_structs),
         HirStmt::Destructure { init: e, .. }
+        | HirStmt::ArrayDestructure { init: e, .. }
         | HirStmt::Assign { value: e, .. } => resolve_expr(e, fn_specs, method_specs, fn_ret_structs, var_structs),
         _ => {}
     }

@@ -62,17 +62,38 @@ impl<'a> AirEvaluator<'a> {
             }
             AirInstruction::IndirectCall { target, callee, args, .. } => {
                 let callee_val = self.resolve_val(callee, regs)?;
+                let mut eval_args = Vec::with_capacity(args.len() + 1);
                 let fn_name = match callee_val {
+                    Value::Closure { fn_name, env } => {
+                        eval_args.push(Value::Closure { fn_name: fn_name.clone(), env });
+                        fn_name
+                    }
                     Value::Fn(name) => name,
                     other => return Err(EvalError(format!("indirect call on non-function {:?}", other))),
                 };
-                let mut eval_args = Vec::with_capacity(args.len());
                 for a in args {
                     eval_args.push(self.resolve_val(a, regs)?);
                 }
                 let result = self.exec_call(&fn_name, &eval_args, depth)?;
                 if let Some(t) = target {
                     regs.insert(*t, result);
+                }
+            }
+            AirInstruction::MakeClosure { target, fn_name, captures, .. } => {
+                let mut env = Vec::with_capacity(captures.len());
+                for (_, _, cval) in captures {
+                    env.push(self.resolve_val(cval, regs)?);
+                }
+                regs.insert(*target, Value::Closure { fn_name: fn_name.clone(), env });
+            }
+            AirInstruction::ClosureEnvUnpack { env_reg, fields } => {
+                let env_vals = match regs.get(env_reg) {
+                    Some(Value::Closure { env, .. }) => env.clone(),
+                    _ => Vec::new(),
+                };
+                for (i, (r, _, _)) in fields.iter().enumerate() {
+                    let v = env_vals.get(i).cloned().unwrap_or(Value::Void);
+                    regs.insert(*r, v);
                 }
             }
             AirInstruction::StructInit { target, struct_name, fields } => {

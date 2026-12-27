@@ -188,13 +188,12 @@ impl CodeGenerator {
                 let td_name = self.fn_typedef_name(fnt);
                 if !self.fn_typedefs.iter().any(|(n, _)| n == &td_name) {
                     let ret_c = self.type_to_c(&fnt.return_type);
-                    let params_c: Vec<String> = if fnt.params.is_empty() {
-                        vec!["void".to_string()]
-                    } else {
-                        fnt.params.iter().map(|p| self.type_to_c(p)).collect()
-                    };
-                    let line = format!("typedef {} (*{})({});\n", ret_c, td_name, params_c.join(", "));
-                    self.fn_typedefs.push((td_name, line));
+                    let mut params_c: Vec<String> = vec!["void*".to_string()];
+                    for p in &fnt.params {
+                        params_c.push(self.type_to_c(p));
+                    }
+                    let ptr_line = format!("typedef {} (*{}_ptr)({});\n", ret_c, td_name, params_c.join(", "));
+                    self.fn_typedefs.push((td_name, ptr_line));
                 }
             }
             Type::ErrorUnion(v) => {
@@ -236,7 +235,11 @@ impl CodeGenerator {
             let c_name = self.p(&name);
             let fields = def
                 .iter()
-                .map(|(fname, ann)| (fname.clone(), self.type_to_c(&annotation_to_type(ann))))
+                .map(|(fname, ann)| {
+                    let ty = annotation_to_type(ann);
+                    self.register_fn_type(&ty);
+                    (fname.clone(), self.type_to_c(&ty))
+                })
                 .collect();
             self.insert_struct(&c_name, fields);
         }
@@ -302,6 +305,17 @@ impl CodeGenerator {
                         }
                         AirInstruction::IndirectCall { ret_type, .. } => {
                             self.register_fn_type(ret_type);
+                        }
+                        AirInstruction::MakeClosure { captures, fn_type, .. } => {
+                            self.register_fn_type(fn_type);
+                            for (_, cty, _) in captures {
+                                self.register_fn_type(cty);
+                            }
+                        }
+                        AirInstruction::ClosureEnvUnpack { fields, .. } => {
+                            for (_, _, fty) in fields {
+                                self.register_fn_type(fty);
+                            }
                         }
                         _ => {}
                     }

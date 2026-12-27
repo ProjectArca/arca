@@ -126,6 +126,10 @@ pub enum HirStmt {
         fields: Vec<String>,
         init: Box<HirExpr>,
     },
+    ArrayDestructure {
+        names: Vec<String>,
+        init: Box<HirExpr>,
+    },
     Return(Option<HirExpr>),
     Defer(HirExpr),
     Break,

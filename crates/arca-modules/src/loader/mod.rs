@@ -333,7 +333,10 @@ impl ModuleLoader {
                 return;
             }
         };
-        let mut parser = Parser::new(Lexer::new(&source)).with_file(&display(path));
+        let is_arcax = path.extension().and_then(|e| e.to_str()) == Some("arcax");
+        let mut parser = Parser::new(Lexer::new(&source))
+            .with_file(&display(path))
+            .with_jsx(is_arcax);
         let program = parser.parse_program();
         let mut failed = false;
         for diag in parser.diagnostics() {

@@ -122,6 +122,22 @@ impl<'a> Parser<'a> {
     fn parse_ident_prefix(&mut self, name: String, span: Span) -> Option<Expr> {
         self.advance();
 
+        // Single-parameter arrow closure shorthand: `x => expr`
+        if self.current_token.kind == TokenKind::FatArrow {
+            self.advance();
+            let body = self.parse_expression(Precedence::Lowest)?;
+            let end_span = body.span();
+            return Some(Expr::Closure {
+                params: vec![ParamDef {
+                    name,
+                    type_ann: TypeAnnotation::Named("i64".into()),
+                    span,
+                }],
+                body: Box::new(body),
+                span: Span::new(span.start, end_span.end, span.start_loc, end_span.end_loc),
+            });
+        }
+
         if name.starts_with('@') && self.current_token.kind == TokenKind::OpenParen {
             self.advance();
             let mut args = Vec::new();

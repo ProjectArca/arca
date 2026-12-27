@@ -84,6 +84,12 @@ impl BorrowChecker {
                     self.tracker.declare_var(f.clone());
                 }
             }
+            HirStmt::ArrayDestructure { names, init } => {
+                self.check_expr(init);
+                for n in names {
+                    self.tracker.declare_var(n.clone());
+                }
+            }
             HirStmt::Assign { target: _, value } => {
                 self.check_expr(value);
             }

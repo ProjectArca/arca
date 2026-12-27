@@ -81,6 +81,19 @@ impl CodeGenerator {
             AirInstruction::Call { target, fn_name, args } => self.emit_air_call(target, fn_name, args),
             AirInstruction::IndirectCall { target, callee, ret_type, args } => {
                 let is_void = matches!(ret_type, arca_typechecker::Type::Primitive(arca_typechecker::PrimitiveType::Void));
+                let callee_str = self.emit_air_value_str(callee);
+                let callee_ct = self.value_ctype(callee);
+                let fn_ptr_cast = match callee_ct.as_deref() {
+                    Some(ct) if ct.starts_with("ArcaFn_") => format!("{}_ptr", ct),
+                    _ => {
+                        let ret_c = self.type_to_c(ret_type);
+                        let mut pts = vec!["void*".to_string()];
+                        for a in args {
+                            pts.push(self.value_ctype(a).unwrap_or_else(|| "int64_t".to_string()));
+                        }
+                        format!("{} (*)({})", ret_c, pts.join(", "))
+                    }
+                };
                 self.emit_indent();
                 if !is_void {
                     if let Some(t) = target {
@@ -88,13 +101,60 @@ impl CodeGenerator {
                         self.emit(&format!("{} = ", tn));
                     }
                 }
-                self.emit_air_value(callee);
-                self.emit("(");
-                for (i, arg) in args.iter().enumerate() {
-                    if i > 0 { self.emit(", "); }
+                self.emit(&format!("(({})((ArcaClosure*){})->fn)(((ArcaClosure*){})->env", fn_ptr_cast, callee_str, callee_str));
+                for arg in args {
+                    self.emit(", ");
                     self.emit_air_value(arg);
                 }
                 self.emit(");\n");
+            }
+            AirInstruction::MakeClosure { target, fn_name, captures, fn_type } => {
+                let tn = self.reg_name(*target);
+                let td = self.type_to_c(fn_type);
+                let safe = fn_name.replace('.', "_");
+                let c_fn = if fn_name == "main" {
+                    self.p("arca_main")
+                } else if fn_name.starts_with("__arca_") {
+                    safe
+                } else {
+                    self.p(&safe)
+                };
+                if captures.is_empty() {
+                    self.emit_ln(&format!(
+                        "{{ static ArcaClosure _sc_{} = {{ (void*){}, NULL }}; {} = ({})&_sc_{}; }}",
+                        tn, c_fn, tn, td, tn
+                    ));
+                } else {
+                    let mut fields_decl = String::new();
+                    let mut init_vals = String::new();
+                    for (i, (_, cty, cval)) in captures.iter().enumerate() {
+                        let ct = self.type_to_c(cty);
+                        fields_decl.push_str(&format!("{} f{}; ", ct, i));
+                        if i > 0 { init_vals.push_str(", "); }
+                        init_vals.push_str(&self.emit_air_value_str(cval));
+                    }
+                    self.emit_ln(&format!(
+                        "{{ struct {{ {}}} _ce = {{ {} }}; {} = ({})arca_closure_new((void*){}, &_ce, (int64_t)sizeof(_ce)); }}",
+                        fields_decl, init_vals, tn, td, c_fn
+                    ));
+                }
+            }
+            AirInstruction::ClosureEnvUnpack { env_reg, fields } => {
+                if !fields.is_empty() {
+                    let env_name = self.reg_name(*env_reg);
+                    let mut fields_decl = String::new();
+                    for (i, (_, _, fty)) in fields.iter().enumerate() {
+                        let ct = self.type_to_c(fty);
+                        fields_decl.push_str(&format!("{} f{}; ", ct, i));
+                    }
+                    self.emit_indent();
+                    self.emit(&format!("{{ typedef struct {{ {}}} _ce_t; _ce_t* _cep = (_ce_t*){}; ", fields_decl, env_name));
+                    for (i, (r, _, _)) in fields.iter().enumerate() {
+                        let rn = self.reg_name(*r);
+                        self.emit(&format!("{} = _cep->f{}; ", rn, i));
+                    }
+                    self.emit("}\n");
+                }
             }
             AirInstruction::StructInit { target, struct_name, fields } => {
                 let tn = self.reg_name(*target);

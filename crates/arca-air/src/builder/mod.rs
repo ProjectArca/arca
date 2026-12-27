@@ -37,6 +37,7 @@ pub struct AirBuilder {
     pub(crate) struct_names: HashSet<String>,
     pub(crate) struct_fields: HashMap<(String, String), String>,
     pub(crate) struct_field_types: HashMap<(String, String), Type>,
+    pub(crate) struct_field_order: HashMap<String, Vec<String>>,
     pub(crate) param_structs: HashMap<String, String>,
     pub(crate) current_struct: Option<String>,
     pub(crate) current_ret_ann: Option<TypeAnnotation>,
@@ -50,7 +51,8 @@ impl AirBuilder {
             extra_functions: HashMap::new(), spawn_counter: 0,
             fn_sigs: HashMap::new(), extern_sigs: HashMap::new(),
             struct_names: HashSet::new(), struct_fields: HashMap::new(),
-            struct_field_types: HashMap::new(), param_structs: HashMap::new(),
+            struct_field_types: HashMap::new(), struct_field_order: HashMap::new(),
+            param_structs: HashMap::new(),
             current_struct: None, current_ret_ann: None,
         }
     }
@@ -72,6 +74,7 @@ impl AirBuilder {
         self.struct_names.clear();
         self.struct_fields.clear();
         self.struct_field_types.clear();
+        self.struct_field_order.clear();
         for (name, f) in &hir.functions {
             let params = f.params.iter().map(|p| p.type_ann.clone()).collect();
             self.fn_sigs.insert(name.clone(), FnSig { params, ret: f.return_type.clone() });
@@ -80,6 +83,8 @@ impl AirBuilder {
             self.struct_names.insert(sname.clone());
         }
         for (sname, s) in &hir.structs {
+            let order: Vec<String> = s.fields.iter().map(|f| f.name.clone()).collect();
+            self.struct_field_order.insert(sname.clone(), order);
             for f in &s.fields {
                 self.struct_field_types.insert(
                     (sname.clone(), f.name.clone()),
@@ -234,6 +239,7 @@ impl AirBuilder {
             if let TypeAnnotation::Named(t) = &param.type_ann {
                 if self.struct_names.contains(t) {
                     self.param_structs.insert(param.name.clone(), t.clone());
+                    ctx.reg_structs.insert(reg, t.clone());
                 }
             }
         }
@@ -345,11 +351,96 @@ impl AirBuilder {
             }
             HirStmt::Destructure { fields, init, .. } => {
                 let init_val = self.lower_expr(init, ctx, var_map);
+                let (init_ty, mut init_sname) = self.value_type_and_struct(&init_val, ctx);
+                if init_sname.is_none() {
+                    if let Some(Type::Struct { name, .. }) = &init_ty {
+                        init_sname = Some(name.clone());
+                    }
+                }
+                let obj_reg = match init_val {
+                    AirValue::Register(r) => r,
+                    other => {
+                        let tmp = self.fresh_reg();
+                        let sty = init_ty.unwrap_or(Type::Primitive(PrimitiveType::I64));
+                        ctx.current.push(AirInstruction::Alloca { target: tmp, ty: sty.clone() });
+                        ctx.slot_types.insert(tmp, sty);
+                        ctx.current.push(AirInstruction::Store { ptr: tmp, val: other });
+                        tmp
+                    }
+                };
                 for fname in fields {
+                    let fty = init_sname
+                        .as_ref()
+                        .and_then(|sn| self.struct_field_types.get(&(sn.clone(), fname.clone())).cloned())
+                        .unwrap_or(Type::Primitive(PrimitiveType::I64));
+                    let loaded = self.fresh_reg();
+                    ctx.current.push(AirInstruction::FieldLoad {
+                        target: loaded,
+                        object: obj_reg,
+                        field: fname.clone(),
+                    });
+                    ctx.reg_types.insert(loaded, fty.clone());
                     let ptr_reg = self.fresh_reg();
-                    ctx.current.push(AirInstruction::Alloca { target: ptr_reg, ty: Type::Primitive(PrimitiveType::I64) });
+                    ctx.current.push(AirInstruction::Alloca { target: ptr_reg, ty: fty.clone() });
+                    ctx.slot_types.insert(ptr_reg, fty.clone());
+                    if let Some(sn) = &init_sname {
+                        if let Some(sub_s) = self.struct_fields.get(&(sn.clone(), fname.clone())).cloned() {
+                            self.known_struct_vars.insert(fname.clone(), sub_s.clone());
+                            ctx.reg_structs.insert(loaded, sub_s);
+                        }
+                    }
                     var_map.insert(fname.clone(), ptr_reg);
-                    ctx.current.push(AirInstruction::Store { ptr: ptr_reg, val: init_val.clone() });
+                    ctx.current.push(AirInstruction::Store { ptr: ptr_reg, val: AirValue::Register(loaded) });
+                }
+            }
+            HirStmt::ArrayDestructure { names, init } => {
+                let init_val = self.lower_expr(init, ctx, var_map);
+                let (init_ty, mut init_sname) = self.value_type_and_struct(&init_val, ctx);
+                if init_sname.is_none() {
+                    if let Some(Type::Struct { name, .. }) = &init_ty {
+                        init_sname = Some(name.clone());
+                    }
+                }
+                let obj_reg = match init_val {
+                    AirValue::Register(r) => r,
+                    other => {
+                        let tmp = self.fresh_reg();
+                        let sty = init_ty.unwrap_or(Type::Primitive(PrimitiveType::I64));
+                        ctx.current.push(AirInstruction::Alloca { target: tmp, ty: sty.clone() });
+                        ctx.slot_types.insert(tmp, sty);
+                        ctx.current.push(AirInstruction::Store { ptr: tmp, val: other });
+                        tmp
+                    }
+                };
+                let order = init_sname
+                    .as_ref()
+                    .and_then(|sn| self.struct_field_order.get(sn).cloned())
+                    .unwrap_or_default();
+                for (idx, vname) in names.iter().enumerate() {
+                    if let Some(fname) = order.get(idx) {
+                        let fty = init_sname
+                            .as_ref()
+                            .and_then(|sn| self.struct_field_types.get(&(sn.clone(), fname.clone())).cloned())
+                            .unwrap_or(Type::Primitive(PrimitiveType::I64));
+                        let loaded = self.fresh_reg();
+                        ctx.current.push(AirInstruction::FieldLoad {
+                            target: loaded,
+                            object: obj_reg,
+                            field: fname.clone(),
+                        });
+                        ctx.reg_types.insert(loaded, fty.clone());
+                        let ptr_reg = self.fresh_reg();
+                        ctx.current.push(AirInstruction::Alloca { target: ptr_reg, ty: fty.clone() });
+                        ctx.slot_types.insert(ptr_reg, fty.clone());
+                        if let Some(sn) = &init_sname {
+                            if let Some(sub_s) = self.struct_fields.get(&(sn.clone(), fname.clone())).cloned() {
+                                self.known_struct_vars.insert(vname.clone(), sub_s.clone());
+                                ctx.reg_structs.insert(loaded, sub_s);
+                            }
+                        }
+                        var_map.insert(vname.clone(), ptr_reg);
+                        ctx.current.push(AirInstruction::Store { ptr: ptr_reg, val: AirValue::Register(loaded) });
+                    }
                 }
             }
             HirStmt::Assign { target, value } => {

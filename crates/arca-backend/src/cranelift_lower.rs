@@ -208,8 +208,12 @@ fn lower_instruction(builder: &mut FunctionBuilder, instr: &AirInstruction, lctx
         }
         AirInstruction::IndirectCall { target, callee, ret_type, args } => {
             let (cval, _) = lctx.lower_val(builder, callee)?;
+            let fn_ptr = builder.ins().load(lctx.ptr_ty, MemFlagsData::new(), cval, 0);
+            let env_ptr = builder.ins().load(lctx.ptr_ty, MemFlagsData::new(), cval, 8);
             let mut sig = lctx.module.make_signature();
-            let mut lowered_args = Vec::with_capacity(args.len());
+            sig.params.push(AbiParam::new(lctx.ptr_ty));
+            let mut lowered_args = Vec::with_capacity(args.len() + 1);
+            lowered_args.push(env_ptr);
             for a in args {
                 let (v, t) = lctx.lower_val(builder, a)?;
                 sig.params.push(AbiParam::new(t));
@@ -219,11 +223,55 @@ fn lower_instruction(builder: &mut FunctionBuilder, instr: &AirInstruction, lctx
                 sig.returns.push(AbiParam::new(rt));
             }
             let sig_ref = builder.import_signature(sig);
-            let call = builder.ins().call_indirect(sig_ref, cval, &lowered_args);
+            let call = builder.ins().call_indirect(sig_ref, fn_ptr, &lowered_args);
             if let (Some(t), Some(res)) = (target, builder.inst_results(call).first().copied()) {
                 let rt = cl_type(ret_type, lctx.ptr_ty).unwrap_or(types::I64);
                 if matches!(ret_type, Type::Primitive(PrimitiveType::String)) { lctx.str_regs.insert(*t); }
+                if matches!(ret_type, Type::Primitive(PrimitiveType::F64)) { lctx.float_regs.insert(*t); }
+                if matches!(ret_type, Type::Primitive(PrimitiveType::I32)) { lctx.i32_regs.insert(*t); }
                 lctx.set_reg(builder, *t, res, rt);
+            }
+        }
+        AirInstruction::MakeClosure { target, fn_name, captures, .. } => {
+            let (fn_addr, _) = lctx.lower_val(builder, &AirValue::FnRef(fn_name.clone()))?;
+            let (env_addr, env_size) = if captures.is_empty() {
+                (
+                    builder.ins().iconst(lctx.ptr_ty, 0),
+                    builder.ins().iconst(types::I64, 0),
+                )
+            } else {
+                let sz = (captures.len() * 8) as u32;
+                let slot = builder.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, sz, 3));
+                for (idx, (_, cty, cval)) in captures.iter().enumerate() {
+                    let fty = cl_type(cty, lctx.ptr_ty).unwrap_or(types::I64);
+                    let (v, vt) = lctx.lower_val(builder, cval)?;
+                    let cv = lctx.coerce(builder, v, vt, fty);
+                    builder.ins().stack_store(lctx.ptr_ty, cv, slot, (idx * 8) as i32);
+                }
+                (
+                    builder.ins().stack_addr(lctx.ptr_ty, slot, 0),
+                    builder.ins().iconst(types::I64, sz as i64),
+                )
+            };
+            if let Some(res) = lctx.call_c_import(
+                builder,
+                "arca_closure_new",
+                &[lctx.ptr_ty, lctx.ptr_ty, types::I64],
+                Some(lctx.ptr_ty),
+                &[fn_addr, env_addr, env_size],
+            )? {
+                lctx.set_reg(builder, *target, res, lctx.ptr_ty);
+            }
+        }
+        AirInstruction::ClosureEnvUnpack { env_reg, fields } => {
+            let (env_ptr, _) = lctx.lower_val(builder, &AirValue::Register(*env_reg))?;
+            for (idx, (reg, _, ty)) in fields.iter().enumerate() {
+                let fty = cl_type(ty, lctx.ptr_ty).unwrap_or(types::I64);
+                let val = builder.ins().load(fty, MemFlagsData::new(), env_ptr, (idx * 8) as i32);
+                if matches!(ty, Type::Primitive(PrimitiveType::String)) { lctx.str_regs.insert(*reg); }
+                if matches!(ty, Type::Primitive(PrimitiveType::F64)) { lctx.float_regs.insert(*reg); }
+                if matches!(ty, Type::Primitive(PrimitiveType::I32)) { lctx.i32_regs.insert(*reg); }
+                lctx.set_reg(builder, *reg, val, fty);
             }
         }
     }

@@ -173,6 +173,16 @@ impl CodeGenerator {
                         self.var_types.insert(*target, "const char*".to_string());
                     }
                 }
+                if let AirInstruction::ClosureEnvUnpack { fields, .. } = instr {
+                    for (r, _, fty) in fields {
+                        if !param_reg_names.contains_key(r) && !reg_decls.iter().any(|(rr, _)| rr == r) {
+                            let ct = self.type_to_c(fty);
+                            let final_ct = self.var_types.entry(*r).or_insert_with(|| ct).clone();
+                            reg_decls.push((*r, final_ct));
+                        }
+                    }
+                    continue;
+                }
                 let reg = self.instr_target_reg(instr);
                 if let Some(r) = reg {
                     if !param_reg_names.contains_key(&r) && !reg_decls.iter().any(|(rr, _)| *rr == r) {
@@ -224,6 +234,7 @@ impl CodeGenerator {
             AirInstruction::IndirectCall { target, ret_type, .. } => {
                 if matches!(ret_type, Type::Primitive(PrimitiveType::Void)) { None } else { *target }
             }
+            AirInstruction::MakeClosure { target, .. } => Some(*target),
             _ => None,
         }
     }

@@ -146,6 +146,32 @@ impl TypeChecker {
                     self.env.insert_var(fname.clone(), fty);
                 }
             }
+            HirStmt::ArrayDestructure { names, init } => {
+                let init_ty = self.infer_expr(init);
+                for (idx, vname) in names.iter().enumerate() {
+                    let vty = match &init_ty {
+                        Type::Struct { fields: fmap, .. } => {
+                            let key = if fmap.contains_key("value") && fmap.contains_key("set") {
+                                if idx == 0 { Some("value") } else if idx == 1 { Some("set") } else { None }
+                            } else if fmap.contains_key("state") && fmap.contains_key("dispatch") {
+                                if idx == 0 { Some("state") } else if idx == 1 { Some("dispatch") } else { None }
+                            } else if fmap.contains_key("first") && fmap.contains_key("second") {
+                                if idx == 0 { Some("first") } else if idx == 1 { Some("second") } else { None }
+                            } else {
+                                None
+                            };
+                            if let Some(k) = key {
+                                fmap.get(k).cloned().unwrap_or(Type::Unknown)
+                            } else {
+                                let num_key = format!("_{}", idx);
+                                fmap.get(&num_key).cloned().unwrap_or(Type::Unknown)
+                            }
+                        }
+                        _ => Type::Unknown,
+                    };
+                    self.env.insert_var(vname.clone(), vty);
+                }
+            }
         }
     }
 }

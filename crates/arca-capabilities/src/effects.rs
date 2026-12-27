@@ -66,7 +66,9 @@ impl EffectChecker {
         for stmt in &block.statements {
             match stmt {
                 HirStmt::VarDecl { init: Some(e), .. } => Self::collect_expr_effects(e, fn_needs, provided, out),
-                HirStmt::Destructure { init, .. } => Self::collect_expr_effects(init, fn_needs, provided, out),
+                HirStmt::Destructure { init, .. } | HirStmt::ArrayDestructure { init, .. } => {
+                    Self::collect_expr_effects(init, fn_needs, provided, out)
+                }
                 HirStmt::Return(Some(e)) | HirStmt::Defer(e) | HirStmt::Expr(e) => {
                     Self::collect_expr_effects(e, fn_needs, provided, out);
                 }
@@ -169,7 +171,7 @@ impl EffectChecker {
                 HirStmt::VarDecl { init: Some(e), .. } => {
                     Self::check_expr(caller_name, e, fn_needs, active, diags);
                 }
-                HirStmt::Destructure { init, .. } => {
+                HirStmt::Destructure { init, .. } | HirStmt::ArrayDestructure { init, .. } => {
                     Self::check_expr(caller_name, init, fn_needs, active, diags);
                 }
                 HirStmt::Return(Some(e)) | HirStmt::Defer(e) | HirStmt::Expr(e) => {

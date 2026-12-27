@@ -8,6 +8,20 @@
 #include <unistd.h>
 #include <sys/stat.h>
 
+ArcaClosure* arca_closure_new(void* fn_ptr, const void* env_data, int64_t env_size) {
+    size_t esz = env_size > 0 ? (size_t)env_size : 0;
+    ArcaClosure* c = (ArcaClosure*)malloc(sizeof(ArcaClosure) + esz);
+    if (!c) return NULL;
+    c->fn = fn_ptr;
+    if (esz > 0 && env_data) {
+        c->env = (void*)(c + 1);
+        memcpy(c->env, env_data, esz);
+    } else {
+        c->env = NULL;
+    }
+    return c;
+}
+
 void arca_print_int(int64_t v) { printf("%lld", (long long)v); }
 void arca_print_string(const char* s) { if (s) fwrite(s, strlen(s), 1, stdout); }
 void arca_println_int(int64_t v) { printf("%lld\n", (long long)v); }

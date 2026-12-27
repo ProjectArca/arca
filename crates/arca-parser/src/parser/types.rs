@@ -66,21 +66,59 @@ impl<'a> Parser<'a> {
     }
 
     pub(crate) fn parse_fn_params(&mut self) -> Vec<ParamDef> {
-        let (params, _) = self.parse_fn_params_with_defaults();
+        let (params, _, _) = self.parse_fn_params_full();
         params
     }
 
-    pub(crate) fn parse_fn_params_with_defaults(&mut self) -> (Vec<ParamDef>, Vec<(String, Expr)>) {
+    pub(crate) fn parse_fn_params_full(&mut self) -> (Vec<ParamDef>, Vec<(String, Expr)>, Vec<Stmt>) {
         let mut params = Vec::new();
         let mut defaults = Vec::new();
+        let mut prelude_stmts = Vec::new();
         if !self.expect(TokenKind::OpenParen) {
-            return (params, defaults);
+            return (params, defaults, prelude_stmts);
         }
 
+        let mut props_idx = 0usize;
         while self.current_token.kind != TokenKind::CloseParen
             && self.current_token.kind != TokenKind::Eof
         {
-            if let TokenKind::Identifier(pname) = &self.current_token.kind {
+            if self.current_token.kind == TokenKind::OpenBrace {
+                // React-style destructured props param: `fn Card({ title, onClose }: CardProps)`
+                let pspan = self.current_token.span;
+                self.advance(); // {
+                let mut fields = Vec::new();
+                while self.current_token.kind != TokenKind::CloseBrace
+                    && self.current_token.kind != TokenKind::Eof
+                {
+                    if let TokenKind::Identifier(fname) = &self.current_token.kind {
+                        fields.push(fname.clone());
+                        self.advance();
+                    } else {
+                        break;
+                    }
+                    if self.current_token.kind == TokenKind::Comma {
+                        self.advance();
+                    }
+                }
+                self.expect(TokenKind::CloseBrace);
+                let synth_name = format!("__props_{}", props_idx);
+                props_idx += 1;
+                if self.current_token.kind == TokenKind::Colon {
+                    self.advance();
+                    if let Some(t) = self.parse_type_annotation() {
+                        params.push(ParamDef { name: synth_name.clone(), type_ann: t, span: pspan });
+                        prelude_stmts.push(Stmt::Destructure {
+                            struct_name: String::new(),
+                            fields,
+                            init: Box::new(Expr::Identifier { name: synth_name, span: pspan }),
+                            span: pspan,
+                        });
+                    }
+                }
+                if self.current_token.kind == TokenKind::Comma {
+                    self.advance();
+                }
+            } else if let TokenKind::Identifier(pname) = &self.current_token.kind {
                 let pn = pname.clone();
                 let pspan = self.current_token.span;
                 self.advance();
@@ -112,7 +150,7 @@ impl<'a> Parser<'a> {
         }
 
         self.expect(TokenKind::CloseParen);
-        (params, defaults)
+        (params, defaults, prelude_stmts)
     }
 
     pub(crate) fn parse_type_annotation(&mut self) -> Option<TypeAnnotation> {

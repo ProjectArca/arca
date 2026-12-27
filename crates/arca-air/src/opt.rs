@@ -95,6 +95,11 @@ impl AirOptimizer {
                 *callee = Self::resolve_copy(callee, copies);
                 for a in args { *a = Self::resolve_copy(a, copies); }
             }
+            AirInstruction::MakeClosure { captures, .. } => {
+                for (_, _, v) in captures {
+                    *v = Self::resolve_copy(v, copies);
+                }
+            }
             AirInstruction::StructInit { fields, .. } => {
                 for (_, v) in fields {
                     *v = Self::resolve_copy(v, copies);
@@ -207,6 +212,18 @@ impl AirOptimizer {
                                         loaded_or_escaped.insert(*r);
                                     }
                                 }
+                            }
+                            AirInstruction::MakeClosure { captures, .. } => {
+                                for (_, _, v) in captures {
+                                    if let AirValue::Register(r) = v {
+                                        used_vals.insert(*r);
+                                        loaded_or_escaped.insert(*r);
+                                    }
+                                }
+                            }
+                            AirInstruction::ClosureEnvUnpack { env_reg, .. } => {
+                                used_vals.insert(*env_reg);
+                                loaded_or_escaped.insert(*env_reg);
                             }
                             AirInstruction::StructInit { fields, .. } => {
                                 for (_, v) in fields {

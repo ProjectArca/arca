@@ -184,6 +184,69 @@ impl<'a> Parser<'a> {
             false
         };
 
+        // Array/tuple destructuring: `let [count, setCount] = useState(0)`
+        if self.current_token.kind == TokenKind::OpenBracket {
+            self.advance();
+            let mut names = Vec::new();
+            while self.current_token.kind != TokenKind::CloseBracket
+                && self.current_token.kind != TokenKind::Eof
+            {
+                if let TokenKind::Identifier(n) = &self.current_token.kind {
+                    names.push(n.clone());
+                    self.advance();
+                } else {
+                    break;
+                }
+                if self.current_token.kind == TokenKind::Comma {
+                    self.advance();
+                }
+            }
+            self.expect(TokenKind::CloseBracket);
+            self.expect(TokenKind::Assign);
+            let init = self.parse_expression(Precedence::Lowest)?;
+            if self.current_token.kind == TokenKind::Semicolon {
+                self.advance();
+            }
+            let end_span = self.current_token.span;
+            return Some(Stmt::ArrayDestructure {
+                names,
+                init: Box::new(init),
+                span: Span::new(start_span.start, end_span.end, start_span.start_loc, end_span.end_loc),
+            });
+        }
+
+        // Anonymous struct/object destructuring: `let { task, onClose } = props`
+        if self.current_token.kind == TokenKind::OpenBrace {
+            self.advance();
+            let mut fields = Vec::new();
+            while self.current_token.kind != TokenKind::CloseBrace
+                && self.current_token.kind != TokenKind::Eof
+            {
+                if let TokenKind::Identifier(fname) = &self.current_token.kind {
+                    fields.push(fname.clone());
+                    self.advance();
+                } else {
+                    break;
+                }
+                if self.current_token.kind == TokenKind::Comma {
+                    self.advance();
+                }
+            }
+            self.expect(TokenKind::CloseBrace);
+            self.expect(TokenKind::Assign);
+            let init = self.parse_expression(Precedence::Lowest)?;
+            if self.current_token.kind == TokenKind::Semicolon {
+                self.advance();
+            }
+            let end_span = self.current_token.span;
+            return Some(Stmt::Destructure {
+                struct_name: String::new(),
+                fields,
+                init: Box::new(init),
+                span: Span::new(start_span.start, end_span.end, start_span.start_loc, end_span.end_loc),
+            });
+        }
+
         let name = match &self.current_token.kind {
             TokenKind::Identifier(id) => id.clone(),
             _ => return None,

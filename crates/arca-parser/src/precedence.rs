@@ -6,6 +6,7 @@ use arca_lexer::TokenKind;
 pub enum Precedence {
     Lowest = 0,
     Assign,       // =
+    Ternary,      // cond ? a : b
     NullCoalesce, // ??
     LogicalOr,    // ||
     LogicalAnd,   // &&

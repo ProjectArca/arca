@@ -53,6 +53,16 @@ pub enum AirInstruction {
         ret_type: Type,
         args: Vec<AirValue>,
     },
+    MakeClosure {
+        target: RegisterId,
+        fn_name: String,
+        captures: Vec<(String, Type, AirValue)>,
+        fn_type: Type,
+    },
+    ClosureEnvUnpack {
+        env_reg: RegisterId,
+        fields: Vec<(RegisterId, String, Type)>,
+    },
     StructInit {
         target: RegisterId,
         struct_name: String,

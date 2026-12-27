@@ -22,6 +22,7 @@ pub(crate) fn cl_type(ty: &Type, ptr_ty: types::Type) -> Option<types::Type> {
         Type::Primitive(PrimitiveType::F64) => Some(types::F64),
         Type::Primitive(PrimitiveType::I64 | PrimitiveType::U64 | PrimitiveType::String)
         | Type::Fn(_)
+        | Type::Reference { .. }
         | Type::Struct { .. }
         | Type::ErrorUnion(_) => Some(ptr_ty),
         _ => Some(types::I64),

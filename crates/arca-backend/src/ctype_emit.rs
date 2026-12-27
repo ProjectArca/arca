@@ -18,6 +18,14 @@ impl CodeGenerator {
             self.emit("\n");
         }
 
+        let fn_defs = self.fn_typedefs.clone();
+        for (td_name, _) in &fn_defs {
+            self.emit(&format!("typedef ArcaClosure* {};\n", td_name));
+        }
+        if !fn_defs.is_empty() {
+            self.emit("\n");
+        }
+
         let mut pending: Vec<String> = self.struct_fields.keys().cloned().collect();
         pending.sort();
         let mut done: HashSet<String> = HashSet::new();

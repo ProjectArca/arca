@@ -20,6 +20,14 @@
 extern "C" {
 #endif
 
+// Fat Closures (capturing lexical environments)
+typedef struct ArcaClosure {
+    void* fn;
+    void* env;
+} ArcaClosure;
+
+ArcaClosure* arca_closure_new(void* fn_ptr, const void* env_data, int64_t env_size);
+
 // Core Print & String Helpers
 void arca_print_int(int64_t v);
 void arca_print_string(const char* s);
