@@ -12,6 +12,8 @@
 
 #define MAX_CUSTOM_FONTS 64
 #define TEXT_CACHE_SLOTS 256
+#define CTFONT_CACHE_SLOTS 64
+#define MEASURE_CACHE_SLOTS 512
 
 typedef struct {
     char family[128];
@@ -19,6 +21,17 @@ typedef struct {
     CGFontRef cg_font;
     char postscript[128];
 } CustomFontEntry;
+
+typedef struct {
+    uint64_t key;
+    CTFontRef font;
+} CtFontCacheEntry;
+
+typedef struct {
+    uint64_t key;
+    double width;
+    int valid;
+} MeasureCacheEntry;
 
 typedef struct {
     uint64_t key_hash;
@@ -32,6 +45,8 @@ typedef struct {
 static CustomFontEntry g_custom_fonts[MAX_CUSTOM_FONTS];
 static int g_custom_font_count = 0;
 
+static CtFontCacheEntry g_ctfont_cache[CTFONT_CACHE_SLOTS];
+static MeasureCacheEntry g_measure_cache[MEASURE_CACHE_SLOTS];
 static TextCacheEntry g_text_cache[TEXT_CACHE_SLOTS];
 static uint64_t g_lru_clock = 1;
 
@@ -98,6 +113,17 @@ static CTFontRef resolve_ct_font(const char *family, double size, int64_t weight
     double sz = size > 1.0 ? size : 16.0;
     int w = (int)(weight > 0 ? weight : 400);
 
+    uint64_t fk = fnv1a_str(14695981039346656037ULL, fam);
+    fk ^= (uint64_t)((int)round(sz * 4.0)) * 2654435761ULL;
+    fk ^= (uint64_t)w * 11400714819323198485ULL;
+    fk ^= (uint64_t)g_custom_font_count * 40503ULL;
+    int slot = (int)(fk & (CTFONT_CACHE_SLOTS - 1));
+    if (g_ctfont_cache[slot].font && g_ctfont_cache[slot].key == fk) {
+        CFRetain(g_ctfont_cache[slot].font);
+        return g_ctfont_cache[slot].font;
+    }
+
+    CTFontRef ct = NULL;
     /* 1. Check @font-face registered fonts by closest weight */
     int best_idx = -1, best_diff = 99999;
     for (int i = 0; i < g_custom_font_count; i++) {
@@ -107,26 +133,31 @@ static CTFontRef resolve_ct_font(const char *family, double size, int64_t weight
         }
     }
     if (best_idx >= 0) {
-        return CTFontCreateWithGraphicsFont(g_custom_fonts[best_idx].cg_font, (CGFloat)sz, NULL, NULL);
-    }
-
-    /* 2. System font fallback matching CSS generic families */
-    NSString *fontName = @"HelveticaNeue";
-    if (strstr(fam, "mono") || strstr(fam, "code") || strstr(fam, "courier") || strstr(fam, "menlo")) {
-        fontName = w >= 600 ? @"Menlo-Bold" : @"Menlo-Regular";
-    } else if (strstr(fam, "serif") && !strstr(fam, "sans")) {
-        fontName = w >= 600 ? @"Georgia-Bold" : @"Georgia";
-    } else if (strstr(fam, "unbounded") || strstr(fam, "display") || strstr(fam, "impact")) {
-        fontName = w >= 700 ? @"AvenirNext-Heavy" : @"AvenirNext-Bold";
+        ct = CTFontCreateWithGraphicsFont(g_custom_fonts[best_idx].cg_font, (CGFloat)sz, NULL, NULL);
     } else {
-        if (w >= 800) fontName = @"HelveticaNeue-CondensedBlack";
-        else if (w >= 700) fontName = @"HelveticaNeue-Bold";
-        else if (w >= 600) fontName = @"HelveticaNeue-Medium";
-        else if (w <= 300) fontName = @"HelveticaNeue-Light";
-        else fontName = @"HelveticaNeue";
+        /* 2. System font fallback matching CSS generic families */
+        NSString *fontName = @"HelveticaNeue";
+        if (strstr(fam, "mono") || strstr(fam, "code") || strstr(fam, "courier") || strstr(fam, "menlo")) {
+            fontName = w >= 600 ? @"Menlo-Bold" : @"Menlo-Regular";
+        } else if (strstr(fam, "serif") && !strstr(fam, "sans")) {
+            fontName = w >= 600 ? @"Georgia-Bold" : @"Georgia";
+        } else if (strstr(fam, "unbounded") || strstr(fam, "display") || strstr(fam, "impact")) {
+            fontName = w >= 700 ? @"AvenirNext-Heavy" : @"AvenirNext-Bold";
+        } else {
+            if (w >= 800) fontName = @"HelveticaNeue-CondensedBlack";
+            else if (w >= 700) fontName = @"HelveticaNeue-Bold";
+            else if (w >= 600) fontName = @"HelveticaNeue-Medium";
+            else if (w <= 300) fontName = @"HelveticaNeue-Light";
+            else fontName = @"HelveticaNeue";
+        }
+        ct = CTFontCreateWithName((__bridge CFStringRef)fontName, (CGFloat)sz, NULL);
+        if (!ct) ct = CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, (CGFloat)sz, NULL);
     }
-    CTFontRef ct = CTFontCreateWithName((__bridge CFStringRef)fontName, (CGFloat)sz, NULL);
-    if (!ct) ct = CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, (CGFloat)sz, NULL);
+    if (ct) {
+        if (g_ctfont_cache[slot].font) CFRelease(g_ctfont_cache[slot].font);
+        g_ctfont_cache[slot].key = fk;
+        g_ctfont_cache[slot].font = (CTFontRef)CFRetain(ct);
+    }
     return ct;
 }
 
@@ -135,6 +166,7 @@ static CFAttributedStringRef make_attr_str(const char *text, CTFontRef font, dou
     if (!nsText) nsText = @"";
     NSMutableDictionary *attrs = [NSMutableDictionary dictionary];
     attrs[(id)kCTFontAttributeName] = (__bridge id)font;
+    attrs[(id)kCTForegroundColorFromContextAttributeName] = @YES;
     if (fabs(letter_spacing) > 0.01) {
         attrs[(id)kCTKernAttributeName] = @(letter_spacing);
     }
@@ -143,8 +175,18 @@ static CFAttributedStringRef make_attr_str(const char *text, CTFontRef font, dou
 }
 
 double arca_font_measure(const char *text, const char *family, double size, int64_t weight, double letter_spacing) {
+    if (!text || !text[0]) return 0.0;
+    uint64_t mk = 14695981039346656037ULL;
+    mk = fnv1a_str(mk, text);
+    mk = fnv1a_str(mk, family ? family : "");
+    mk ^= (uint64_t)((int)round(size * 4.0)) * 2654435761ULL;
+    mk ^= (uint64_t)weight * 11400714819323198485ULL;
+    mk ^= (uint64_t)((int)round(letter_spacing * 10.0)) * 40503ULL;
+    int mslot = (int)(mk & (MEASURE_CACHE_SLOTS - 1));
+    if (g_measure_cache[mslot].valid && g_measure_cache[mslot].key == mk) {
+        return g_measure_cache[mslot].width;
+    }
     @autoreleasepool {
-        if (!text || !text[0]) return 0.0;
         CTFontRef font = resolve_ct_font(family, size, weight);
         CFAttributedStringRef as = make_attr_str(text, font, letter_spacing);
         CTLineRef line = CTLineCreateWithAttributedString(as);
@@ -152,6 +194,9 @@ double arca_font_measure(const char *text, const char *family, double size, int6
         CFRelease(line);
         CFRelease(as);
         CFRelease(font);
+        g_measure_cache[mslot].key = mk;
+        g_measure_cache[mslot].width = adv;
+        g_measure_cache[mslot].valid = 1;
         return adv;
     }
 }

@@ -34,6 +34,7 @@ impl AirOptimizer {
                     match instr {
                         AirInstruction::Ref { source, .. } => { escaped.insert(*source); }
                         AirInstruction::Deref { ptr, .. } => { escaped.insert(*ptr); }
+                        AirInstruction::FieldStore { object, .. } => { escaped.insert(*object); }
                         _ => {}
                     }
                 }
