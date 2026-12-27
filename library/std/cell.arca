@@ -1,0 +1,154 @@
+/// Pure in-memory persistent containers and runtime slots (`caps = []`).
+///
+/// Unlike RAII-scoped `List<T>` and `Dict<T>`, `BoxCell<T>`, `HeapList<T>`, and
+/// `HeapMap<T>` are manually-managed heap handles designed for long-lived runtime
+/// structures (such as `pkg/react`'s Fiber tree, Hook cells, Context stacks, and Stores).
+
+extern fn arca_rt_slot_get(idx: i64) -> i64
+extern fn arca_rt_slot_set(idx: i64, val: i64)
+
+extern fn arca_glist_new(elem_size: i64) -> i64
+extern fn arca_glist_len(h: i64) -> i64
+extern fn arca_glist_remove_at(h: i64, idx: i64)
+extern fn arca_glist_clear(h: i64)
+extern fn arca_glist_free(h: i64)
+
+extern fn arca_gmap_new(val_size: i64) -> i64
+extern fn arca_gmap_has(h: i64, key: string) -> i32
+extern fn arca_gmap_remove(h: i64, key: string) -> i32
+extern fn arca_gmap_len(h: i64) -> i64
+extern fn arca_gmap_key_at(h: i64, idx: i64) -> string
+extern fn arca_gmap_clear(h: i64)
+extern fn arca_gmap_free(h: i64)
+
+export fn rt_slot_get(idx: i64) -> i64 {
+    return arca_rt_slot_get(idx)
+}
+
+export fn rt_slot_set(idx: i64, val: i64) {
+    arca_rt_slot_set(idx, val)
+}
+
+export struct BoxCell<T> {
+    handle: i64
+}
+
+extend BoxCell<T> {
+    export fn new(initial: T) -> BoxCell<T> {
+        let h = arca_glist_new(__arca_sizeof<T>())
+        __arca_glist_push<T>(h, initial)
+        return BoxCell<T> { handle: h }
+    }
+
+    export fn from_handle(h: i64) -> BoxCell<T> {
+        return BoxCell<T> { handle: h }
+    }
+
+    export fn get(self) -> T {
+        return __arca_glist_get<T>(self.handle, 0)
+    }
+
+    export fn set(self, val: T) {
+        __arca_glist_set<T>(self.handle, 0, val)
+    }
+
+    export fn free(self) {
+        arca_glist_free(self.handle)
+    }
+}
+
+export struct HeapList<T> {
+    handle: i64
+}
+
+extend HeapList<T> {
+    export fn new() -> HeapList<T> {
+        return HeapList<T> { handle: arca_glist_new(__arca_sizeof<T>()) }
+    }
+
+    export fn from_handle(h: i64) -> HeapList<T> {
+        return HeapList<T> { handle: h }
+    }
+
+    export fn push(self, item: T) {
+        __arca_glist_push<T>(self.handle, item)
+    }
+
+    export fn get(self, index: i64) -> T {
+        return __arca_glist_get<T>(self.handle, index)
+    }
+
+    export fn set(self, index: i64, item: T) {
+        __arca_glist_set<T>(self.handle, index, item)
+    }
+
+    export fn pop(self) -> T {
+        return __arca_glist_pop<T>(self.handle)
+    }
+
+    export fn remove(self, index: i64) {
+        arca_glist_remove_at(self.handle, index)
+    }
+
+    export fn len(self) -> i64 {
+        return arca_glist_len(self.handle)
+    }
+
+    export fn clear(self) {
+        arca_glist_clear(self.handle)
+    }
+
+    export fn free(self) {
+        arca_glist_free(self.handle)
+    }
+}
+
+export struct HeapMap<T> {
+    handle: i64
+}
+
+extend HeapMap<T> {
+    export fn new() -> HeapMap<T> {
+        return HeapMap<T> { handle: arca_gmap_new(__arca_sizeof<T>()) }
+    }
+
+    export fn from_handle(h: i64) -> HeapMap<T> {
+        return HeapMap<T> { handle: h }
+    }
+
+    export fn set(self, key: string, val: T) {
+        __arca_gmap_set<T>(self.handle, key, val)
+    }
+
+    export fn get(self, key: string) -> T {
+        return __arca_gmap_get<T>(self.handle, key)
+    }
+
+    export fn has(self, key: string) -> bool {
+        return arca_gmap_has(self.handle, key) != 0
+    }
+
+    export fn remove(self, key: string) -> bool {
+        return arca_gmap_remove(self.handle, key) != 0
+    }
+
+    export fn len(self) -> i64 {
+        return arca_gmap_len(self.handle)
+    }
+
+    export fn key_at(self, idx: i64) -> string {
+        return arca_gmap_key_at(self.handle, idx)
+    }
+
+    export fn val_at(self, idx: i64) -> T {
+        return __arca_gmap_val_at<T>(self.handle, idx)
+    }
+
+    export fn clear(self) {
+        arca_gmap_clear(self.handle)
+    }
+
+    export fn free(self) {
+        arca_gmap_free(self.handle)
+    }
+}

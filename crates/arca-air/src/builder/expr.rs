@@ -678,8 +678,45 @@ impl AirBuilder {
         }
 
         let ret_val = self.lower_expr(body, &mut cctx, &mut cmap);
-        let (inferred_ty, _) = self.value_type_and_struct(&ret_val, &cctx);
-        let return_type = inferred_ty.unwrap_or(Type::Primitive(PrimitiveType::I64));
+        let mut inferred_ty = None;
+        let mut has_explicit_value_ret = false;
+        let mut has_explicit_void_ret = false;
+        for blk in &cctx.blocks {
+            match &blk.terminator {
+                AirTerminator::Ret(Some(v)) => {
+                    has_explicit_value_ret = true;
+                    let (ty, _) = self.value_type_and_struct(v, &cctx);
+                    if let Some(t) = ty {
+                        inferred_ty = Some(t);
+                        break;
+                    }
+                }
+                AirTerminator::Ret(None) => {
+                    has_explicit_void_ret = true;
+                }
+                _ => {}
+            }
+        }
+        let body_is_void_block = match body {
+            HirExpr::Block(b) => {
+                if b.final_expr.is_some() {
+                    false
+                } else if has_explicit_value_ret {
+                    false
+                } else {
+                    true
+                }
+            }
+            _ => false,
+        };
+        let return_type = if let Some(t) = inferred_ty {
+            t
+        } else if body_is_void_block || (has_explicit_void_ret && !has_explicit_value_ret) {
+            Type::Primitive(PrimitiveType::Void)
+        } else {
+            let (ty, _) = self.value_type_and_struct(&ret_val, &cctx);
+            ty.unwrap_or(Type::Primitive(PrimitiveType::I64))
+        };
         let is_void = matches!(return_type, Type::Primitive(PrimitiveType::Void));
 
         let defers = std::mem::take(&mut cctx.defer_stack);

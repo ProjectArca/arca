@@ -216,14 +216,26 @@ impl TypeChecker {
             HirExpr::Move(inner) => self.infer_expr(inner),
             HirExpr::Closure { params, body } => {
                 self.env.push_scope();
-                for p in params {
-                    let pty = self.resolve_ast_type(&p.type_ann);
-                    self.env.insert_var(p.name.clone(), pty);
-                }
-                let ret_ty = self.infer_expr(body);
+                let param_types: Vec<Type> = params
+                    .iter()
+                    .map(|p| {
+                        let pty = self.resolve_ast_type(&p.type_ann);
+                        self.env.insert_var(p.name.clone(), pty.clone());
+                        pty
+                    })
+                    .collect();
+                let saved_ret = std::mem::replace(&mut self.current_return, Type::Unknown);
+                let saved_closure_ret = self.inferred_closure_ret.take();
+                let body_ty = self.infer_expr(body);
+                let ret_ty = match self.inferred_closure_ret.take() {
+                    Some(rt) if matches!(body_ty, Type::Primitive(PrimitiveType::Void) | Type::Unknown) => rt,
+                    _ => body_ty,
+                };
+                self.current_return = saved_ret;
+                self.inferred_closure_ret = saved_closure_ret;
                 self.env.pop_scope();
                 Type::Fn(FnType {
-                    params: params.iter().map(|p| self.resolve_ast_type(&p.type_ann)).collect(),
+                    params: param_types,
                     return_type: Box::new(ret_ty),
                 })
             }

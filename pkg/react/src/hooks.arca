@@ -1,0 +1,165 @@
+/// Full ReactJS-parity Hooks (`caps = []`):
+/// `useState`, `useReducer`, `useRef`, `useEffect`, `useEffectOnce`,
+/// `useLayoutEffect`, `useMemo`, `useCallback`, `useId`.
+
+import { BoxCell } from "std/cell"
+import { noop } from "./element"
+import {
+    react_next_hook_cell,
+    react_bind_hook_cell,
+    react_mark_dirty,
+    react_current_fiber_id,
+    react_last_hook_slot,
+    react_register_effect
+} from "./fiber"
+
+export struct StatePair<T> {
+    value: T,
+    set: (T) -> void
+}
+
+export struct ReducerPair<S, A> {
+    state: S,
+    dispatch: (A) -> void
+}
+
+export struct Ref<T> {
+    cell_handle: i64
+}
+
+extend Ref<T> {
+    export fn get(self) -> T {
+        let c = BoxCell<T>.from_handle(self.cell_handle)
+        return c.get()
+    }
+
+    export fn set(self, next: T) {
+        let c = BoxCell<T>.from_handle(self.cell_handle)
+        c.set(next)
+    }
+}
+
+struct MemoEntry<T> {
+    deps: string,
+    value: T
+}
+
+/// React `useState<T>(initial)` returning `[value, setValue]`.
+export fn useState<T>(initial: T) -> StatePair<T> {
+    let existing = react_next_hook_cell()
+    let cell_h = existing != 0 ? existing : {
+        let c = BoxCell<T>.new(initial)
+        react_bind_hook_cell(c.handle)
+        c.handle
+    }
+    let cell = BoxCell<T>.from_handle(cell_h)
+    let cur = cell.get()
+    let setter = (next: T) => {
+        let c2 = BoxCell<T>.from_handle(cell_h)
+        c2.set(next)
+        react_mark_dirty()
+    }
+    return StatePair<T> { value: cur, set: setter }
+}
+
+export fn useStateInt(initial: i64) -> StatePair<i64> {
+    return useState<i64>(initial)
+}
+
+export fn useStateStr(initial: string) -> StatePair<string> {
+    return useState<string>(initial)
+}
+
+export fn useStateBool(initial: bool) -> StatePair<bool> {
+    return useState<bool>(initial)
+}
+
+export fn useStateF64(initial: f64) -> StatePair<f64> {
+    return useState<f64>(initial)
+}
+
+/// React `useReducer<S, A>(reducer, initial)` returning `[state, dispatch]`.
+export fn useReducer<S, A>(reducer: (S, A) -> S, initial: S) -> ReducerPair<S, A> {
+    let existing = react_next_hook_cell()
+    let cell_h = existing != 0 ? existing : {
+        let c = BoxCell<S>.new(initial)
+        react_bind_hook_cell(c.handle)
+        c.handle
+    }
+    let cell = BoxCell<S>.from_handle(cell_h)
+    let cur = cell.get()
+    let dispatch = (action: A) => {
+        let c2 = BoxCell<S>.from_handle(cell_h)
+        let prev = c2.get()
+        let next = reducer(prev, action)
+        c2.set(next)
+        react_mark_dirty()
+    }
+    return ReducerPair<S, A> { state: cur, dispatch: dispatch }
+}
+
+/// React `useRef<T>(initial)` — mutable box persisting across renders without re-rendering.
+export fn useRef<T>(initial: T) -> Ref<T> {
+    let existing = react_next_hook_cell()
+    let cell_h = existing != 0 ? existing : {
+        let c = BoxCell<T>.new(initial)
+        react_bind_hook_cell(c.handle)
+        c.handle
+    }
+    return Ref<T> { cell_handle: cell_h }
+}
+
+/// React `useEffect(effect, deps)` — runs after commit when `deps` changes; returns cleanup closure.
+export fn useEffect(effect: () -> (() -> void), deps: string) {
+    react_register_effect(deps, effect, false)
+}
+
+/// React `useEffect(effect, [])` shorthand — runs once on mount, cleans up on unmount.
+export fn useEffectOnce(effect: () -> (() -> void)) {
+    react_register_effect("__mount_once__", effect, false)
+}
+
+/// Convenience `useEffect` when no cleanup closure is needed.
+export fn useEffectVoid(effect: () -> void, deps: string) {
+    react_register_effect(deps, () => {
+        effect()
+        return noop
+    }, false)
+}
+
+/// React `useLayoutEffect(effect, deps)` — runs synchronously during commit before paint.
+export fn useLayoutEffect(effect: () -> (() -> void), deps: string) {
+    react_register_effect(deps, effect, true)
+}
+
+/// React `useMemo<T>(compute, deps)` — caches computed value until `deps` changes.
+export fn useMemo<T>(compute: () -> T, deps: string) -> T {
+    let existing = react_next_hook_cell()
+    if existing == 0 {
+        let val = compute()
+        let c = BoxCell<MemoEntry<T>>.new(MemoEntry<T> { deps: deps, value: val })
+        react_bind_hook_cell(c.handle)
+        return val
+    }
+    let c = BoxCell<MemoEntry<T>>.from_handle(existing)
+    let entry = c.get()
+    if entry.deps == deps {
+        return entry.value
+    }
+    let next_val = compute()
+    c.set(MemoEntry<T> { deps: deps, value: next_val })
+    return next_val
+}
+
+/// React `useCallback<F>(cb, deps)` — preserves closure identity until `deps` changes.
+export fn useCallback<F>(cb: F, deps: string) -> F {
+    return useMemo<F>(() => cb, deps)
+}
+
+/// React `useId()` — returns a stable unique identifier for this hook site.
+export fn useId() -> string {
+    let _ = react_next_hook_cell()
+    let fid = react_current_fiber_id()
+    let slot = react_last_hook_slot()
+    return `arca-id-${fid}-${slot}`
+}

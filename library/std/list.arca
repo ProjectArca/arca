@@ -51,8 +51,60 @@ extend List<T> {
         arca_glist_clear(self.handle)
     }
 
+    export fn filter(self, pred: (T) -> bool) -> List<T> {
+        let out = List<T>.new()
+        let n = self.len()
+        let mut i = 0
+        while i < n {
+            let item = self.get(i)
+            if pred(item) {
+                out.push(item)
+            }
+            i = i + 1
+        }
+        return out
+    }
+
+    export fn find_index(self, pred: (T) -> bool) -> i64 {
+        let n = self.len()
+        let mut i = 0
+        while i < n {
+            if pred(self.get(i)) {
+                return i
+            }
+            i = i + 1
+        }
+        return -1
+    }
+
+    export fn any(self, pred: (T) -> bool) -> bool {
+        return self.find_index(pred) >= 0
+    }
+
     /// Invoked automatically by Arca v2 RAII when a local `List<T>` leaves scope.
     export fn drop(self) {
         arca_glist_free(self.handle)
     }
+}
+
+export fn list_map<T, U>(xs: List<T>, f: (T) -> U) -> List<U> {
+    let out = List<U>.new()
+    let n = xs.len()
+    let mut i = 0
+    while i < n {
+        out.push(f(xs.get(i)))
+        i = i + 1
+    }
+    return out
+}
+
+export fn list_map_indexed<T, U>(xs: List<T>, f: (T, i64) -> U) -> List<U> {
+    let out = List<U>.new()
+    let n = xs.len()
+    let mut i = 0
+    while i < n {
+        out.push(f(xs.get(i), i))
+        i = i + 1
+    }
+    return out
 }

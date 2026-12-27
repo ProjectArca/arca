@@ -1,0 +1,86 @@
+/// `pkg/react` — Pure Sans-I/O ReactJS-Parity Runtime for ArcaX (`caps = []`).
+///
+/// Provides retained Fibers, full Hooks (`useState`, `useReducer`, `useRef`, `useEffect`,
+/// `useEffectOnce`, `useLayoutEffect`, `useMemo`, `useCallback`, `useId`), Context/Provider
+/// (`createContext`, `<Ctx.Provider>`, `useContext`), and Zustand-style Stores (`createStore`,
+/// `useStore`, `useSelector`).
+
+export {
+    TwStyle,
+    tw_empty,
+    tw_merge
+} from "./style"
+
+export {
+    Element,
+    ElementNode,
+    Fragment,
+    el_empty,
+    el_text,
+    el_create,
+    el_count,
+    el_get,
+    el_list_new,
+    el_list_push,
+    el_list_extend,
+    el_children_len,
+    el_children_get,
+    el_arena_reset,
+    noop,
+    noop_str,
+    noop_bool,
+    noop_i64,
+    noop_f64
+} from "./element"
+
+export {
+    react_reset,
+    react_render,
+    react_keyed,
+    react_mark_dirty,
+    react_clear_dirty,
+    react_is_dirty,
+    react_begin_component,
+    react_end_component,
+    react_flush_effects,
+    react_dispatch_click,
+    react_dispatch_double_click,
+    react_dispatch_right_click,
+    react_dispatch_change,
+    react_dispatch_toggle,
+    react_dispatch_key,
+    react_dispatch_scroll
+} from "./fiber"
+
+export {
+    StatePair,
+    ReducerPair,
+    Ref,
+    useState,
+    useStateInt,
+    useStateStr,
+    useStateBool,
+    useStateF64,
+    useReducer,
+    useRef,
+    useEffect,
+    useEffectOnce,
+    useEffectVoid,
+    useLayoutEffect,
+    useMemo,
+    useCallback,
+    useId
+} from "./hooks"
+
+export {
+    Context,
+    createContext,
+    useContext
+} from "./context"
+
+export {
+    Store,
+    createStore,
+    useStore,
+    useSelector
+} from "./store"

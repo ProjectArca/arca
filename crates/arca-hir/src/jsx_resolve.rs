@@ -273,7 +273,52 @@ fn jsx_expr(
                     args.push(children_to_string_expr(child_exprs));
                     arg_names.push(Some("label".to_string()));
                 } else if has_children {
-                    args.push(children_to_list_expr(child_exprs, syms, fn_ret_types, counter));
+                    let mut ch_expr = children_to_list_expr(child_exprs, syms, fn_ret_types, counter);
+                    // For `<Ctx.Provider value={v}>children</Ctx.Provider>`, push `value` onto `Ctx`'s
+                    // context stack BEFORE evaluating `children` and pop right after so `useContext(Ctx)`
+                    // inside children observes the provided value!
+                    if let HirExpr::Member { object, property, .. } = callee.as_ref() {
+                        if property == "Provider" {
+                            if let Some(vi) = arg_names.iter().position(|n| n.as_deref() == Some("value")) {
+                                let val_expr = args[vi].clone();
+                                let tmp_ch = format!("__ctx_ch_{}", *counter);
+                                *counter += 1;
+                                ch_expr = HirExpr::Block(HirBlock {
+                                    statements: vec![
+                                        HirStmt::Expr(HirExpr::Call {
+                                            callee: Box::new(HirExpr::Member {
+                                                object: object.clone(),
+                                                property: "push_value".to_string(),
+                                                is_optional: false,
+                                            }),
+                                            type_args: Vec::new(),
+                                            args: vec![val_expr],
+                                            arg_names: Vec::new(),
+                                        }),
+                                        HirStmt::VarDecl {
+                                            is_const: false,
+                                            is_mut: false,
+                                            name: tmp_ch.clone(),
+                                            type_ann: None,
+                                            init: Some(ch_expr),
+                                        },
+                                        HirStmt::Expr(HirExpr::Call {
+                                            callee: Box::new(HirExpr::Member {
+                                                object: object.clone(),
+                                                property: "pop_value".to_string(),
+                                                is_optional: false,
+                                            }),
+                                            type_args: Vec::new(),
+                                            args: Vec::new(),
+                                            arg_names: Vec::new(),
+                                        }),
+                                    ],
+                                    final_expr: Some(Box::new(HirExpr::VarRef(tmp_ch))),
+                                });
+                            }
+                        }
+                    }
+                    args.push(ch_expr);
                     arg_names.push(Some("children".to_string()));
                 } else if !child_exprs.is_empty() {
                     args.push(children_to_string_expr(child_exprs));

@@ -517,3 +517,11 @@ const char* arca_stdin_read_line(void) {
 void arca_stdout_write(const char* s) { if (s) fputs(s, stdout); }
 void arca_stderr_write(const char* s) { if (s) fputs(s, stderr); }
 void arca_exit(int64_t code) { exit((int)code); }
+
+static int64_t g_arca_rt_slots[256];
+int64_t arca_rt_slot_get(int64_t idx) {
+    return (idx >= 0 && idx < 256) ? g_arca_rt_slots[idx] : 0;
+}
+void arca_rt_slot_set(int64_t idx, int64_t val) {
+    if (idx >= 0 && idx < 256) g_arca_rt_slots[idx] = val;
+}

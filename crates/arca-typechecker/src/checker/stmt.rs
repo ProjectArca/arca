@@ -76,7 +76,13 @@ impl TypeChecker {
                 let actual_ret = opt_expr.as_ref()
                     .map(|e| self.infer_expr(e))
                     .unwrap_or(Type::Primitive(PrimitiveType::Void));
-                if !actual_ret.is_assignable_to(expected_ret) {
+                if matches!(expected_ret, Type::Unknown) {
+                    if self.inferred_closure_ret.is_none()
+                        || matches!(self.inferred_closure_ret, Some(Type::Primitive(PrimitiveType::Void)))
+                    {
+                        self.inferred_closure_ret = Some(actual_ret);
+                    }
+                } else if !actual_ret.is_assignable_to(expected_ret) {
                     self.diagnostics.push(
                         Diagnostic::error(format!(
                             "Return type mismatch: expected '{}', found '{}'",

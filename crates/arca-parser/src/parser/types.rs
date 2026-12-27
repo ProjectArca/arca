@@ -187,7 +187,8 @@ impl<'a> Parser<'a> {
             return Some(TypeAnnotation::Dyn(Box::new(inner)));
         }
         if self.current_token.kind == TokenKind::Fn || self.current_token.kind == TokenKind::OpenParen {
-            if self.current_token.kind == TokenKind::Fn {
+            let had_fn_kw = self.current_token.kind == TokenKind::Fn;
+            if had_fn_kw {
                 self.advance();
             }
             if !self.expect(TokenKind::OpenParen) {
@@ -209,17 +210,23 @@ impl<'a> Parser<'a> {
                 }
             }
             self.expect(TokenKind::CloseParen);
-            let ret = if self.current_token.kind == TokenKind::Arrow
+            if self.current_token.kind == TokenKind::Arrow
                 || self.current_token.kind == TokenKind::FatArrow
             {
                 self.advance();
-                self.parse_type_annotation()?
-            } else {
-                TypeAnnotation::Named("void".into())
-            };
+                let ret = self.parse_type_annotation()?;
+                return Some(TypeAnnotation::Fn {
+                    params,
+                    return_type: Box::new(ret),
+                });
+            }
+            if !had_fn_kw && params.len() == 1 {
+                // Parenthesized grouping type, e.g. `(() -> void)`
+                return Some(params.into_iter().next().unwrap());
+            }
             return Some(TypeAnnotation::Fn {
                 params,
-                return_type: Box::new(ret),
+                return_type: Box::new(TypeAnnotation::Named("void".into())),
             });
         }
         match &self.current_token.kind {

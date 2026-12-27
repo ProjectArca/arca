@@ -1,0 +1,214 @@
+/// Pure sans-I/O React Element Arena (`caps = []`).
+///
+/// Every JSX element in `.arcax` allocates a lightweight `ElementNode` inside the
+/// current render pass arena and returns an 8-byte `Element { id }` handle.
+
+import { HeapList, rt_slot_get, rt_slot_set } from "std/cell"
+import { List } from "std/list"
+import { TwStyle, tw_empty } from "./style"
+
+fn slot_el_arena() -> i64 { return 10 }
+fn slot_el_lists() -> i64 { return 11 }
+
+export fn noop() {}
+export fn noop_str(_s: string) {}
+export fn noop_bool(_b: bool) {}
+export fn noop_i64(_n: i64) {}
+export fn noop_f64(_v: f64) {}
+
+export struct Element {
+    id: i64
+}
+
+export struct ElementNode {
+    id: i64,
+    tag: string,
+    key: string,
+    text: string,
+    class_name: string,
+    tw: TwStyle,
+    children_handle: i64,
+    icon: string,
+    src: string,
+    value: string,
+    placeholder: string,
+    checked: bool,
+    disabled: bool,
+    active: bool,
+    focused: bool,
+    scroll_y: f64,
+    tex_id: i64,
+    action_id: i64,
+    on_click: () -> void,
+    on_double_click: () -> void,
+    on_right_click: () -> void,
+    on_change: (string) -> void,
+    on_toggle: (bool) -> void,
+    on_key: (i64) -> void,
+    on_scroll: (f64) -> void
+}
+
+fn ensure_arena() -> HeapList<ElementNode> {
+    let h = rt_slot_get(slot_el_arena())
+    if h != 0 {
+        return HeapList<ElementNode>.from_handle(h)
+    }
+    let arena = HeapList<ElementNode>.new()
+    rt_slot_set(slot_el_arena(), arena.handle)
+    return arena
+}
+
+fn ensure_lists_pool() -> HeapList<i64> {
+    let h = rt_slot_get(slot_el_lists())
+    if h != 0 {
+        return HeapList<i64>.from_handle(h)
+    }
+    let pool = HeapList<i64>.new()
+    rt_slot_set(slot_el_lists(), pool.handle)
+    return pool
+}
+
+export fn el_arena_reset() {
+    let arena = ensure_arena()
+    arena.clear()
+    let pool = ensure_lists_pool()
+    let n = pool.len()
+    let mut i = 0
+    while i < n {
+        let lh = pool.get(i)
+        if lh != 0 {
+            let list = HeapList<i64>.from_handle(lh)
+            list.free()
+        }
+        i = i + 1
+    }
+    pool.clear()
+}
+
+export fn el_empty() -> Element {
+    return Element { id: -1 }
+}
+
+export fn el_list_new() -> i64 {
+    let list = HeapList<i64>.new()
+    let pool = ensure_lists_pool()
+    pool.push(list.handle)
+    return list.handle
+}
+
+export fn el_list_push(list_h: i64, el: Element) {
+    if list_h == 0 || el.id < 0 {
+        return
+    }
+    let list = HeapList<i64>.from_handle(list_h)
+    list.push(el.id)
+}
+
+export fn el_list_extend(list_h: i64, other: List<Element>) {
+    if list_h == 0 {
+        return
+    }
+    let list = HeapList<i64>.from_handle(list_h)
+    let n = other.len()
+    let mut i = 0
+    while i < n {
+        let el = other.get(i)
+        if el.id >= 0 {
+            list.push(el.id)
+        }
+        i = i + 1
+    }
+}
+
+export fn el_children_len(list_h: i64) -> i64 {
+    if list_h == 0 {
+        return 0
+    }
+    let list = HeapList<i64>.from_handle(list_h)
+    return list.len()
+}
+
+export fn el_children_get(list_h: i64, idx: i64) -> i64 {
+    if list_h == 0 {
+        return -1
+    }
+    let list = HeapList<i64>.from_handle(list_h)
+    return list.get(idx)
+}
+
+export fn el_create(
+    tag: string,
+    key: string = "",
+    text: string = "",
+    className: string = "",
+    tw: TwStyle = tw_empty(),
+    children: i64 = 0,
+    icon: string = "",
+    src: string = "",
+    value: string = "",
+    placeholder: string = "",
+    checked: bool = false,
+    disabled: bool = false,
+    active: bool = false,
+    focused: bool = false,
+    scroll_y: f64 = 0.0,
+    tex_id: i64 = -1,
+    action_id: i64 = -1,
+    onClick: () -> void = noop,
+    onDoubleClick: () -> void = noop,
+    onRightClick: () -> void = noop,
+    onChange: (string) -> void = noop_str,
+    onToggle: (bool) -> void = noop_bool,
+    onKeyDown: (i64) -> void = noop_i64,
+    onScroll: (f64) -> void = noop_f64
+) -> Element {
+    let arena = ensure_arena()
+    let id = arena.len()
+    let node = ElementNode {
+        id: id,
+        tag: tag,
+        key: key,
+        text: text,
+        class_name: className,
+        tw: tw,
+        children_handle: children,
+        icon: icon,
+        src: src,
+        value: value,
+        placeholder: placeholder,
+        checked: checked,
+        disabled: disabled,
+        active: active,
+        focused: focused,
+        scroll_y: scroll_y,
+        tex_id: tex_id,
+        action_id: action_id,
+        on_click: onClick,
+        on_double_click: onDoubleClick,
+        on_right_click: onRightClick,
+        on_change: onChange,
+        on_toggle: onToggle,
+        on_key: onKeyDown,
+        on_scroll: onScroll
+    }
+    arena.push(node)
+    return Element { id: id }
+}
+
+export fn el_text(s: string) -> Element {
+    return el_create("Text", text: s)
+}
+
+export fn el_count() -> i64 {
+    let arena = ensure_arena()
+    return arena.len()
+}
+
+export fn el_get(id: i64) -> ElementNode {
+    let arena = ensure_arena()
+    return arena.get(id)
+}
+
+export fn Fragment(children: i64 = 0) -> Element {
+    return el_create("Fragment", children: children)
+}

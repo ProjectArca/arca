@@ -15,6 +15,7 @@ pub struct TypeChecker {
     pub(crate) env: TypeEnv,
     pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) current_return: Type,
+    pub(crate) inferred_closure_ret: Option<Type>,
 }
 
 impl TypeChecker {
@@ -23,6 +24,7 @@ impl TypeChecker {
             env: TypeEnv::new(),
             diagnostics: Vec::new(),
             current_return: Type::Primitive(PrimitiveType::Void),
+            inferred_closure_ret: None,
         }
     }
 

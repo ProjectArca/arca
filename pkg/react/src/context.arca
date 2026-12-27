@@ -1,0 +1,58 @@
+/// React Context & `<Ctx.Provider value={...}>` (`caps = []`).
+///
+/// Works seamlessly with `.arcax`:
+///   let ThemeCtx = createContext<Theme>(dark_theme())
+///   <ThemeCtx.Provider value={theme}><App /></ThemeCtx.Provider>
+///   let theme = useContext<Theme>(ThemeCtx)
+
+import { BoxCell, HeapList } from "std/cell"
+import { Element, Fragment } from "./element"
+
+export struct Context<T> {
+    stack_handle: i64,
+    default_handle: i64
+}
+
+export fn createContext<T>(default_val: T) -> Context<T> {
+    let stack = HeapList<T>.new()
+    let def_cell = BoxCell<T>.new(default_val)
+    return Context<T> {
+        stack_handle: stack.handle,
+        default_handle: def_cell.handle
+    }
+}
+
+extend Context<T> {
+    export fn push_value(self, value: T) {
+        let stack = HeapList<T>.from_handle(self.stack_handle)
+        stack.push(value)
+    }
+
+    export fn pop_value(self) {
+        let stack = HeapList<T>.from_handle(self.stack_handle)
+        if stack.len() > 0 {
+            let _ = stack.pop()
+        }
+    }
+
+    export fn read(self) -> T {
+        let stack = HeapList<T>.from_handle(self.stack_handle)
+        let n = stack.len()
+        if n > 0 {
+            return stack.get(n - 1)
+        }
+        let def_cell = BoxCell<T>.from_handle(self.default_handle)
+        return def_cell.get()
+    }
+
+    export fn Provider(self, value: T, children: i64 = 0) -> Element {
+        let _ = value
+        return Fragment(children: children)
+    }
+}
+
+/// React `useContext<T>(ctx)` — reads the nearest enclosing `<Ctx.Provider>` value
+/// or falls back to `createContext`'s default value.
+export fn useContext<T>(ctx: Context<T>) -> T {
+    return ctx.read()
+}

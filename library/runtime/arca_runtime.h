@@ -366,6 +366,10 @@ void* arca_gmap_val_ptr_at(int64_t handle, int64_t idx);
 void arca_gmap_clear(int64_t handle);
 void arca_gmap_free(int64_t handle);
 
+/* arca_runtime.c (Pure RAM Runtime Slots for Sans-I/O Frameworks) */
+int64_t arca_rt_slot_get(int64_t idx);
+void arca_rt_slot_set(int64_t idx, int64_t val);
+
 /* arca_runtime.c (Ref-Counted Safe ArcStr) */
 const char* arca_str_own(const char* s);
 const char* arca_str_retain(const char* s);
