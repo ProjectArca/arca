@@ -434,11 +434,63 @@ pub fn handle_build(args: &[String]) {
             let mut air_builder = AirBuilder::new();
             let mut air_module = air_builder.build_module(&hir);
             arca_air::AirOptimizer::optimize_module(&mut air_module);
-            let mut cg = CodeGenerator::new(BackendKind::C, TargetArch::Wasm).with_no_std(true);
-            let wat = cg.generate_wasm_wat_from_air(&air_module);
+            let abi = if target_spec.abi == arca_backend::TargetAbi::Wasi
+                || args.iter().any(|a| a == "--wasi")
+            {
+                arca_backend::WasmAbi::Wasi
+            } else {
+                arca_backend::WasmAbi::Js
+            };
+            let title = Path::new(target_file)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("arca_app");
+            let wasm_out = match arca_backend::emit_wasm_module(&air_module, abi, title) {
+                Ok(w) => w,
+                Err(e) => {
+                    eprintln!("[arca-backend] WASM error: {}", e);
+                    process::exit(1);
+                }
+            };
             fs::create_dir_all(build_dir()).ok();
-            fs::write(out_path("output.wat"), &wat).ok();
-            println!("[arca-backend] WASM Backend: Emitted {}", out_path("output.wat"));
+            let wasm_path = if args.iter().any(|a| a == "-o" || a.starts_with("--out=")) {
+                resolve_output_path(args, &target_spec)
+            } else {
+                PathBuf::from(out_path("output.wasm"))
+            };
+            if let Some(parent) = wasm_path.parent() {
+                if !parent.as_os_str().is_empty() {
+                    fs::create_dir_all(parent).ok();
+                }
+            }
+            fs::write(&wasm_path, &wasm_out.wasm_bytes).ok();
+            println!(
+                "[arca-backend] WASM ({:?}, zero-dep binary): Emitted {} ({} bytes)",
+                abi,
+                wasm_path.display(),
+                wasm_out.wasm_bytes.len()
+            );
+            if args.iter().any(|a| a == "--emit-js" || a == "--wasm-js") {
+                let js_path = wasm_path.with_extension("js");
+                fs::write(&js_path, &wasm_out.js_loader).ok();
+                println!("[arca-backend] WASM JS runtime: Emitted {}", js_path.display());
+            }
+            if args.iter().any(|a| a == "--bundle-html") {
+                let html_path = wasm_path.with_extension("html");
+                fs::write(&html_path, &wasm_out.html_bundle).ok();
+                println!("[arca-backend] WASM standalone HTML: Emitted {}", html_path.display());
+            }
+            if args.iter().any(|a| a == "--emit-wat") {
+                let mut cg = CodeGenerator::new(BackendKind::C, TargetArch::Wasm).with_no_std(true);
+                let wat = cg.generate_wasm_wat_from_air(&air_module);
+                fs::write(out_path("output.wat"), &wat).ok();
+                println!("[arca-backend] WASM WAT: Emitted {}", out_path("output.wat"));
+            }
+            if emit_dts {
+                let dts = CodeGenerator::generate_ts_bindings(&air_module);
+                fs::write(out_path("api.d.ts"), &dts).ok();
+                println!("[arca-backend] Emitted {}", out_path("api.d.ts"));
+            }
         }
         "llvm" => {
             let mut air_builder = AirBuilder::new();

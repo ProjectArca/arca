@@ -13,9 +13,11 @@ mod ctype_emit;
 pub mod layout;
 pub mod target_spec;
 mod targets;
+pub mod wasm_bin;
 
 pub use layout::{ElemLayout, FieldLayout, LayoutTable, StructLayout};
 pub use target_spec::{TargetAbi, TargetCpu, TargetOs, TargetSpec};
+pub use wasm_bin::{emit_wasm_module, WasmAbi, WasmOutput, WASM_RUNTIME_JS};
 
 /// The error-union representation shared by every signature whose payloads fit
 /// an integer: `{ bool is_err; int64_t ok; intptr_t err; }`.
