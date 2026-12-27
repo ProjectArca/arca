@@ -21,6 +21,7 @@ members = [
     "crates/arca-lsp",
     "crates/arca-backend",
     "crates/arca-linker",
+    "crates/arca-bundler",
 ]
 resolver = "2"
 

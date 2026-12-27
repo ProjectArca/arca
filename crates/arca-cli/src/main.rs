@@ -7,7 +7,7 @@ mod sysroot;
 mod toolchain;
 mod toolchain_exec;
 
-use cmd::{bench, build, check, inspect, pkg, project, test_runner, toolchain_cmd};
+use cmd::{bench, build, bundler_cmd, check, inspect, pkg, project, test_runner, toolchain_cmd};
 use std::env;
 use std::process;
 use toolchain::ARCA_VERSION;
@@ -35,6 +35,8 @@ SUBCOMMANDS:
     build       Compile an Arca source file or package into a native binary (Cranelift default, zero C/Zig!)
                 (--target=<triple>, --os=<os>, --arch=<arch>, -o <out>, --cgo, --backend=cranelift|c|wasm|llvm)
     run         Compile and run an Arca program (Cranelift + prebuilt sysroot, zero C/Zig)
+    bundle      Bundle JS/TS/JSX/CSS modules into a single file ([-o dist/app.js] [--minify] [--sourcemap] [--format=iife|esm] [--jsx-factory=h])
+    dev         Start zero-dependency instant-transform TS/JSX + SSE live-reload dev server ([dir] [--port=5173])
     toolchain   Manage self-contained linker (`arca-ld`) and cross-platform sysroots (status|targets|setup|build-sysroot)
     test        Run package tests
     fmt         Format Arca source files
@@ -105,6 +107,8 @@ fn main() {
         "air" => check::handle_air(require_arg(&args, "air"), is_json),
         "build" => build::handle_build(&args),
         "run" => build::handle_run(&args),
+        "bundle" => bundler_cmd::handle_bundle(&args),
+        "dev" => bundler_cmd::handle_dev(&args),
         "toolchain" => toolchain_cmd::handle_toolchain(&args),
         "test" => {
             let mut target = "tests".to_string();

@@ -2,6 +2,7 @@
 
 pub mod bench;
 pub mod build;
+pub mod bundler_cmd;
 pub mod check;
 pub mod inspect;
 pub mod pkg;

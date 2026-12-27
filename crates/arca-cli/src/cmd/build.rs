@@ -480,10 +480,10 @@ pub fn handle_build(args: &[String]) {
                 fs::write(&html_path, &wasm_out.html_bundle).ok();
                 println!("[arca-backend] WASM standalone HTML: Emitted {}", html_path.display());
             }
+            let mut cg = CodeGenerator::new(BackendKind::C, TargetArch::Wasm).with_no_std(true);
+            let wat = cg.generate_wasm_wat_from_air(&air_module);
+            fs::write(out_path("output.wat"), &wat).ok();
             if args.iter().any(|a| a == "--emit-wat") {
-                let mut cg = CodeGenerator::new(BackendKind::C, TargetArch::Wasm).with_no_std(true);
-                let wat = cg.generate_wasm_wat_from_air(&air_module);
-                fs::write(out_path("output.wat"), &wat).ok();
                 println!("[arca-backend] WASM WAT: Emitted {}", out_path("output.wat"));
             }
             if emit_dts {
