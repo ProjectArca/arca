@@ -207,7 +207,7 @@ const char* arca_path_name(const char* path) {
     if (!path) return "";
     const char* slash = strrchr(path, '/');
     const char* name = slash ? slash + 1 : path;
-    char* out = (char*)malloc(strlen(name) + 1);
+    char* out = (char*)arca_scratch_alloc(strlen(name) + 1);
     if (!out) return "";
     strcpy(out, name);
     return out;
@@ -222,7 +222,7 @@ const char* arca_path_dir(const char* path) {
     while (n > 0 && !is_sep(path[n - 1])) n--;     /* skip the name */
     while (n > 1 && is_sep(path[n - 1])) n--;      /* keep a leading "/" only */
     if (n == 0) return ".";
-    char* out = (char*)malloc(n + 1);
+    char* out = (char*)arca_scratch_alloc(n + 1);
     if (!out) return "";
     memcpy(out, path, n);
     out[n] = '\0';
@@ -238,7 +238,7 @@ const char* arca_path_ext(const char* path) {
     if (slash) name = slash + 1;
     const char* dot = strrchr(name, '.');
     if (!dot || dot == name) return "";
-    char* out = (char*)malloc(strlen(dot) + 1);
+    char* out = (char*)arca_scratch_alloc(strlen(dot) + 1);
     if (!out) return "";
     strcpy(out, dot);
     return out;
@@ -251,7 +251,7 @@ const char* arca_path_stem(const char* path) {
     const char* name = slash ? slash + 1 : path;
     const char* dot = strrchr(name, '.');
     size_t n = dot && dot != name ? (size_t)(dot - path) : strlen(path);
-    char* out = (char*)malloc(n + 1);
+    char* out = (char*)arca_scratch_alloc(n + 1);
     if (!out) return "";
     memcpy(out, path, n);
     out[n] = '\0';

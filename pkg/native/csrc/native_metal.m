@@ -192,6 +192,8 @@ typedef struct {
     float height;
     float scale;
     int closed;
+    int64_t frame_cursor;
+    int64_t last_cursor;
 
     // Last polled event state
     double ev_x, ev_y, ev_dx, ev_dy;
@@ -762,6 +764,8 @@ int64_t arca_native_window_open(const char *title, int64_t width, int64_t height
         w->width = (float)cv.bounds.size.width;
         w->height = (float)cv.bounds.size.height;
         w->scale = (float)scale;
+        w->frame_cursor = 0;
+        w->last_cursor = -1;
         return (int64_t)(intptr_t)w;
     }
 }
@@ -779,6 +783,7 @@ void arca_native_begin_frame(int64_t handle, int64_t clear_rgba) {
     w->tex_inst_count = 0;
     w->op_count = 0;
     w->clip_depth = 0;
+    w->frame_cursor = 0;
     w->clear_rgba = (uint32_t)clear_rgba;
     NSRect b = w->window.contentView.bounds;
     float sc = w->window.backingScaleFactor > 0 ? (float)w->window.backingScaleFactor : 2.0f;
@@ -1007,12 +1012,18 @@ double arca_native_measure_text_width(const char *text, double font_size) {
     }
 }
 
+void arca_native_set_cursor(int64_t kind);
+
 void arca_native_end_frame(int64_t handle) {
     ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
     if (!w) return;
+    if (w->frame_cursor != w->last_cursor) {
+        w->last_cursor = w->frame_cursor;
+        arca_native_set_cursor(w->frame_cursor);
+    }
     @autoreleasepool {
         id<CAMetalDrawable> drawable = [w->layer nextDrawable];
-        if (!drawable) return;
+        if (!drawable) { arca_scratch_end(); return; }
 
         // Upload frame instance arrays to persistent shared GPU buffers
         if (w->quad_count > 0) {
@@ -1218,9 +1229,10 @@ int64_t arca_native_tex_upload_bytes(int64_t handle, int64_t tex_id, int64_t raw
     }
 }
 
-int64_t arca_native_tex_load_file(int64_t handle, const char *path) {
+int64_t arca_native_tex_load_file_max(int64_t handle, const char *path, int64_t max_dim) {
     ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
     if (!w || !path || !path[0]) return 0;
+    size_t lim = (max_dim > 32 && max_dim <= 2048) ? (size_t)max_dim : 2048;
     @autoreleasepool {
         NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
         CGImageSourceRef src = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
@@ -1232,10 +1244,9 @@ int64_t arca_native_tex_load_file(int64_t handle, const char *path) {
         size_t iw = CGImageGetWidth(img);
         size_t ih = CGImageGetHeight(img);
         if (iw == 0 || ih == 0) { CGImageRelease(img); return 0; }
-        // Clamp very large images to 2048px max dimension to protect VRAM
         size_t tw = iw, th = ih;
-        if (tw > 2048 || th > 2048) {
-            double sc = 2048.0 / (double)(tw > th ? tw : th);
+        if (tw > lim || th > lim) {
+            double sc = (double)lim / (double)(tw > th ? tw : th);
             tw = (size_t)(tw * sc); if (tw < 1) tw = 1;
             th = (size_t)(th * sc); if (th < 1) th = 1;
         }
@@ -1257,6 +1268,10 @@ int64_t arca_native_tex_load_file(int64_t handle, const char *path) {
         free(rgba);
         return tid;
     }
+}
+
+int64_t arca_native_tex_load_file(int64_t handle, const char *path) {
+    return arca_native_tex_load_file_max(handle, path, 2048);
 }
 
 int64_t arca_native_tex_width(int64_t handle, int64_t tex_id) {
@@ -1311,6 +1326,11 @@ int64_t arca_native_save_png_bytes(const char *path, int64_t raw_ptr, int64_t tw
         CGImageRelease(img);
         return ok ? 1 : 0;
     }
+}
+
+void arca_native_want_cursor(int64_t handle, int64_t kind) {
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
+    if (w) w->frame_cursor = kind;
 }
 
 void arca_native_set_cursor(int64_t kind) {

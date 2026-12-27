@@ -35,12 +35,14 @@ extern fn arca_native_ev_text(h: i64) -> string
 extern fn arca_native_tex_create(h: i64, tw: i64, th: i64) -> i64
 extern fn arca_native_tex_upload_bytes(h: i64, tex_id: i64, raw_ptr: i64, tw: i64, th: i64) -> i64
 extern fn arca_native_tex_load_file(h: i64, path: string) -> i64
+extern fn arca_native_tex_load_file_max(h: i64, path: string, max_dim: i64) -> i64
 extern fn arca_native_tex_width(h: i64, tex_id: i64) -> i64
 extern fn arca_native_tex_height(h: i64, tex_id: i64) -> i64
 extern fn arca_native_draw_tex(h: i64, tex_id: i64, x: f64, y: f64, w: f64, hh: f64, tint_rgba: i64)
 extern fn arca_native_tex_destroy(h: i64, tex_id: i64)
 extern fn arca_native_save_png_bytes(path: string, raw_ptr: i64, tw: i64, th: i64) -> i64
 extern fn arca_native_set_cursor(kind: i64)
+extern fn arca_native_want_cursor(h: i64, kind: i64)
 extern fn arca_native_window_close(h: i64)
 
 extern fn arca_native_clipboard_write(text: string) -> i64
@@ -125,12 +127,14 @@ export fn ev_text(h: i64) -> string needs { Ffi } { return arca_native_ev_text(h
 export fn tex_create(h: i64, tw: i64, th: i64) -> i64 needs { Ffi } { return arca_native_tex_create(h, tw, th) }
 export fn tex_upload_bytes(h: i64, tex_id: i64, raw_ptr: i64, tw: i64, th: i64) -> bool needs { Ffi } { return arca_native_tex_upload_bytes(h, tex_id, raw_ptr, tw, th) == 1 }
 export fn tex_load_file(h: i64, path: string) -> i64 needs { Ffi, Fs } { return arca_native_tex_load_file(h, path) }
+export fn tex_load_thumb(h: i64, path: string, max_dim: i64) -> i64 needs { Ffi, Fs } { return arca_native_tex_load_file_max(h, path, max_dim) }
 export fn tex_width(h: i64, tex_id: i64) -> i64 needs { Ffi } { return arca_native_tex_width(h, tex_id) }
 export fn tex_height(h: i64, tex_id: i64) -> i64 needs { Ffi } { return arca_native_tex_height(h, tex_id) }
 export fn draw_tex(h: i64, tex_id: i64, x: f64, y: f64, w: f64, hh: f64, tint_rgba: i64) needs { Ffi } { arca_native_draw_tex(h, tex_id, x, y, w, hh, tint_rgba) }
 export fn tex_destroy(h: i64, tex_id: i64) needs { Ffi } { arca_native_tex_destroy(h, tex_id) }
 export fn save_png_bytes(path: string, raw_ptr: i64, tw: i64, th: i64) -> bool needs { Ffi, Fs } { return arca_native_save_png_bytes(path, raw_ptr, tw, th) == 1 }
 export fn set_cursor(kind: i64) needs { Ffi } { arca_native_set_cursor(kind) }
+export fn want_cursor(h: i64, kind: i64) needs { Ffi } { arca_native_want_cursor(h, kind) }
 export fn window_close(h: i64) needs { Ffi } { arca_native_window_close(h) }
 
 export fn clipboard_write(text: string) -> bool needs { Ffi } { return arca_native_clipboard_write(text) == 1 }

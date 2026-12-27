@@ -43,6 +43,7 @@ int64_t arca_native_webview_attach(int64_t win_handle, double x, double y, doubl
         if (slot == 0) return 0;
 
         WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
+        cfg.websiteDataStore = [WKWebsiteDataStore nonPersistentDataStore];
         [cfg.preferences setValue:@YES forKey:@"allowFileAccessFromFileURLs"];
         NSRect frame = to_appkit_rect(win, x, y, w, h);
         WKWebView *wv = [[WKWebView alloc] initWithFrame:frame configuration:cfg];
@@ -146,7 +147,11 @@ void arca_native_webview_eval_js(int64_t wv_handle, const char *js) {
 void arca_native_webview_destroy(int64_t wv_handle) {
     if (wv_handle <= 0 || wv_handle >= WV_MAX || !g_wvs[wv_handle].view) return;
     @autoreleasepool {
-        [g_wvs[wv_handle].view removeFromSuperview];
+        WKWebView *wv = g_wvs[wv_handle].view;
+        [wv stopLoading];
+        [wv.configuration.userContentController removeAllUserScripts];
+        [wv loadHTMLString:@"" baseURL:nil];
+        [wv removeFromSuperview];
         g_wvs[wv_handle].view = nil;
         g_wvs[wv_handle].visible = 0;
     }
