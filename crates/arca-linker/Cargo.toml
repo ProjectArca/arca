@@ -1,0 +1,12 @@
+[package]
+name = "arca-linker"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+
+[dependencies]
+arca-backend = { path = "../arca-backend" }
+object = "0.40.0"

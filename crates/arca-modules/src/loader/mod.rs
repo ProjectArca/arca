@@ -7,6 +7,7 @@ mod resolve;
 use crate::manifest::PackageManifest;
 use arca_ast::{Decl, Program, Span};
 use arca_diagnostics::Diagnostic;
+use arca_ffi::cgo::{extract_cgo_unit, CgoUnit};
 use arca_hir::{HirProgram, Lowerer};
 use arca_lexer::Lexer;
 use arca_parser::Parser;
@@ -22,6 +23,8 @@ pub struct LoadedProgram {
     pub hir: HirProgram,
     /// Every file of the program, dependencies first and the entry point last.
     pub files: Vec<PathBuf>,
+    /// Go-style CGO units extracted from `import "C"` preambles.
+    pub cgo_units: Vec<CgoUnit>,
 }
 
 /// An error located in one file of the program.
@@ -94,10 +97,11 @@ impl ModuleLoader {
         let mut namespaced: Vec<NamespaceImport> = Vec::new();
         let mut reexports: Vec<ReExport> = Vec::new();
         let mut plain: HashSet<PathBuf> = HashSet::new();
+        let mut cgo_units: Vec<CgoUnit> = Vec::new();
         let mut errors: Vec<LoadError> = Vec::new();
 
         self.load_module(&entry, &mut modules, &mut by_path, &mut named, &mut namespaced,
-            &mut reexports, &mut plain, &mut errors);
+            &mut reexports, &mut plain, &mut cgo_units, &mut errors);
 
         // Compute fixed-point resolved export table per module (supports multi-hop JS barrel re-exports!).
         // resolved_exports[mod_idx][public_name] = (origin_mod_idx, original_declared_name)
@@ -307,7 +311,7 @@ impl ModuleLoader {
             files.sort();
             files.retain(|f| f != &entry);
             files.push(entry);
-            Ok(LoadedProgram { hir: merged, files })
+            Ok(LoadedProgram { hir: merged, files, cgo_units })
         } else {
             Err(errors)
         }
@@ -323,6 +327,7 @@ impl ModuleLoader {
         namespaced: &mut Vec<NamespaceImport>,
         reexports: &mut Vec<ReExport>,
         plain: &mut HashSet<PathBuf>,
+        cgo_units: &mut Vec<CgoUnit>,
         errors: &mut Vec<LoadError>,
     ) {
         if by_path.contains_key(path) { return; }
@@ -380,8 +385,58 @@ impl ModuleLoader {
         by_path.insert(path.to_path_buf(), modules.len());
         modules.push(Module { path: path.to_path_buf(), program: Program { declarations: body }, declared, exported, externs });
 
-        for (namespace, items, source, span, is_reexport) in imports {
-            match self.resolve(&source, path) {
+        for (namespace, items, imp_source, span, is_reexport) in imports {
+            if imp_source == "C" {
+                let Some(unit) = extract_cgo_unit(path, &source) else {
+                    errors.push(LoadError::new(
+                        &path.to_path_buf(),
+                        Diagnostic::error("`import \"C\"` requires a C preamble comment immediately above it")
+                            .with_span(span)
+                            .with_code("E0405"),
+                    ));
+                    continue;
+                };
+                let virtual_path = path.with_extension(format!("__cgo_{}.arca", cgo_units.len()));
+                let virtual_src = unit.arca_virtual_module.clone();
+                cgo_units.push(unit);
+
+                let mut cparser = Parser::new(Lexer::new(&virtual_src)).with_file(&display(&virtual_path));
+                let cprog = cparser.parse_program();
+                let mut c_declared = HashMap::new();
+                let mut c_exported = HashSet::new();
+                let mut c_externs = HashSet::new();
+                let mut c_body = Vec::new();
+                for d in cprog.declarations {
+                    let (d, is_exp) = match d {
+                        Decl::Export { decl, .. } => (*decl, true),
+                        other => (other, false),
+                    };
+                    if let Some(nm) = declared_name(&d) {
+                        c_declared.insert(nm.clone(), decl_span(&d));
+                        if is_exp { c_exported.insert(nm.clone()); }
+                        if matches!(d, Decl::Extern { .. }) { c_externs.insert(nm); }
+                    }
+                    c_body.push(d);
+                }
+                by_path.insert(virtual_path.clone(), modules.len());
+                modules.push(Module {
+                    path: virtual_path.clone(),
+                    program: Program { declarations: c_body },
+                    declared: c_declared,
+                    exported: c_exported,
+                    externs: c_externs,
+                });
+
+                if !items.is_empty() {
+                    plain.insert(virtual_path.clone());
+                    named.push(NamedImport { importer: path.to_path_buf(), target: virtual_path, items, span });
+                } else {
+                    let ns_name = namespace.unwrap_or_else(|| "C".to_string());
+                    namespaced.push(NamespaceImport { target: virtual_path, namespace: ns_name });
+                }
+                continue;
+            }
+            match self.resolve(&imp_source, path) {
                 Ok(target) => {
                     if is_reexport {
                         plain.insert(target.clone());
@@ -395,7 +450,7 @@ impl ModuleLoader {
                             }
                         }
                     }
-                    self.load_module(&target, modules, by_path, named, namespaced, reexports, plain, errors);
+                    self.load_module(&target, modules, by_path, named, namespaced, reexports, plain, cgo_units, errors);
                 }
                 Err(message) => errors.push(LoadError::new(&(path.to_path_buf()), Diagnostic::error(message).with_span(span).with_code("E0403"))),
             }

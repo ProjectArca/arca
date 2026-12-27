@@ -90,6 +90,17 @@ impl TypeChecker {
                 if let Some(ty) = self.infer_enum_member(object, property) {
                     return ty;
                 }
+                if let HirExpr::VarRef(ns) = object.as_ref() {
+                    if self.env.lookup_var(ns).is_none() {
+                        let qname = format!("{}.{}", ns, property);
+                        if let Some(fnt) = self.env.functions.get(&qname) {
+                            return Type::Fn(fnt.clone());
+                        }
+                        if let Some(st) = self.env.structs.get(&qname) {
+                            return st.clone();
+                        }
+                    }
+                }
                 let obj_ty = self.infer_expr(object);
                 match obj_ty {
                     Type::Struct { name, fields, methods } => {
@@ -310,7 +321,18 @@ impl TypeChecker {
         let arg_types: Vec<Type> = args.iter().map(|a| self.infer_expr(a)).collect();
         match callee_ty {
             Type::Fn(fnt) => {
-                let is_method_call = matches!(callee, HirExpr::Member { .. });
+                let is_namespaced_fn = match callee {
+                    HirExpr::Member { object, property, .. } => {
+                        if let HirExpr::VarRef(ns) = object.as_ref() {
+                            self.env.lookup_var(ns).is_none()
+                                && self.env.functions.contains_key(&format!("{}.{}", ns, property))
+                        } else {
+                            false
+                        }
+                    }
+                    _ => false,
+                };
+                let is_method_call = matches!(callee, HirExpr::Member { .. }) && !is_namespaced_fn;
                 let total_args = if is_method_call { arg_types.len() + 1 } else { arg_types.len() };
                 let skip_self = if is_method_call && fnt.params.len() == arg_types.len() + 1 { 1 } else { 0 };
                 if !fnt.params.is_empty() {

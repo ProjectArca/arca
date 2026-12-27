@@ -10,7 +10,12 @@ mod cranelift_codegen;
 mod cranelift_lower;
 mod ctype;
 mod ctype_emit;
+pub mod layout;
+pub mod target_spec;
 mod targets;
+
+pub use layout::{ElemLayout, FieldLayout, LayoutTable, StructLayout};
+pub use target_spec::{TargetAbi, TargetCpu, TargetOs, TargetSpec};
 
 /// The error-union representation shared by every signature whose payloads fit
 /// an integer: `{ bool is_err; int64_t ok; intptr_t err; }`.

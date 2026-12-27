@@ -95,8 +95,9 @@ impl EffectChecker {
                 provided.truncate(prev);
             }
             HirExpr::Call { callee, args, .. } => {
-                if let HirExpr::VarRef(callee_name) = callee.as_ref() {
-                    if let Some(req_set) = fn_needs.get(callee_name) {
+                let resolved_name = Self::resolve_callee_name(callee);
+                if let Some(callee_name) = resolved_name {
+                    if let Some(req_set) = fn_needs.get(&callee_name) {
                         for svc in req_set {
                             if !Self::is_satisfied(svc, provided) {
                                 out.insert(svc.clone());
@@ -146,6 +147,20 @@ impl EffectChecker {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn resolve_callee_name(callee: &HirExpr) -> Option<String> {
+        match callee {
+            HirExpr::VarRef(name) => Some(name.clone()),
+            HirExpr::Member { object, property, .. } => {
+                if let HirExpr::VarRef(ns) = object.as_ref() {
+                    Some(format!("{}.{}", ns, property))
+                } else {
+                    None
+                }
+            }
+            _ => None,
         }
     }
 
@@ -203,8 +218,8 @@ impl EffectChecker {
                 active.truncate(prev_len);
             }
             HirExpr::Call { callee, args, .. } => {
-                if let HirExpr::VarRef(callee_name) = callee.as_ref() {
-                    if let Some(req_set) = fn_needs.get(callee_name) {
+                if let Some(callee_name) = Self::resolve_callee_name(callee) {
+                    if let Some(req_set) = fn_needs.get(&callee_name) {
                         let mut missing: Vec<&str> = req_set
                             .iter()
                             .map(|s| s.as_str())

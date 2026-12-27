@@ -20,6 +20,7 @@ members = [
     "crates/arca-stdlib",
     "crates/arca-lsp",
     "crates/arca-backend",
+    "crates/arca-linker",
 ]
 resolver = "2"
 

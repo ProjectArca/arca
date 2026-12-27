@@ -158,7 +158,12 @@ fn test_cli_build_fails_when_a_package_c_source_fails() {
         .output()
         .expect("failed to run arca build");
     assert!(!out.status.success(), "a broken C source must fail the build");
-    assert!(text(&out.stderr).contains("C compilation failed"), "stderr: {}", text(&out.stderr));
+    let err_txt = text(&out.stderr);
+    assert!(
+        err_txt.contains("link failed") || err_txt.contains("C compilation failed"),
+        "stderr: {}",
+        err_txt
+    );
     assert!(!text(&out.stdout).contains("SUCCESS"), "stdout: {}", text(&out.stdout));
     let _ = fs::remove_dir_all(&tmp);
 }
@@ -194,7 +199,12 @@ fn test_cli_build_and_run_report_failure() {
         .output()
         .unwrap();
     assert!(!out.status.success(), "a failed link must exit non-zero");
-    assert!(text(&out.stderr).contains("C compilation failed"), "stderr: {}", text(&out.stderr));
+    let err_txt = text(&out.stderr);
+    assert!(
+        err_txt.contains("link failed") || err_txt.contains("C compilation failed"),
+        "stderr: {}",
+        err_txt
+    );
     assert!(!text(&out.stdout).contains("SUCCESS"), "stdout: {}", text(&out.stdout));
     assert!(!build.join("output").exists(), "the previous binary must not be left to be run by mistake");
 

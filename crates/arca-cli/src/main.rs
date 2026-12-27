@@ -3,10 +3,11 @@
 mod cmd;
 mod deps;
 mod store;
+mod sysroot;
 mod toolchain;
 mod toolchain_exec;
 
-use cmd::{bench, build, check, inspect, pkg, project, test_runner};
+use cmd::{bench, build, check, inspect, pkg, project, test_runner, toolchain_cmd};
 use std::env;
 use std::process;
 use toolchain::ARCA_VERSION;
@@ -31,9 +32,10 @@ SUBCOMMANDS:
     hir         Lower AST to High-level Intermediate Representation (--json for JSON output)
     check       Typecheck source file and display semantic diagnostics (--json for structured JSON)
     air         Lower HIR to typed SSA Intermediate Representation (--json for JSON output)
-    build       Compile an Arca source file or package into an optimized native binary
-                (--emit-c, --emit-dts, --embed-dir=DIR, --cc=CC, -O0|-O1|-O2|-O3|-Os|-Oz, default -O3)
-    run         Compile and run an Arca program (unoptimized for a fast edit loop: -O0 default, same -O flags)
+    build       Compile an Arca source file or package into a native binary (Cranelift default, zero C/Zig!)
+                (--target=<triple>, --os=<os>, --arch=<arch>, -o <out>, --cgo, --backend=cranelift|c|wasm|llvm)
+    run         Compile and run an Arca program (Cranelift + prebuilt sysroot, zero C/Zig)
+    toolchain   Manage self-contained linker (`arca-ld`) and cross-platform sysroots (status|targets|setup|build-sysroot)
     test        Run package tests
     fmt         Format Arca source files
     lsp         Launch Arca Language Server daemon over stdio
@@ -103,6 +105,7 @@ fn main() {
         "air" => check::handle_air(require_arg(&args, "air"), is_json),
         "build" => build::handle_build(&args),
         "run" => build::handle_run(&args),
+        "toolchain" => toolchain_cmd::handle_toolchain(&args),
         "test" => {
             let mut target = "tests".to_string();
             let mut filter = String::new();

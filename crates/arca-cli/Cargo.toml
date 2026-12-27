@@ -22,6 +22,7 @@ arca-fmt = { path = "../arca-fmt" }
 arca-lint = { path = "../arca-lint" }
 arca-lsp = { path = "../arca-lsp" }
 arca-backend = { path = "../arca-backend" }
+arca-linker = { path = "../arca-linker" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 rayon = "1.10"

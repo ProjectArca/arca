@@ -198,21 +198,29 @@ pub fn render_check_errors(entry: &str, diags: &[Diagnostic]) -> String {
     diags.iter().map(|d| d.render(source.as_deref())).collect::<Vec<_>>().join("\n")
 }
 
-pub fn front_end_or_exit(entry: &str) -> arca_hir::HirProgram {
+pub fn load_program_or_exit(entry: &str) -> arca_modules::LoadedProgram {
     deps::ensure_deps_fetched(entry);
-    let hir = match arca_modules::ModuleLoader::new().load(Path::new(entry)) {
-        Ok(loaded) => loaded.hir,
+    match arca_modules::ModuleLoader::new().load(Path::new(entry)) {
+        Ok(loaded) => loaded,
         Err(errors) => {
             eprint!("{}", render_load_errors(&errors));
             process::exit(1);
         }
-    };
-    let diags = check_program(&hir);
+    }
+}
+
+pub fn front_end_loaded_or_exit(entry: &str) -> arca_modules::LoadedProgram {
+    let loaded = load_program_or_exit(entry);
+    let diags = check_program(&loaded.hir);
     if !diags.is_empty() {
         eprintln!("{}", render_check_errors(entry, &diags));
         process::exit(1);
     }
-    hir
+    loaded
+}
+
+pub fn front_end_or_exit(entry: &str) -> arca_hir::HirProgram {
+    front_end_loaded_or_exit(entry).hir
 }
 
 pub fn compile_arca_to_c(target: &str, prefix: &str) -> Result<String, String> {
