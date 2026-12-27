@@ -54,9 +54,46 @@ impl CodeGenerator {
                 let v = self.arg_or(args, 0, "0");
                 self.emit_ln(&format!("{} = arca_int_to_str({});", tn, v));
             }
-            "__arca_f64_to_str" => {
+            "__arca_f64_to_str" | "f64_to_str" => {
                 let v = self.arg_or(args, 0, "0.0");
                 self.emit_ln(&format!("{} = arca_f64_to_str((double){});", tn, v));
+            }
+            "__arca_f64_to_i64" | "to_i64" => {
+                let v = self.arg_or(args, 0, "0.0");
+                self.emit_ln(&format!("{} = (int64_t)((double){});", tn, v));
+            }
+            "__arca_i64_to_f64" | "to_f64" => {
+                let v = self.arg_or(args, 0, "0");
+                self.emit_ln(&format!("{} = (double)({});", tn, v));
+            }
+            "parse_f64" => {
+                let s = self.arg_or(args, 0, "\"0\"");
+                self.emit_ln(&format!("{} = strtod((const char*)({} ? {} : \"0\"), NULL);", tn, s, s));
+            }
+            "f_sin" | "f_cos" | "f_tan" | "f_sqrt" | "f_floor" | "f_ceil" | "f_round" | "f_abs" | "f_exp" | "f_log" => {
+                let x = self.arg_or(args, 0, "0.0");
+                let math_fn = match fn_name {
+                    "f_abs" => "fabs",
+                    other => &other[2..],
+                };
+                self.emit_ln(&format!("{} = {}((double)({}));", tn, math_fn, x));
+            }
+            "f_atan2" | "f_pow" => {
+                let (x, y) = (self.arg_or(args, 0, "0.0"), self.arg_or(args, 1, "0.0"));
+                let math_fn = &fn_name[2..];
+                self.emit_ln(&format!("{} = {}((double)({}), (double)({}));", tn, math_fn, x, y));
+            }
+            "f_min" | "f_max" => {
+                let (a, b) = (self.arg_or(args, 0, "0.0"), self.arg_or(args, 1, "0.0"));
+                let cmp = if fn_name == "f_min" { "<" } else { ">" };
+                self.emit_ln(&format!("{} = ((double)({}) {} (double)({})) ? (double)({}) : (double)({});", tn, a, cmp, b, a, b));
+            }
+            "f_clamp" => {
+                let (x, lo, hi) = (self.arg_or(args, 0, "0.0"), self.arg_or(args, 1, "0.0"), self.arg_or(args, 2, "0.0"));
+                self.emit_ln(&format!(
+                    "{} = ((double)({}) < (double)({})) ? (double)({}) : (((double)({}) > (double)({})) ? (double)({}) : (double)({}));",
+                    tn, x, lo, lo, x, hi, hi, x
+                ));
             }
             "__arca_bool_to_str" => {
                 let v = self.arg_or(args, 0, "0");

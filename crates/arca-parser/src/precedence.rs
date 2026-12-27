@@ -9,8 +9,12 @@ pub enum Precedence {
     NullCoalesce, // ??
     LogicalOr,    // ||
     LogicalAnd,   // &&
+    BitOr,        // |
+    BitXor,       // ^
+    BitAnd,       // &
     Equality,     // ==, !=
     Relational,   // <, <=, >, >=
+    Shift,        // <<, >>
     Additive,     // +, -
     Multiplicative, // *, /, %
     Unary,        // !, -
@@ -25,6 +29,9 @@ impl Precedence {
             TokenKind::NullCoalesce => Precedence::NullCoalesce,
             TokenKind::Or => Precedence::LogicalOr,
             TokenKind::And => Precedence::LogicalAnd,
+            TokenKind::Pipe => Precedence::BitOr,
+            TokenKind::Caret => Precedence::BitXor,
+            TokenKind::Ampersand => Precedence::BitAnd,
 
             TokenKind::Equal | TokenKind::NotEqual => Precedence::Equality,
 
@@ -32,6 +39,8 @@ impl Precedence {
             | TokenKind::LessEqual
             | TokenKind::Greater
             | TokenKind::GreaterEqual => Precedence::Relational,
+
+            TokenKind::Shl | TokenKind::Shr => Precedence::Shift,
 
             TokenKind::Plus | TokenKind::Minus => Precedence::Additive,
 

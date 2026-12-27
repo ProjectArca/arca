@@ -145,6 +145,11 @@ impl AirOptimizer {
                                 arca_ast::BinaryOp::Add => a.wrapping_add(*b),
                                 arca_ast::BinaryOp::Sub => a.wrapping_sub(*b),
                                 arca_ast::BinaryOp::Mul => a.wrapping_mul(*b),
+                                arca_ast::BinaryOp::BitAnd => a & *b,
+                                arca_ast::BinaryOp::BitOr => a | *b,
+                                arca_ast::BinaryOp::BitXor => a ^ *b,
+                                arca_ast::BinaryOp::Shl => a.wrapping_shl(*b as u32),
+                                arca_ast::BinaryOp::Shr => a.wrapping_shr(*b as u32),
                                 _ => continue,
                             };
                             *left = AirValue::ConstInt(res);

@@ -29,7 +29,6 @@ impl AirBuilder {
             ("is_empty", "__arca_str_is_empty"),
             ("at", "__arca_str_at"),
             ("to_i32", "__arca_parse_int"),
-            ("to_i64", "__arca_parse_int"),
             ("split", "__arca_str_split"),
             ("lines", "__arca_str_lines"),
             ("find", "__arca_str_find"),
@@ -44,6 +43,15 @@ impl AirBuilder {
             if is_method(m) {
                 return (target.to_string(), with_obj(args, &method_obj));
             }
+        }
+        if is_method("to_i64") {
+            if method_obj.is_some() {
+                return ("__arca_parse_int".to_string(), with_obj(args, &method_obj));
+            }
+            return ("__arca_f64_to_i64".to_string(), args.to_vec());
+        }
+        if callee_name == "to_f64" && method_obj.is_none() {
+            return ("__arca_i64_to_f64".to_string(), args.to_vec());
         }
         if is_method("len") && !callee_name.contains("Vec.") && !callee_name.contains("File.") {
             return ("arca_str_len".to_string(), with_obj(args, &method_obj));

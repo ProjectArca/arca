@@ -1,0 +1,14 @@
+[package]
+name = "jsc"
+version = "0.2027.01"
+arca = "0.2027.01"
+edition = "2026"
+caps = ["Fs", "Stdio"]
+test_caps = []
+allow_ffi = true
+
+[c_sources]
+files_macos = ["csrc/arca_jsc.c"]
+flags_macos = ["-O3", "-framework", "JavaScriptCore"]
+files_linux = ["csrc/arca_jsc_stub.c"]
+files_windows = ["csrc/arca_jsc_stub.c"]

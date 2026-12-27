@@ -9,9 +9,10 @@ ui = { source = "arca" }
 
 Inspect live signatures with `arca map pkg/ --sig --docs` and audit capabilities with `arca pkg audit`.
 
-## GPU Native UI, Desktop OS & Build Tooling
+## GPU Native UI, Media/Raster, Desktop OS & Build Tooling
 - **Pure (`caps = []`):** `ui` (35+ widgets, Signals, Flex/Grid/VirtualList, A11y), `i18n`, `math`, `color`, `motion`, `ui_tokens`, `ui_render_plan`, `gpu`, `image`, `audio`, `svg`
-- **Unified Native Host:** `native` (`caps = ["Ffi", "Tty", "Process"]`, `allow_ffi = true` — Metal SDF + Liquid Glass + CoreText + Cocoa Desktop OS + WKWebView + POSIX TTY)
+- **Unified Native Host:** `native` (`caps = ["Ui", "Clipboard", "Fs", "Net", "Process", "Tty", "Stdio"]`, `allow_ffi = true` — Metal SDF + Liquid Glass + CoreText + Cocoa Desktop OS + WKWebView + POSIX TTY)
+- **Headless Motion / Video Adapters:** `raster` (`caps = ["Fs", "Process", "Stdio", "Clock"]`, `allow_ffi = true` — ARM64 NEON SIMD RGBA8 rasterizer, SVG/Canvas 2D vector path engine, CSS filters, headless CoreText `@font-face`, ImageIO PNG/JPEG/WebP, BT.709 YUV420p FFmpeg pipe, multi-core worker spawn), `jsc` (`caps = ["Fs", "Stdio"]`, `allow_ffi = true` — macOS `JavaScriptCore.framework` host adapter)
 - **Focused Adapters:** `ui_app`, `ui_desktop`
 - **Build & Shipping Tooling:** `build` (`caps = ["Fs", "Process"]` — macOS `.app`/`Info.plist`/codesign/DMG, Linux `.desktop`)
 

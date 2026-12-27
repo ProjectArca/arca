@@ -168,6 +168,9 @@ impl CodeGenerator {
                         "int64_t".to_string()
                     }
                 }
+                BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::Shl | BinaryOp::Shr => {
+                    "int64_t".to_string()
+                }
             },
             AirInstruction::Call { fn_name, args, .. } => self.type_for_call(fn_name, args),
             AirInstruction::IndirectCall { ret_type, .. } => self.type_to_c(ret_type),
@@ -238,6 +241,9 @@ impl CodeGenerator {
                 _ => None,
             }).unwrap_or_else(|| "int64_t".to_string());
         }
+        if is_float_builtin(fn_name) {
+            return "double".to_string();
+        }
         if is_int_builtin(fn_name) {
             return "int64_t".to_string();
         }
@@ -286,12 +292,23 @@ impl CodeGenerator {
     }
 }
 
+fn is_float_builtin(fn_name: &str) -> bool {
+    matches!(
+        fn_name,
+        "__arca_i64_to_f64" | "to_f64" | "parse_f64"
+            | "f_sin" | "f_cos" | "f_tan" | "f_atan2" | "f_sqrt" | "f_pow"
+            | "f_floor" | "f_ceil" | "f_round" | "f_abs" | "f_exp" | "f_log"
+            | "f_min" | "f_max" | "f_clamp"
+    )
+}
+
 fn is_int_builtin(fn_name: &str) -> bool {
     fn_name.starts_with("arca_std_")
         || matches!(
             fn_name,
             "arca_time_ns" | "arca_unix_ms" | "serve" | "arca_parse_int" | "arca_parse_i64"
-                | "__arca_parse_i64" | "arca_strcmp" | "arca_starts_with" | "arca_str_rfind"
+                | "__arca_parse_i64" | "__arca_f64_to_i64" | "to_i64" | "arca_strcmp"
+                | "arca_starts_with" | "arca_str_rfind"
                 | "__arca_parse_int" | "__arca_starts_with" | "__arca_str_rfind"
                 | "__arca_str_contains" | "__arca_ends_with"
         )
@@ -347,6 +364,10 @@ pub(crate) fn legacy_needs_prototype(name: &str) -> bool {
                 | "path_normalize" | "file_read" | "file_write" | "file_append" | "file_copy" | "file_rename"
                 | "file_remove" | "file_mkdir" | "file_exists" | "hex_encode" | "urlencode" | "urldecode"
                 | "tcp_listen" | "tcp_accept" | "tcp_recv"
+                | "to_i64" | "to_f64" | "parse_f64" | "f64_to_str"
+                | "f_sin" | "f_cos" | "f_tan" | "f_atan2" | "f_sqrt" | "f_pow"
+                | "f_floor" | "f_ceil" | "f_round" | "f_abs" | "f_exp" | "f_log"
+                | "f_min" | "f_max" | "f_clamp"
         )
 }
 

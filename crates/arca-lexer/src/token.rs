@@ -82,9 +82,13 @@ pub enum TokenKind {
     LessEqual,     // <=
     Greater,       // >
     GreaterEqual,  // >=
+    Shl,           // <<
+    Shr,           // >>
     And,           // &&
-    Or,           // ||
-    Pipe,         // |
+    Or,            // ||
+    Ampersand,     // &
+    Pipe,          // |
+    Caret,         // ^
     Not,           // !
     Question,      // ?
     OptionalChain, // ?.
@@ -189,9 +193,13 @@ impl fmt::Display for TokenKind {
             TokenKind::LessEqual => write!(f, "<="),
             TokenKind::Greater => write!(f, ">"),
             TokenKind::GreaterEqual => write!(f, ">="),
+            TokenKind::Shl => write!(f, "<<"),
+            TokenKind::Shr => write!(f, ">>"),
             TokenKind::And => write!(f, "&&"),
             TokenKind::Or => write!(f, "||"),
+            TokenKind::Ampersand => write!(f, "&"),
             TokenKind::Pipe => write!(f, "|"),
+            TokenKind::Caret => write!(f, "^"),
             TokenKind::Not => write!(f, "!"),
             TokenKind::Question => write!(f, "?"),
             TokenKind::OptionalChain => write!(f, "?."),

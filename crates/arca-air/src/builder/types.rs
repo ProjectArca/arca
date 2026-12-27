@@ -72,6 +72,9 @@ pub(crate) fn infer_binary_air_type(
         | BinaryOp::Greater | BinaryOp::GreaterEqual | BinaryOp::And | BinaryOp::Or => {
             Some(Type::Primitive(PrimitiveType::Bool))
         }
+        BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::Shl | BinaryOp::Shr => {
+            Some(Type::Primitive(PrimitiveType::I64))
+        }
         BinaryOp::Add => {
             let is_str = |v: &AirValue| {
                 matches!(v, AirValue::ConstString(_))

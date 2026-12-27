@@ -103,6 +103,60 @@ impl TypeEnv {
             return_type: Box::new(Type::Primitive(PrimitiveType::I64)),
         });
 
+        // Floating-point math & numeric cast intrinsics
+        let f64_ty = Type::Primitive(PrimitiveType::F64);
+        let i64_ty_p = Type::Primitive(PrimitiveType::I64);
+        let f64_to_f64 = FnType {
+            params: vec![f64_ty.clone()],
+            return_type: Box::new(f64_ty.clone()),
+        };
+        let f64_f64_to_f64 = FnType {
+            params: vec![f64_ty.clone(), f64_ty.clone()],
+            return_type: Box::new(f64_ty.clone()),
+        };
+        let f64_3_to_f64 = FnType {
+            params: vec![f64_ty.clone(), f64_ty.clone(), f64_ty.clone()],
+            return_type: Box::new(f64_ty.clone()),
+        };
+        for name in [
+            "f_sin", "f_cos", "f_tan", "f_sqrt", "f_floor", "f_ceil", "f_round", "f_abs", "f_exp",
+            "f_log",
+        ] {
+            self.functions.insert(name.into(), f64_to_f64.clone());
+        }
+        for name in ["f_atan2", "f_pow", "f_min", "f_max"] {
+            self.functions.insert(name.into(), f64_f64_to_f64.clone());
+        }
+        self.functions.insert("f_clamp".into(), f64_3_to_f64);
+        self.functions.insert(
+            "to_i64".into(),
+            FnType {
+                params: vec![f64_ty.clone()],
+                return_type: Box::new(i64_ty_p.clone()),
+            },
+        );
+        self.functions.insert(
+            "to_f64".into(),
+            FnType {
+                params: vec![i64_ty_p],
+                return_type: Box::new(f64_ty.clone()),
+            },
+        );
+        self.functions.insert(
+            "parse_f64".into(),
+            FnType {
+                params: vec![Type::Primitive(PrimitiveType::String)],
+                return_type: Box::new(f64_ty.clone()),
+            },
+        );
+        self.functions.insert(
+            "f64_to_str".into(),
+            FnType {
+                params: vec![f64_ty],
+                return_type: Box::new(Type::Primitive(PrimitiveType::String)),
+            },
+        );
+
         // std/fs, std/path, std/encoding, std/net
         let string_fn = FnType {
             params: vec![Type::Primitive(PrimitiveType::String)],

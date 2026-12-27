@@ -42,6 +42,9 @@ impl TypeChecker {
                     | BinaryOp::Greater | BinaryOp::GreaterEqual | BinaryOp::And | BinaryOp::Or => {
                         Type::Primitive(PrimitiveType::Bool)
                     }
+                    BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::Shl | BinaryOp::Shr => {
+                        Type::Primitive(PrimitiveType::I64)
+                    }
                     BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => {
                         let l_float = matches!(lty, Type::Primitive(PrimitiveType::F64 | PrimitiveType::F32) | Type::UntypedFloat(_));
                         let r_float = matches!(rty, Type::Primitive(PrimitiveType::F64 | PrimitiveType::F32) | Type::UntypedFloat(_));

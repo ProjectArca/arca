@@ -5,13 +5,25 @@ use arca_ast::*;
 use arca_lexer::TokenKind;
 
 impl<'a> Parser<'a> {
+    fn expect_closing_angle(&mut self) -> bool {
+        if self.current_token.kind == TokenKind::Greater {
+            self.advance();
+            true
+        } else if self.current_token.kind == TokenKind::Shr {
+            self.current_token.kind = TokenKind::Greater;
+            true
+        } else {
+            self.expect(TokenKind::Greater)
+        }
+    }
+
     pub(crate) fn parse_type_params(&mut self) -> Vec<String> {
         let mut params = Vec::new();
         if self.current_token.kind != TokenKind::Less {
             return params;
         }
         self.advance();
-        while self.current_token.kind != TokenKind::Greater && self.current_token.kind != TokenKind::Eof {
+        while !matches!(self.current_token.kind, TokenKind::Greater | TokenKind::Shr | TokenKind::Eof) {
             if let TokenKind::Identifier(name) = &self.current_token.kind {
                 params.push(name.clone());
                 self.advance();
@@ -24,7 +36,7 @@ impl<'a> Parser<'a> {
                 break;
             }
         }
-        self.expect(TokenKind::Greater);
+        self.expect_closing_angle();
         params
     }
 
@@ -34,7 +46,7 @@ impl<'a> Parser<'a> {
         }
         self.advance();
         let mut args = Vec::new();
-        while self.current_token.kind != TokenKind::Greater && self.current_token.kind != TokenKind::Eof {
+        while !matches!(self.current_token.kind, TokenKind::Greater | TokenKind::Shr | TokenKind::Eof) {
             let pos = self.current_token.span.start;
             let ty = self.parse_type_annotation()?;
             args.push(ty);
@@ -46,10 +58,10 @@ impl<'a> Parser<'a> {
                 break;
             }
         }
-        if self.current_token.kind != TokenKind::Greater || args.is_empty() {
+        if !matches!(self.current_token.kind, TokenKind::Greater | TokenKind::Shr) || args.is_empty() {
             return None;
         }
-        self.advance();
+        self.expect_closing_angle();
         Some(args)
     }
 
@@ -180,9 +192,7 @@ impl<'a> Parser<'a> {
                 let base = if self.current_token.kind == TokenKind::Less {
                     self.advance();
                     let mut args = Vec::new();
-                    while self.current_token.kind != TokenKind::Greater
-                        && self.current_token.kind != TokenKind::Eof
-                    {
+                    while !matches!(self.current_token.kind, TokenKind::Greater | TokenKind::Shr | TokenKind::Eof) {
                         let pos = self.current_token.span.start;
                         if let Some(t) = self.parse_type_annotation() {
                             args.push(t);
@@ -195,7 +205,7 @@ impl<'a> Parser<'a> {
                             break;
                         }
                     }
-                    self.expect(TokenKind::Greater);
+                    self.expect_closing_angle();
                     if n == "ref" && args.len() == 1 {
                         Some(TypeAnnotation::Ref { inner: Box::new(args.into_iter().next().unwrap()) })
                     } else if n == "ptr" && args.len() == 1 {

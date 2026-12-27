@@ -182,6 +182,9 @@ impl<'a> Lexer<'a> {
                 if self.peek_char() == Some('=') {
                     self.next_char();
                     TokenKind::LessEqual
+                } else if self.peek_char() == Some('<') {
+                    self.next_char();
+                    TokenKind::Shl
                 } else {
                     TokenKind::Less
                 }
@@ -191,6 +194,9 @@ impl<'a> Lexer<'a> {
                 if self.peek_char() == Some('=') {
                     self.next_char();
                     TokenKind::GreaterEqual
+                } else if self.peek_char() == Some('>') {
+                    self.next_char();
+                    TokenKind::Shr
                 } else {
                     TokenKind::Greater
                 }
@@ -201,9 +207,11 @@ impl<'a> Lexer<'a> {
                     self.next_char();
                     TokenKind::And
                 } else {
-                    TokenKind::Error("Unexpected '&', did you mean '&&'?".into())
+                    TokenKind::Ampersand
                 }
             }
+
+            '^' => TokenKind::Caret,
 
             '|' => {
                 if self.peek_char() == Some('|') {

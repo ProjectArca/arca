@@ -187,6 +187,11 @@ pub(crate) fn eval_binary(op: BinaryOp, left: Value, right: Value) -> Result<Val
             if r == 0 { return Err(EvalError("modulo by zero".to_string())); }
             Value::Int(l.wrapping_rem(r))
         }
+        BinaryOp::BitAnd => Value::Int(l & r),
+        BinaryOp::BitOr => Value::Int(l | r),
+        BinaryOp::BitXor => Value::Int(l ^ r),
+        BinaryOp::Shl => Value::Int(l.wrapping_shl(r as u32)),
+        BinaryOp::Shr => Value::Int(l.wrapping_shr(r as u32)),
         BinaryOp::Equal => Value::Bool(l == r),
         BinaryOp::NotEqual => Value::Bool(l != r),
         BinaryOp::Less => Value::Bool(l < r),

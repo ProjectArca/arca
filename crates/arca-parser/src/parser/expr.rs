@@ -48,6 +48,11 @@ impl<'a> Parser<'a> {
             | TokenKind::Star
             | TokenKind::Slash
             | TokenKind::Percent
+            | TokenKind::Ampersand
+            | TokenKind::Pipe
+            | TokenKind::Caret
+            | TokenKind::Shl
+            | TokenKind::Shr
             | TokenKind::Equal
             | TokenKind::NotEqual
             | TokenKind::Less
@@ -65,6 +70,11 @@ impl<'a> Parser<'a> {
                     TokenKind::Star => BinaryOp::Mul,
                     TokenKind::Slash => BinaryOp::Div,
                     TokenKind::Percent => BinaryOp::Rem,
+                    TokenKind::Ampersand => BinaryOp::BitAnd,
+                    TokenKind::Pipe => BinaryOp::BitOr,
+                    TokenKind::Caret => BinaryOp::BitXor,
+                    TokenKind::Shl => BinaryOp::Shl,
+                    TokenKind::Shr => BinaryOp::Shr,
                     TokenKind::Equal => BinaryOp::Equal,
                     TokenKind::NotEqual => BinaryOp::NotEqual,
                     TokenKind::Less => BinaryOp::Less,

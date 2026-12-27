@@ -110,8 +110,13 @@ impl AirBuilder {
         }
         match name {
             "__arca_int_to_str" | "__arca_to_string" | "__arca_f64_to_str" | "__arca_bool_to_str"
-            | "arca_strcat" | "arca_int_to_str" | "arca_str_slice" | "__arca_str_slice"
-            | "__arca_str_trim" => Some(Type::Primitive(PrimitiveType::String)),
+            | "f64_to_str" | "arca_strcat" | "arca_int_to_str" | "arca_str_slice"
+            | "__arca_str_slice" | "__arca_str_trim" => Some(Type::Primitive(PrimitiveType::String)),
+            "__arca_i64_to_f64" | "to_f64" | "parse_f64"
+            | "f_sin" | "f_cos" | "f_tan" | "f_atan2" | "f_sqrt" | "f_pow"
+            | "f_floor" | "f_ceil" | "f_round" | "f_abs" | "f_exp" | "f_log"
+            | "f_min" | "f_max" | "f_clamp" => Some(Type::Primitive(PrimitiveType::F64)),
+            "__arca_f64_to_i64" | "to_i64" => Some(Type::Primitive(PrimitiveType::I64)),
             _ => None,
         }
     }
