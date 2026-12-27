@@ -223,7 +223,12 @@ fn link_linux(linker: &ResolvedLinker, opts: &LinkOptions) -> Result<String, Str
     if opts.target.is_musl() {
         cmd.arg("-static");
     }
-    if opts.dead_strip {
+    let has_crt = opts
+        .sysroot_dir
+        .as_ref()
+        .map(|sr| sr.join("crt/crt1.o").is_file())
+        .unwrap_or(false);
+    if opts.dead_strip && has_crt {
         cmd.arg("--gc-sections");
     }
     cmd.arg("-o").arg(&opts.output);

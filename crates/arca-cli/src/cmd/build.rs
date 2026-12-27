@@ -296,7 +296,7 @@ pub fn handle_build(args: &[String]) {
                 let (cc_bin, cc_args) = resolve_c_compiler(cc_override);
                 let rt_objs = runtime_objects(&cc_bin, &cc_args, opt);
                 objects.extend(rt_objs);
-                if find_linker(&target_spec).is_some() {
+                if (target_spec.is_macos() || sr_dir.exists()) && find_linker(&target_spec).is_some() {
                     let lopts = LinkOptions {
                         target: target_spec.clone(),
                         objects,
