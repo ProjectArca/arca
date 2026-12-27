@@ -32,7 +32,7 @@ extern void arca_scratch_end(void);
 #define ATLAS_W         1024
 #define ATLAS_H         1024
 #define GLYPH_HASH_CAP  8192
-#define FONT_FACES      6
+#define FONT_FACES      7
 #define FONT_SIZE_SLOTS 128
 #define ICON_MAX        64
 #define ICON_TILE       48
@@ -249,11 +249,10 @@ static int size_to_half_slot(double size_pt) {
     return slot;
 }
 
-static CTFontRef create_custom_ctfont(const char *family, double size_pt, double wght) {
+static CTFontRef create_custom_ctfont(const char *family, double size_pt, double wght, int italic) {
     if (!family || !family[0]) return NULL;
     NSString *nsFam = [NSString stringWithUTF8String:family];
     if (!nsFam) return NULL;
-    // 'wght' OpenType variation axis FourCC = 0x77676874
     NSDictionary *vars = @{ @(0x77676874): @(wght) };
     NSDictionary *attrs = @{
         (id)kCTFontFamilyNameAttribute: nsFam,
@@ -261,7 +260,8 @@ static CTFontRef create_custom_ctfont(const char *family, double size_pt, double
     };
     CTFontDescriptorRef desc = CTFontDescriptorCreateWithAttributes((__bridge CFDictionaryRef)attrs);
     if (!desc) return NULL;
-    CTFontRef font = CTFontCreateWithFontDescriptor(desc, (CGFloat)size_pt, NULL);
+    CGAffineTransform mat = CGAffineTransformMake(1.0, 0.0, 0.21, 1.0, 0.0, 0.0);
+    CTFontRef font = CTFontCreateWithFontDescriptor(desc, (CGFloat)size_pt, italic ? &mat : NULL);
     CFRelease(desc);
     return font;
 }
@@ -272,12 +272,13 @@ static CTFontRef get_font(ArcaMetalWin *w, int face, double size_pt) {
     double pt = (double)slot * 0.5;
     if (!w->font_cache[face][slot]) {
         CTFontRef cf = NULL;
-        if (face == 0 && g_sans_family[0])      cf = create_custom_ctfont(g_sans_family, pt, 400.0);
-        else if (face == 1 && g_sans_family[0]) cf = create_custom_ctfont(g_sans_family, pt, 500.0);
-        else if (face == 2 && g_sans_family[0]) cf = create_custom_ctfont(g_sans_family, pt, 600.0);
-        else if (face == 4 && g_sans_family[0]) cf = create_custom_ctfont(g_sans_family, pt, 700.0);
-        else if (face == 3 && g_mono_family[0]) cf = create_custom_ctfont(g_mono_family, pt, 400.0);
-        else if (face == 5 && g_mono_family[0]) cf = create_custom_ctfont(g_mono_family, pt, 500.0);
+        if (face == 0 && g_sans_family[0])      cf = create_custom_ctfont(g_sans_family, pt, 400.0, 0);
+        else if (face == 1 && g_sans_family[0]) cf = create_custom_ctfont(g_sans_family, pt, 500.0, 0);
+        else if (face == 2 && g_sans_family[0]) cf = create_custom_ctfont(g_sans_family, pt, 600.0, 0);
+        else if (face == 4 && g_sans_family[0]) cf = create_custom_ctfont(g_sans_family, pt, 700.0, 0);
+        else if (face == 6 && g_sans_family[0]) cf = create_custom_ctfont(g_sans_family, pt, 400.0, 1);
+        else if (face == 3 && g_mono_family[0]) cf = create_custom_ctfont(g_mono_family, pt, 400.0, 0);
+        else if (face == 5 && g_mono_family[0]) cf = create_custom_ctfont(g_mono_family, pt, 500.0, 0);
 
         if (!cf) {
             NSFont *nf = nil;
@@ -285,6 +286,7 @@ static CTFontRef get_font(ArcaMetalWin *w, int face, double size_pt) {
             else if (face == 1) nf = [NSFont systemFontOfSize:(CGFloat)pt weight:NSFontWeightMedium];
             else if (face == 2) nf = [NSFont systemFontOfSize:(CGFloat)pt weight:NSFontWeightSemibold];
             else if (face == 4) nf = [NSFont systemFontOfSize:(CGFloat)pt weight:NSFontWeightBold];
+            else if (face == 6) nf = [[NSFontManager sharedFontManager] convertFont:[NSFont systemFontOfSize:(CGFloat)pt weight:NSFontWeightRegular] toHaveTrait:NSItalicFontMask];
             else if (face == 5) nf = [NSFont monospacedSystemFontOfSize:(CGFloat)pt weight:NSFontWeightMedium];
             else                nf = [NSFont monospacedSystemFontOfSize:(CGFloat)pt weight:NSFontWeightRegular];
             cf = (__bridge_retained CTFontRef)nf;
@@ -990,7 +992,7 @@ double arca_native_measure_text_width_face(int64_t handle, const char *text, dou
 double arca_native_measure_text_width(const char *text, double font_size) {
     @autoreleasepool {
         if (!text || !text[0]) return 0.0;
-        CTFontRef custom = g_sans_family[0] ? create_custom_ctfont(g_sans_family, font_size, 400.0) : NULL;
+        CTFontRef custom = g_sans_family[0] ? create_custom_ctfont(g_sans_family, font_size, 400.0, 0) : NULL;
         NSString *ns = [NSString stringWithUTF8String:text];
         if (!ns) { if (custom) CFRelease(custom); return 0.0; }
         NSDictionary *attrs = custom

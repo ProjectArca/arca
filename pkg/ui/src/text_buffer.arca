@@ -220,6 +220,21 @@ extend TextBuffer {
         self.set_cursor(self.cursor_line, self.cursor_col)
     }
 
+    export fn replace_all(self, query: string, replacement: string) -> TextBuffer {
+        if str_len(query) == 0 { return self }
+        self.push_undo()
+        let n = self.lines.len()
+        let mut i = 0
+        while i < n {
+            self.lines.set(i, str_replace(self.lines.get(i), query, replacement))
+            i = i + 1
+        }
+        TextBuffer {
+            lines: self.lines, cursor_line: self.cursor_line, cursor_col: self.cursor_col,
+            dirty: true, undo_stack: self.undo_stack, redo_stack: self.redo_stack
+        }
+    }
+
     export fn find_line(self, query: string, from_line: i64) -> i64 {
         if str_len(query) == 0 { return -1 }
         let q = str_lower(query)

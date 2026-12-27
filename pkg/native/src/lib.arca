@@ -50,12 +50,21 @@ extern fn arca_native_set_dock_badge(label: string) -> i64
 extern fn arca_native_is_dark_mode() -> i64
 extern fn arca_native_open_url(url: string) -> i64
 extern fn arca_native_open_file_dialog_path(title: string) -> string
+extern fn arca_native_open_folder_dialog_path(title: string) -> string
+extern fn arca_native_clipboard_save_png(dest_path: string) -> i64
+extern fn arca_native_set_window_appearance(is_light: i64) -> i64
+extern fn arca_native_get_theme_mode() -> i64
+extern fn arca_native_set_theme_mode(mode: i64)
 extern fn arca_native_webview_create(width: i64, height: i64) -> i64
 extern fn arca_native_webview_attach(win_h: i64, x: f64, y: f64, w: f64, hh: f64) -> i64
 extern fn arca_native_webview_set_frame(win_h: i64, wv_h: i64, x: f64, y: f64, w: f64, hh: f64)
 extern fn arca_native_webview_set_visible(wv_h: i64, visible: i64)
 extern fn arca_native_webview_load_file(wv_h: i64, path: string) -> i64
 extern fn arca_native_webview_load_html(wv_h: i64, html: string, base_dir: string) -> i64
+extern fn arca_native_webview_load_url(wv_h: i64, url: string) -> i64
+extern fn arca_native_webview_go_back(wv_h: i64)
+extern fn arca_native_webview_go_forward(wv_h: i64)
+extern fn arca_native_webview_reload(wv_h: i64)
 extern fn arca_native_webview_eval_js(wv_h: i64, js: string)
 extern fn arca_native_webview_destroy(wv_h: i64)
 extern fn arca_native_term_enter_raw() -> i64
@@ -131,6 +140,14 @@ export fn set_dock_badge(label: string) -> bool needs { Ffi } { return arca_nati
 export fn is_dark_mode() -> bool needs { Ffi } { return arca_native_is_dark_mode() == 1 }
 export fn open_url(url: string) -> bool needs { Ffi } { return arca_native_open_url(url) == 1 }
 export fn open_file_dialog_path(title: string) -> string needs { Ffi, Fs } { return arca_native_open_file_dialog_path(title) }
+export fn open_folder_dialog_path(title: string) -> string needs { Ffi, Fs } { return arca_native_open_folder_dialog_path(title) }
+export fn clipboard_save_png(dest_path: string) -> bool needs { Ffi, Fs } { return arca_native_clipboard_save_png(dest_path) == 1 }
+export fn set_window_appearance(is_light: bool) -> bool needs { Ffi } {
+    let v: i64 = if is_light { 1 } else { 0 }
+    return arca_native_set_window_appearance(v) == 1
+}
+export fn theme_mode_get() -> i64 needs { Ffi } { return arca_native_get_theme_mode() }
+export fn theme_mode_set(mode: i64) needs { Ffi } { arca_native_set_theme_mode(mode) }
 export fn webview_create(width: i64, height: i64) -> bool needs { Ffi } { return arca_native_webview_create(width, height) == 1 }
 export fn webview_attach(win_h: i64, x: f64, y: f64, w: f64, hh: f64) -> i64 needs { Ffi } { return arca_native_webview_attach(win_h, x, y, w, hh) }
 export fn webview_set_frame(win_h: i64, wv_h: i64, x: f64, y: f64, w: f64, hh: f64) needs { Ffi } { arca_native_webview_set_frame(win_h, wv_h, x, y, w, hh) }
@@ -140,6 +157,10 @@ export fn webview_set_visible(wv_h: i64, visible: bool) needs { Ffi } {
 }
 export fn webview_load_file(wv_h: i64, path: string) -> bool needs { Ffi, Fs } { return arca_native_webview_load_file(wv_h, path) == 1 }
 export fn webview_load_html(wv_h: i64, html: string, base_dir: string) -> bool needs { Ffi } { return arca_native_webview_load_html(wv_h, html, base_dir) == 1 }
+export fn webview_load_url(wv_h: i64, url: string) -> bool needs { Ffi, Net } { return arca_native_webview_load_url(wv_h, url) == 1 }
+export fn webview_go_back(wv_h: i64) needs { Ffi } { arca_native_webview_go_back(wv_h) }
+export fn webview_go_forward(wv_h: i64) needs { Ffi } { arca_native_webview_go_forward(wv_h) }
+export fn webview_reload(wv_h: i64) needs { Ffi } { arca_native_webview_reload(wv_h) }
 export fn webview_eval_js(wv_h: i64, js: string) needs { Ffi } { arca_native_webview_eval_js(wv_h, js) }
 export fn webview_destroy(wv_h: i64) needs { Ffi } { arca_native_webview_destroy(wv_h) }
 export fn term_enter_raw() -> bool needs { Tty } { return arca_native_term_enter_raw() == 1 }

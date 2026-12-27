@@ -108,6 +108,33 @@ int64_t arca_native_webview_load_html(int64_t wv_handle, const char *html, const
     }
 }
 
+int64_t arca_native_webview_load_url(int64_t wv_handle, const char *url) {
+    if (wv_handle <= 0 || wv_handle >= WV_MAX || !g_wvs[wv_handle].view || !url || !url[0]) return 0;
+    @autoreleasepool {
+        NSString *s = [NSString stringWithUTF8String:url];
+        if (!s) return 0;
+        NSURL *u = [NSURL URLWithString:s];
+        if (!u) return 0;
+        [g_wvs[wv_handle].view loadRequest:[NSURLRequest requestWithURL:u]];
+        return 1;
+    }
+}
+
+void arca_native_webview_go_back(int64_t wv_handle) {
+    if (wv_handle <= 0 || wv_handle >= WV_MAX || !g_wvs[wv_handle].view) return;
+    @autoreleasepool { [g_wvs[wv_handle].view goBack]; }
+}
+
+void arca_native_webview_go_forward(int64_t wv_handle) {
+    if (wv_handle <= 0 || wv_handle >= WV_MAX || !g_wvs[wv_handle].view) return;
+    @autoreleasepool { [g_wvs[wv_handle].view goForward]; }
+}
+
+void arca_native_webview_reload(int64_t wv_handle) {
+    if (wv_handle <= 0 || wv_handle >= WV_MAX || !g_wvs[wv_handle].view) return;
+    @autoreleasepool { [g_wvs[wv_handle].view reload]; }
+}
+
 void arca_native_webview_eval_js(int64_t wv_handle, const char *js) {
     if (wv_handle <= 0 || wv_handle >= WV_MAX || !g_wvs[wv_handle].view || !js || !js[0]) return;
     @autoreleasepool {
