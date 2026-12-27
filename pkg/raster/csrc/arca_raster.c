@@ -620,7 +620,7 @@ void arca_raster_path_fill(int64_t h, int64_t rgba, int64_t even_odd) {
     free(xpts);
 }
 
-/* Anti-aliased capsule/line segment */
+/* Fast anti-aliased capsule/line segment (zero hypot, inv_len2, squared-distance early reject) */
 void arca_raster_draw_line(int64_t h, double x0, double y0, double x1, double y1, double sw, int64_t rgba) {
     ArcaPixelBuf *b = arca_raster_get_buf(h);
     if (!b || sw <= 0.0) return;
@@ -632,47 +632,65 @@ void arca_raster_draw_line(int64_t h, double x0, double y0, double x1, double y1
     double px0, py0, px1, py1;
     xform_pt(&b->state, x0, y0, &px0, &py0);
     xform_pt(&b->state, x1, y1, &px1, &py1);
-    double scale = sqrt(fabs(b->state.a * b->state.d - b->state.b * b->state.c));
+    double det = fabs(b->state.a * b->state.d - b->state.b * b->state.c);
+    double scale = (fabs(det - 1.0) < 1e-6) ? 1.0 : sqrt(det);
     double r = fmax(0.5, sw * scale * 0.5);
+    double r_outer = r + 0.5;
+    double r_outer2 = r_outer * r_outer;
+    int clip_x0 = b->state.clip_x0, clip_y0 = b->state.clip_y0;
+    int clip_x1 = b->state.clip_x1, clip_y1 = b->state.clip_y1;
 
-    int ix0 = clamp_i((int)floor(fmin(px0, px1) - r - 1.5), b->state.clip_x0, b->state.clip_x1);
-    int iy0 = clamp_i((int)floor(fmin(py0, py1) - r - 1.5), b->state.clip_y0, b->state.clip_y1);
-    int ix1 = clamp_i((int)ceil(fmax(px0, px1) + r + 1.5), b->state.clip_x0, b->state.clip_x1);
-    int iy1 = clamp_i((int)ceil(fmax(py0, py1) + r + 1.5), b->state.clip_y0, b->state.clip_y1);
+    int ix0 = clamp_i((int)floor(fmin(px0, px1) - r_outer - 1.0), clip_x0, clip_x1);
+    int iy0 = clamp_i((int)floor(fmin(py0, py1) - r_outer - 1.0), clip_y0, clip_y1);
+    int ix1 = clamp_i((int)ceil(fmax(px0, px1) + r_outer + 1.0), clip_x0, clip_x1);
+    int iy1 = clamp_i((int)ceil(fmax(py0, py1) + r_outer + 1.0), clip_y0, clip_y1);
+    if (ix0 >= ix1 || iy0 >= iy1) return;
 
     double dx = px1 - px0, dy = py1 - py0;
     double len2 = dx * dx + dy * dy;
-    double len = sqrt(len2);
-    if (len < 1e-6) {
-        arca_raster_fill_circle(h, x0, y0, fmax(0.5, sw * 0.5), rgba);
+    if (len2 < 1e-10) {
         return;
     }
-    int steps = (int)ceil(len);
-    int band = (int)ceil(r) + 1;
-    /* Track drawn scanlines with narrow horizontal band around segment y */
+    double inv_len2 = 1.0 / len2;
+    double abs_dy = fabs(dy);
+    double len = sqrt(len2);
+    double inv_dy = (abs_dy > 1.0) ? (1.0 / dy) : 0.0;
+    double xpad = (abs_dy > 1.0) ? ((r + 1.5) * (len / abs_dy) + 1.5) : 0.0;
+    int mode = b->state.blend_mode;
+    int stride = b->width * 4;
+    double dx_il = dx * inv_len2;
+    double dy_il = dy * inv_len2;
+
     for (int y = iy0; y < iy1; y++) {
-        uint8_t *row = b->pixels + (size_t)y * (size_t)b->width * 4;
+        uint8_t *row = b->pixels + (size_t)y * (size_t)stride;
         double cy = y + 0.5;
         int rx0 = ix0, rx1 = ix1;
-        if (fabs(dy) > 1.0) {
-            double tmid = clamp_d((cy - py0) / dy, 0.0, 1.0);
+        if (abs_dy > 1.0) {
+            double tmid = (cy - py0) * inv_dy;
+            if (tmid < 0.0) tmid = 0.0; else if (tmid > 1.0) tmid = 1.0;
             double xmid = px0 + tmid * dx;
-            double xpad = (r + 2.0) * (len / fabs(dy)) + 2.0;
             rx0 = clamp_i((int)floor(xmid - xpad), ix0, ix1);
             rx1 = clamp_i((int)ceil(xmid + xpad), ix0, ix1);
         }
+        double dpy = cy - py0;
+        double base_t = dpy * dy_il;
         for (int x = rx0; x < rx1; x++) {
             double cx = x + 0.5;
-            double t = clamp_d(((cx - px0) * dx + (cy - py0) * dy) / len2, 0.0, 1.0);
-            double nx = px0 + t * dx, ny = py0 + t * dy;
-            double dist = hypot(cx - nx, cy - ny) - r;
-            if (dist >= 0.5) continue;
-            double cov = clamp_d(0.5 - dist, 0.0, 1.0);
-            uint8_t ea = (uint8_t)round((double)sa * cov);
-            if (ea > 0) blend_pixel_mode(row + (size_t)x * 4, sr, sg, sb, ea, b->state.blend_mode);
+            double dpx = cx - px0;
+            double t = dpx * dx_il + base_t;
+            if (t < 0.0) t = 0.0; else if (t > 1.0) t = 1.0;
+            double ddx = dpx - t * dx;
+            double ddy = dpy - t * dy;
+            double dist2 = ddx * ddx + ddy * ddy;
+            if (dist2 >= r_outer2) continue;
+            double dist = sqrt(dist2) - r;
+            double cov = 0.5 - dist;
+            if (cov <= 0.0) continue;
+            if (cov > 1.0) cov = 1.0;
+            uint8_t ea = (cov >= 0.999) ? sa : (uint8_t)((double)sa * cov + 0.5);
+            if (ea > 0) blend_pixel_mode(row + (size_t)x * 4, sr, sg, sb, ea, mode);
         }
     }
-    (void)steps; (void)band;
 }
 
 void arca_raster_path_stroke(int64_t h, double sw, int64_t rgba) {
@@ -680,12 +698,17 @@ void arca_raster_path_stroke(int64_t h, double sw, int64_t rgba) {
         int st = g_subs[si].start, cnt = g_subs[si].count;
         if (cnt < 2) continue;
         for (int k = 0; k < cnt - 1; k++) {
-            arca_raster_draw_line(h, g_pts[st + k].x, g_pts[st + k].y,
-                                  g_pts[st + k + 1].x, g_pts[st + k + 1].y, sw, rgba);
+            double ax = g_pts[st + k].x, ay = g_pts[st + k].y;
+            double bx = g_pts[st + k + 1].x, by = g_pts[st + k + 1].y;
+            if ((bx - ax) * (bx - ax) + (by - ay) * (by - ay) < 1e-6) continue;
+            arca_raster_draw_line(h, ax, ay, bx, by, sw, rgba);
         }
         if (g_subs[si].closed && cnt >= 3) {
-            arca_raster_draw_line(h, g_pts[st + cnt - 1].x, g_pts[st + cnt - 1].y,
-                                  g_pts[st].x, g_pts[st].y, sw, rgba);
+            double ax = g_pts[st + cnt - 1].x, ay = g_pts[st + cnt - 1].y;
+            double bx = g_pts[st].x, by = g_pts[st].y;
+            if ((bx - ax) * (bx - ax) + (by - ay) * (by - ay) >= 1e-6) {
+                arca_raster_draw_line(h, ax, ay, bx, by, sw, rgba);
+            }
         }
     }
 }
@@ -726,14 +749,15 @@ void arca_raster_fill_rect(int64_t h, double x, double y, double w, double hh, i
     }
 }
 
-/* Signed distance to rounded rectangle */
+/* Signed distance to rounded rectangle (sqrt instead of slower hypot) */
 static inline double sdf_rrect(double px, double py, double cx, double cy, double hw, double hh, double r) {
     double qx = fabs(px - cx) - (hw - r);
     double qy = fabs(py - cy) - (hh - r);
     double ox = qx > 0 ? qx : 0;
     double oy = qy > 0 ? qy : 0;
-    double inside = fmin(fmax(qx, qy), 0.0);
-    return hypot(ox, oy) + inside - r;
+    double inside = qx > qy ? qx : qy;
+    if (inside > 0.0) inside = 0.0;
+    return sqrt(ox * ox + oy * oy) + inside - r;
 }
 
 void arca_raster_fill_rrect(int64_t h, double x, double y, double w, double hh, double radius, int64_t rgba) {
@@ -815,6 +839,56 @@ void arca_raster_fill_rrect(int64_t h, double x, double y, double w, double hh, 
 void arca_raster_stroke_rrect(int64_t h, double x, double y, double w, double hh, double radius, double bw, int64_t rgba) {
     ArcaPixelBuf *b = arca_raster_get_buf(h);
     if (!b || w <= 0.0 || hh <= 0.0 || bw <= 0.0) return;
+    if (!is_axis_aligned(&b->state)) {
+        uint8_t sr, sg, sb, sa0;
+        unpack_rgba(rgba, &sr, &sg, &sb, &sa0);
+        uint8_t sa = (uint8_t)clamp_i((int)round((double)sa0 * b->state.alpha), 0, 255);
+        if (sa == 0) return;
+        double pad = bw + 2.0;
+        double p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y;
+        xform_pt(&b->state, x - pad, y - pad, &p0x, &p0y);
+        xform_pt(&b->state, x + w + pad, y - pad, &p1x, &p1y);
+        xform_pt(&b->state, x + w + pad, y + hh + pad, &p2x, &p2y);
+        xform_pt(&b->state, x - pad, y + hh + pad, &p3x, &p3y);
+        double minx = fmin(fmin(p0x, p1x), fmin(p2x, p3x));
+        double maxx = fmax(fmax(p0x, p1x), fmax(p2x, p3x));
+        double miny = fmin(fmin(p0y, p1y), fmin(p2y, p3y));
+        double maxy = fmax(fmax(p0y, p1y), fmax(p2y, p3y));
+        int rix0 = clamp_i((int)floor(minx), b->state.clip_x0, b->state.clip_x1);
+        int riy0 = clamp_i((int)floor(miny), b->state.clip_y0, b->state.clip_y1);
+        int rix1 = clamp_i((int)ceil(maxx), b->state.clip_x0, b->state.clip_x1);
+        int riy1 = clamp_i((int)ceil(maxy), b->state.clip_y0, b->state.clip_y1);
+        double det = b->state.a * b->state.d - b->state.b * b->state.c;
+        if (fabs(det) < 1e-8) return;
+        double inv_det = 1.0 / det;
+        double ia = b->state.d * inv_det, ib = -b->state.b * inv_det;
+        double ic = -b->state.c * inv_det, id = b->state.a * inv_det;
+        double lcx = x + w * 0.5, lcy = y + hh * 0.5, lhw = w * 0.5, lhh = hh * 0.5;
+        double lrs = fmin(fmax(radius, 0.0), fmin(w, hh) * 0.5);
+        double sc = sqrt(fabs(det));
+        double half_bw = 0.5 * bw;
+        double outer_lim = half_bw + 0.6 / sc;
+        for (int py = riy0; py < riy1; py++) {
+            uint8_t *row = b->pixels + (size_t)py * (size_t)b->width * 4;
+            double sy = py + 0.5 - b->state.ty;
+            for (int px = rix0; px < rix1; px++) {
+                double sx = px + 0.5 - b->state.tx;
+                double lx = ia * sx + ic * sy;
+                double ly = ib * sx + id * sy;
+                /* Fast interior/exterior skip without sqrt for pixels far from border */
+                double qx = fabs(lx - lcx) - lhw;
+                double qy = fabs(ly - lcy) - lhh;
+                if (qx < -lrs - outer_lim && qy < -lrs - outer_lim) continue;
+                double d = sdf_rrect(lx, ly, lcx, lcy, lhw, lhh, lrs);
+                double ad = fabs(d + half_bw) - half_bw;
+                if (ad >= 0.6 / sc) continue;
+                double cov = clamp_d(0.5 - ad * sc, 0.0, 1.0);
+                uint8_t ea = (uint8_t)round((double)sa * cov);
+                if (ea) blend_pixel_mode(row + (size_t)px * 4, sr, sg, sb, ea, b->state.blend_mode);
+            }
+        }
+        return;
+    }
     uint8_t sr, sg, sb, sa0;
     unpack_rgba(rgba, &sr, &sg, &sb, &sa0);
     uint8_t sa = (uint8_t)clamp_i((int)round((double)sa0 * b->state.alpha), 0, 255);
@@ -956,6 +1030,55 @@ void arca_raster_fill_gradient_linear(int64_t h, double x, double y, double w, d
     /* CSS gradient angle: 0deg = to top, 90deg = to right, 180deg = to bottom */
     double rad = (angle_deg - 90.0) * M_PI / 180.0;
     double dx = cos(rad), dy = sin(rad);
+
+    /* Rotated/skewed transform path: map screen pixels back into local box coordinates */
+    if (!is_axis_aligned(&b->state)) {
+        double p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y;
+        xform_pt(&b->state, x, y, &p0x, &p0y);
+        xform_pt(&b->state, x + w, y, &p1x, &p1y);
+        xform_pt(&b->state, x + w, y + hh, &p2x, &p2y);
+        xform_pt(&b->state, x, y + hh, &p3x, &p3y);
+        double minx = fmin(fmin(p0x, p1x), fmin(p2x, p3x));
+        double maxx = fmax(fmax(p0x, p1x), fmax(p2x, p3x));
+        double miny = fmin(fmin(p0y, p1y), fmin(p2y, p3y));
+        double maxy = fmax(fmax(p0y, p1y), fmax(p2y, p3y));
+        int rix0 = clamp_i((int)floor(minx) - 1, b->state.clip_x0, b->state.clip_x1);
+        int riy0 = clamp_i((int)floor(miny) - 1, b->state.clip_y0, b->state.clip_y1);
+        int rix1 = clamp_i((int)ceil(maxx) + 1, b->state.clip_x0, b->state.clip_x1);
+        int riy1 = clamp_i((int)ceil(maxy) + 1, b->state.clip_y0, b->state.clip_y1);
+        double det = b->state.a * b->state.d - b->state.b * b->state.c;
+        if (fabs(det) < 1e-8) return;
+        double inv_det = 1.0 / det;
+        double ia = b->state.d * inv_det, ib = -b->state.b * inv_det;
+        double ic = -b->state.c * inv_det, id = b->state.a * inv_det;
+        double lcx = x + w * 0.5, lcy = y + hh * 0.5, lhw = w * 0.5, lhh = hh * 0.5;
+        double lrs = fmin(fmax(radius, 0.0), fmin(w, hh) * 0.5);
+        double l_hp = fabs(dx) * lhw + fabs(dy) * lhh;
+        if (l_hp < 1e-6) l_hp = 1.0;
+        double inv_lhp = 0.5 * 255.0 / l_hp;
+        for (int py = riy0; py < riy1; py++) {
+            uint8_t *row = b->pixels + (size_t)py * (size_t)b->width * 4;
+            double sy = py + 0.5 - b->state.ty;
+            for (int px = rix0; px < rix1; px++) {
+                double sx = px + 0.5 - b->state.tx;
+                double lx = ia * sx + ic * sy;
+                double ly = ib * sx + id * sy;
+                double d = sdf_rrect(lx, ly, lcx, lcy, lhw, lhh, lrs);
+                if (d >= 0.5) continue;
+                double cov = (d <= -0.5) ? 1.0 : (0.5 - d);
+                int idx = clamp_i((int)(127.5 + ((lx - lcx) * dx + (ly - lcy) * dy) * inv_lhp), 0, 255);
+                uint32_t c = lut[idx];
+                uint8_t cr = (uint8_t)(c & 0xFF);
+                uint8_t cg = (uint8_t)((c >> 8) & 0xFF);
+                uint8_t cb = (uint8_t)((c >> 16) & 0xFF);
+                uint8_t ca = (uint8_t)((c >> 24) & 0xFF);
+                uint8_t ea = (cov >= 0.999) ? ca : (uint8_t)((ca * (uint32_t)(cov * 255.0) + 127) / 255);
+                if (ea) blend_pixel_mode(row + (size_t)px * 4, cr, cg, cb, ea, b->state.blend_mode);
+            }
+        }
+        return;
+    }
+
     double half_proj = fabs(dx) * hw + fabs(dy) * hhh;
     if (half_proj < 1e-6) half_proj = 1.0;
     double step_x = (dx / half_proj) * 0.5 * 255.0;
@@ -1086,11 +1209,12 @@ void arca_raster_box_shadow(int64_t h, double x, double y, double w, double hh, 
     int inner_x0 = clamp_i((int)ceil(sx0 + rs + pad), ix0, ix1);
     int inner_x1 = clamp_i((int)floor(sx1 - rs - pad), ix0, ix1);
 
-    int step = (blur * sc >= 8.0) ? 2 : 1;
+    int step = (blur * sc >= 24.0) ? 4 : ((blur * sc >= 8.0) ? 2 : 1);
+    int mode = b->state.blend_mode;
     for (int py = iy0; py < iy1; py += step) {
-        uint8_t *row = b->pixels + (size_t)py * (size_t)b->width * 4;
-        uint8_t *row2 = (step == 2 && py + 1 < iy1) ? (b->pixels + (size_t)(py + 1) * (size_t)b->width * 4) : NULL;
-        int fast_row = (py >= inner_y0 && py + step - 1 < inner_y1 && inner_x0 < inner_x1);
+        int rows_left = iy1 - py;
+        int rh = (step < rows_left) ? step : rows_left;
+        int fast_row = (py >= inner_y0 && py + rh - 1 < inner_y1 && inner_x0 < inner_x1);
         int x_end1 = fast_row ? inner_x0 : ix1;
         for (int px = ix0; px < x_end1; px += step) {
             double d = sdf_rrect(px + 0.5 * step, py + 0.5 * step, cx, cy, hw, hhh, rs);
@@ -1103,18 +1227,17 @@ void arca_raster_box_shadow(int64_t h, double x, double y, double w, double hh, 
                 ea = (uint8_t)(((uint32_t)sa * erfc_lut[idx] + 127) / 255);
             }
             if (!ea) continue;
-            blend_pixel_mode(row + (size_t)px * 4, sr, sg, sb, ea, b->state.blend_mode);
-            if (step == 2) {
-                if (px + 1 < x_end1) blend_pixel_mode(row + (size_t)(px + 1) * 4, sr, sg, sb, ea, b->state.blend_mode);
-                if (row2) {
-                    blend_pixel_mode(row2 + (size_t)px * 4, sr, sg, sb, ea, b->state.blend_mode);
-                    if (px + 1 < x_end1) blend_pixel_mode(row2 + (size_t)(px + 1) * 4, sr, sg, sb, ea, b->state.blend_mode);
-                }
+            int px_end = (px + step < x_end1) ? (px + step) : x_end1;
+            for (int ry = 0; ry < rh; ry++) {
+                uint8_t *row = b->pixels + (size_t)(py + ry) * (size_t)b->width * 4;
+                fill_span_rgba(row, px, px_end, sr, sg, sb, ea, mode);
             }
         }
         if (fast_row) {
-            fill_span_rgba(row, inner_x0, inner_x1, sr, sg, sb, sa, b->state.blend_mode);
-            if (row2) fill_span_rgba(row2, inner_x0, inner_x1, sr, sg, sb, sa, b->state.blend_mode);
+            for (int ry = 0; ry < rh; ry++) {
+                uint8_t *row = b->pixels + (size_t)(py + ry) * (size_t)b->width * 4;
+                fill_span_rgba(row, inner_x0, inner_x1, sr, sg, sb, sa, mode);
+            }
             for (int px = inner_x1; px < ix1; px += step) {
                 double d = sdf_rrect(px + 0.5 * step, py + 0.5 * step, cx, cy, hw, hhh, rs);
                 if (d >= pad) continue;
@@ -1126,13 +1249,10 @@ void arca_raster_box_shadow(int64_t h, double x, double y, double w, double hh, 
                     ea = (uint8_t)(((uint32_t)sa * erfc_lut[idx] + 127) / 255);
                 }
                 if (!ea) continue;
-                blend_pixel_mode(row + (size_t)px * 4, sr, sg, sb, ea, b->state.blend_mode);
-                if (step == 2) {
-                    if (px + 1 < ix1) blend_pixel_mode(row + (size_t)(px + 1) * 4, sr, sg, sb, ea, b->state.blend_mode);
-                    if (row2) {
-                        blend_pixel_mode(row2 + (size_t)px * 4, sr, sg, sb, ea, b->state.blend_mode);
-                        if (px + 1 < ix1) blend_pixel_mode(row2 + (size_t)(px + 1) * 4, sr, sg, sb, ea, b->state.blend_mode);
-                    }
+                int px_end = (px + step < ix1) ? (px + step) : ix1;
+                for (int ry = 0; ry < rh; ry++) {
+                    uint8_t *row = b->pixels + (size_t)(py + ry) * (size_t)b->width * 4;
+                    fill_span_rgba(row, px, px_end, sr, sg, sb, ea, mode);
                 }
             }
         }
@@ -1308,14 +1428,82 @@ void arca_raster_blit(int64_t dst_h, int64_t src_h, double dx, double dy, double
  *   H <rad>        -> rotate
  *   X <x> <y> <size> <text> -> fillText
  */
-static int64_t parse_hex_rgba(const char *p) {
-    if (!p) return 0xFFFFFFFFLL;
+/* Zero-locale inline fast parsers (replaces sscanf/strtod in 60fps canvas command loop) */
+static inline int hex_nibble(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+static inline int64_t parse_hex_rgba_adv(const char **pp) {
+    const char *p = *pp;
+    while (*p == ' ') p++;
     if (*p == '#') p++;
     else if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) p += 2;
-    char *end = NULL;
-    uint64_t v = strtoull(p, &end, 16);
-    if ((size_t)(end - p) <= 6) v = (v << 8) | 0xFF;
+    uint64_t v = 0;
+    int digits = 0;
+    while (digits < 8) {
+        int d = hex_nibble(*p);
+        if (d < 0) break;
+        v = (v << 4) | (uint64_t)d;
+        digits++;
+        p++;
+    }
+    if (digits <= 6) v = (v << 8) | 0xFF;
+    *pp = p;
     return (int64_t)v;
+}
+
+static inline double fast_f64(const char **pp) {
+    const char *p = *pp;
+    while (*p == ' ' || *p == '\t') p++;
+    int neg = 0;
+    if (*p == '-') { neg = 1; p++; }
+    else if (*p == '+') { p++; }
+    double val = 0.0;
+    while ((unsigned)(*p - '0') < 10u) {
+        val = val * 10.0 + (double)(*p - '0');
+        p++;
+    }
+    if (*p == '.') {
+        p++;
+        double frac = 0.0, div = 1.0;
+        while ((unsigned)(*p - '0') < 10u) {
+            frac = frac * 10.0 + (double)(*p - '0');
+            div *= 10.0;
+            p++;
+        }
+        val += frac / div;
+    }
+    if (*p == 'e' || *p == 'E') {
+        /* Rare scientific notation fallback */
+        char *end = NULL;
+        val = strtod(*pp, &end);
+        if (end) { *pp = end; return val; }
+    }
+    *pp = p;
+    return neg ? -val : val;
+}
+
+static inline int fast_int(const char **pp) {
+    const char *p = *pp;
+    while (*p == ' ' || *p == '\t') p++;
+    int neg = 0;
+    if (*p == '-') { neg = 1; p++; }
+    int v = 0;
+    while ((unsigned)(*p - '0') < 10u) {
+        v = v * 10 + (*p - '0');
+        p++;
+    }
+    *pp = p;
+    return neg ? -v : v;
+}
+
+static inline void skip_cmd_end(const char **pp) {
+    const char *p = *pp;
+    while (*p && *p != '\n' && *p != ';') p++;
+    *pp = p;
 }
 
 void arca_raster_exec_canvas_cmds(int64_t h, const char *cmds, double ox, double oy, double sx, double sy) {
@@ -1334,50 +1522,49 @@ void arca_raster_exec_canvas_cmds(int64_t h, const char *cmds, double ox, double
     double circ_x = 0, circ_y = 0, circ_r = 0;
     const char *p = cmds;
     while (*p) {
-        while (*p == '\n' || *p == '\r' || *p == ' ') p++;
+        while (*p == '\n' || *p == '\r' || *p == ' ' || *p == ';') p++;
         if (!*p) break;
         char op = *p++;
         while (*p == ' ') p++;
         if (op == 'F') {
-            fill_rgba = parse_hex_rgba(p);
+            fill_rgba = parse_hex_rgba_adv(&p);
         } else if (op == 'S') {
-            stroke_rgba = parse_hex_rgba(p);
+            stroke_rgba = parse_hex_rgba_adv(&p);
         } else if (op == 'W') {
-            line_w = strtod(p, NULL);
+            line_w = fast_f64(&p);
         } else if (op == 'A') {
-            double a = strtod(p, NULL);
+            double a = fast_f64(&p);
             b->state.alpha = clamp_d(base_alpha * a, 0.0, 1.0);
         } else if (op == 'R') {
-            double x = 0, y = 0, w = 0, hh = 0;
-            sscanf(p, "%lf %lf %lf %lf", &x, &y, &w, &hh);
+            double x = fast_f64(&p), y = fast_f64(&p), w = fast_f64(&p), hh = fast_f64(&p);
             arca_raster_fill_rect(h, x, y, w, hh, fill_rgba);
         } else if (op == 'K') {
-            double x = 0, y = 0, w = 0, hh = 0;
-            sscanf(p, "%lf %lf %lf %lf", &x, &y, &w, &hh);
+            double x = fast_f64(&p), y = fast_f64(&p), w = fast_f64(&p), hh = fast_f64(&p);
             arca_raster_stroke_rrect(h, x, y, w, hh, 0.0, line_w, stroke_rgba);
         } else if (op == 'B') {
             has_circle = 0;
             arca_raster_path_begin(h);
         } else if (op == 'M') {
             has_circle = 0;
-            double x = 0, y = 0; sscanf(p, "%lf %lf", &x, &y);
+            double x = fast_f64(&p), y = fast_f64(&p);
             arca_raster_path_move(h, x, y);
         } else if (op == 'L') {
             has_circle = 0;
-            double x = 0, y = 0; sscanf(p, "%lf %lf", &x, &y);
+            double x = fast_f64(&p), y = fast_f64(&p);
             arca_raster_path_line(h, x, y);
         } else if (op == 'Q') {
             has_circle = 0;
-            double cx = 0, cy = 0, x = 0, y = 0; sscanf(p, "%lf %lf %lf %lf", &cx, &cy, &x, &y);
+            double cx = fast_f64(&p), cy = fast_f64(&p), x = fast_f64(&p), y = fast_f64(&p);
             arca_raster_path_quad(h, cx, cy, x, y);
         } else if (op == 'U') {
             has_circle = 0;
-            double c1x = 0, c1y = 0, c2x = 0, c2y = 0, x = 0, y = 0;
-            sscanf(p, "%lf %lf %lf %lf %lf %lf", &c1x, &c1y, &c2x, &c2y, &x, &y);
+            double c1x = fast_f64(&p), c1y = fast_f64(&p), c2x = fast_f64(&p), c2y = fast_f64(&p);
+            double x = fast_f64(&p), y = fast_f64(&p);
             arca_raster_path_cubic(h, c1x, c1y, c2x, c2y, x, y);
         } else if (op == 'O') {
-            double cx = 0, cy = 0, r = 0, a0 = 0, a1 = 0; int ccw = 0;
-            sscanf(p, "%lf %lf %lf %lf %lf %d", &cx, &cy, &r, &a0, &a1, &ccw);
+            double cx = fast_f64(&p), cy = fast_f64(&p), r = fast_f64(&p);
+            double a0 = fast_f64(&p), a1 = fast_f64(&p);
+            int ccw = fast_int(&p);
             if (g_pts_len == 0 && fabs(fabs(a1 - a0) - 2.0 * M_PI) < 0.05) {
                 has_circle = 1; circ_x = cx; circ_y = cy; circ_r = r;
             } else {
@@ -1391,33 +1578,39 @@ void arca_raster_exec_canvas_cmds(int64_t h, const char *cmds, double ox, double
             else arca_raster_path_fill(h, fill_rgba, 0);
         } else if (op == 'D') {
             if (has_circle) arca_raster_stroke_circle(h, circ_x, circ_y, circ_r, line_w, stroke_rgba);
-            else arca_raster_path_stroke(h, line_w, stroke_rgba);
+            else if (g_subs_len == 1 && g_subs[0].count == 2 && !g_subs[0].closed) {
+                arca_raster_draw_line(h, g_pts[0].x, g_pts[0].y, g_pts[1].x, g_pts[1].y, line_w, stroke_rgba);
+            } else {
+                arca_raster_path_stroke(h, line_w, stroke_rgba);
+            }
         } else if (op == 'V') {
             arca_raster_save(h);
         } else if (op == 'E') {
             arca_raster_restore(h);
         } else if (op == 'T') {
-            double tx = 0, ty = 0; sscanf(p, "%lf %lf", &tx, &ty);
+            double tx = fast_f64(&p), ty = fast_f64(&p);
             arca_raster_translate(h, tx, ty);
         } else if (op == 'G') {
-            double gsx = 1, gsy = 1; sscanf(p, "%lf %lf", &gsx, &gsy);
+            double gsx = fast_f64(&p), gsy = fast_f64(&p);
             arca_raster_scale(h, gsx, gsy);
         } else if (op == 'H') {
-            double rad = strtod(p, NULL);
+            double rad = fast_f64(&p);
             arca_raster_rotate(h, rad);
         } else if (op == 'X') {
-            double x = 0, y = 0, sz = 16; int off = 0;
-            if (sscanf(p, "%lf %lf %lf %n", &x, &y, &sz, &off) >= 3) {
-                const char *ts = p + off;
-                const char *nl = strchr(ts, '\n');
-                size_t tlen = nl ? (size_t)(nl - ts) : strlen(ts);
-                char txt[512];
-                if (tlen >= sizeof(txt)) tlen = sizeof(txt) - 1;
-                memcpy(txt, ts, tlen); txt[tlen] = '\0';
-                arca_font_draw(h, txt, x, y, "sans-serif", sz, 400, fill_rgba, 0.0, 0.0, 0);
-            }
+            double x = fast_f64(&p), y = fast_f64(&p), sz = fast_f64(&p);
+            while (*p == ' ') p++;
+            const char *ts = p;
+            const char *end = ts;
+            while (*end && *end != '\n' && *end != ';') end++;
+            size_t tlen = (size_t)(end - ts);
+            char txt[512];
+            if (tlen >= sizeof(txt)) tlen = sizeof(txt) - 1;
+            memcpy(txt, ts, tlen); txt[tlen] = '\0';
+            arca_font_draw(h, txt, x, y, "sans-serif", sz, 400, fill_rgba, 0.0, 0.0, 0);
+            p = end;
+            continue;
         }
-        while (*p && *p != '\n') p++;
+        skip_cmd_end(&p);
     }
     arca_raster_restore(h);
 }
@@ -1534,6 +1727,53 @@ void arca_raster_rgba_to_yuv420(const uint8_t *rgba, int w, int h, uint8_t *yuv_
     }
 #endif
 
+#if ARCA_HAS_NEON
+    int16x4_t cu_r = vdup_n_s16(-26), cu_g = vdup_n_s16(-87), cu_b = vdup_n_s16(112);
+    int16x4_t cv_r = vdup_n_s16(112), cv_g = vdup_n_s16(-102), cv_b = vdup_n_s16(-10);
+    int32x4_t c128_32 = vdupq_n_s32(128);
+    for (int y = 0; y < eh; y += 2) {
+        const uint8_t *r0 = rgba + (size_t)y * (size_t)w * 4;
+        const uint8_t *r1 = rgba + (size_t)(y + 1) * (size_t)w * 4;
+        uint8_t *urow = U + (size_t)(y / 2) * (size_t)(ew / 2);
+        uint8_t *vrow = V + (size_t)(y / 2) * (size_t)(ew / 2);
+        int x = 0;
+        for (; x + 8 <= ew; x += 8) {
+            uint8x8x4_t p0 = vld4_u8(r0 + (size_t)x * 4);
+            uint8x8x4_t p1 = vld4_u8(r1 + (size_t)x * 4);
+            int16x4_t R = vreinterpret_s16_u16(vrshr_n_u16(vadd_u16(vpaddl_u8(p0.val[0]), vpaddl_u8(p1.val[0])), 2));
+            int16x4_t G = vreinterpret_s16_u16(vrshr_n_u16(vadd_u16(vpaddl_u8(p0.val[1]), vpaddl_u8(p1.val[1])), 2));
+            int16x4_t B = vreinterpret_s16_u16(vrshr_n_u16(vadd_u16(vpaddl_u8(p0.val[2]), vpaddl_u8(p1.val[2])), 2));
+
+            int32x4_t u32 = vmlal_s16(c128_32, R, cu_r);
+            u32 = vmlal_s16(u32, G, cu_g);
+            u32 = vmlal_s16(u32, B, cu_b);
+            u32 = vaddq_s32(vshrq_n_s32(u32, 8), c128_32);
+            uint16x4_t u16 = vqmovun_s32(u32);
+            uint8x8_t u8 = vqmovn_u16(vcombine_u16(u16, u16));
+            uint32_t uv_packed;
+            vst1_lane_u32(&uv_packed, vreinterpret_u32_u8(u8), 0);
+            memcpy(urow + (x >> 1), &uv_packed, 4);
+
+            int32x4_t v32 = vmlal_s16(c128_32, R, cv_r);
+            v32 = vmlal_s16(v32, G, cv_g);
+            v32 = vmlal_s16(v32, B, cv_b);
+            v32 = vaddq_s32(vshrq_n_s32(v32, 8), c128_32);
+            uint16x4_t v16 = vqmovun_s32(v32);
+            uint8x8_t v8 = vqmovn_u16(vcombine_u16(v16, v16));
+            vst1_lane_u32(&uv_packed, vreinterpret_u32_u8(v8), 0);
+            memcpy(vrow + (x >> 1), &uv_packed, 4);
+        }
+        for (; x < ew; x += 2) {
+            const uint8_t *p00 = r0 + (size_t)x * 4, *p01 = p00 + 4;
+            const uint8_t *p10 = r1 + (size_t)x * 4, *p11 = p10 + 4;
+            int R = (p00[0] + p01[0] + p10[0] + p11[0] + 2) >> 2;
+            int G = (p00[1] + p01[1] + p10[1] + p11[1] + 2) >> 2;
+            int B = (p00[2] + p01[2] + p10[2] + p11[2] + 2) >> 2;
+            urow[x >> 1] = clamp_u8(((-26 * R - 87 * G + 112 * B + 128) >> 8) + 128);
+            vrow[x >> 1] = clamp_u8(((112 * R - 102 * G - 10 * B + 128) >> 8) + 128);
+        }
+    }
+#else
     for (int y = 0; y < eh; y += 2) {
         const uint8_t *r0 = rgba + (size_t)y * (size_t)w * 4;
         const uint8_t *r1 = rgba + (size_t)(y + 1) * (size_t)w * 4;
@@ -1549,4 +1789,5 @@ void arca_raster_rgba_to_yuv420(const uint8_t *rgba, int w, int h, uint8_t *yuv_
             vrow[x >> 1] = clamp_u8(((112 * R - 102 * G - 10 * B + 128) >> 8) + 128);
         }
     }
+#endif
 }
