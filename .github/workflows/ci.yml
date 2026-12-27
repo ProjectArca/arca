@@ -6,9 +6,17 @@ on:
   pull_request:
     branches: [ main ]
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    name: Test & Audit (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, macos-latest ]
     steps:
       - uses: actions/checkout@v4
 
@@ -16,14 +24,63 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Run full workspace tests
-        run: |
-          cargo test --workspace
+        run: cargo test --workspace
 
-      - name: Run 2-way AIR differential oracle with ASan + UBSan
-        run: |
-          cargo test -p arca-air-eval
+      - name: Run AIR differential oracle (Linux)
+        if: runner.os == 'Linux'
+        run: cargo test -p arca-air-eval
 
-      - name: Build release CLI and run Arca test suite
+      - name: Build release CLI
+        run: cargo build --release --bin arca-cli
+
+      - name: Run Arca test suite & package capability audit
+        shell: bash
         run: |
-          cargo build --release
-          ./target/release/arca-cli test tests
+          ARCA="$PWD/target/release/arca-cli"
+          "$ARCA" version
+          "$ARCA" test tests
+          PASS=0
+          FAIL=0
+          for d in pkg/*/; do
+            [ -f "$d/arca.toml" ] || continue
+            if (cd "$d" && "$ARCA" pkg audit >/dev/null 2>&1); then
+              PASS=$((PASS+1))
+            else
+              echo "::error::Capability audit failed in $d"
+              (cd "$d" && "$ARCA" pkg audit) || true
+              FAIL=$((FAIL+1))
+            fi
+          done
+          echo "Capability audit passed: $PASS (failed: $FAIL)"
+          [ "$FAIL" -eq 0 ]
+
+      - name: Smoke-test zero-dep WASM emitter & JS/TS/JSX bundler
+        shell: bash
+        run: |
+          ARCA="$PWD/target/release/arca-cli"
+          TMP="$(mktemp -d)"
+          trap 'rm -rf "$TMP"' EXIT
+
+          cat <<'EOF' > "$TMP/fib.arca"
+          export fn fib(n: i64) -> i64 {
+            if n <= 1 { return n }
+            return fib(n - 1) + fib(n - 2)
+          }
+          export fn main() -> i64 { return fib(10) }
+          EOF
+          "$ARCA" build --target=wasm --bundle-html "$TMP/fib.arca" -o "$TMP/fib.wasm"
+          "$ARCA" build --target=wasi "$TMP/fib.arca" -o "$TMP/fib_wasi.wasm"
+          test -s "$TMP/fib.wasm"
+          test -s "$TMP/fib.html"
+          test -s "$TMP/fib_wasi.wasm"
+
+          echo "export function add(a: number, b: number): number { return a + b; }" > "$TMP/math.ts"
+          echo 'import { add } from "./math"; console.log("SUM=" + add(20, 22));' > "$TMP/main.ts"
+          "$ARCA" bundle --minify --sourcemap "$TMP/main.ts" -o "$TMP/dist/app.js"
+          test -s "$TMP/dist/app.js"
+          test -s "$TMP/dist/app.js.map"
+          if command -v node >/dev/null 2>&1; then
+            OUT="$(node "$TMP/dist/app.js")"
+            echo "Node output: $OUT"
+            [ "$OUT" = "SUM=42" ]
+          fi

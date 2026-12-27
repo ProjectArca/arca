@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing Git tag to build & release (e.g. v0.2026.12)'
+        description: 'Existing Git tag to build & release (e.g. v0.2.0)'
         required: true
         type: string
 
@@ -19,7 +19,7 @@ env:
 
 jobs:
   verify:
-    name: Verify tag & compiler suite
+    name: Verify tag, versions & compiler suite
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
@@ -52,15 +52,21 @@ jobs:
         with:
           ref: ${{ steps.meta.outputs.tag }}
 
-      - name: Verify ARCA_VERSION matches tag
+      - name: Verify ARCA_VERSION and Cargo.toml match tag
         shell: bash
         run: |
           EXPECTED="${{ steps.meta.outputs.version }}"
           ACTUAL=$(grep -E 'pub const ARCA_VERSION' crates/arca-cli/src/toolchain.rs | sed -E 's/.*"([^"]+)".*/\1/')
-          echo "Tag version:  $EXPECTED"
-          echo "Code version: $ACTUAL"
+          CARGO_VER=$(awk '/^\[workspace\.package\]/{f=1;next} f && /^version =/{gsub(/"/,"",$3); print $3; exit}' Cargo.toml)
+          echo "Tag version:   $EXPECTED"
+          echo "ARCA_VERSION:  $ACTUAL"
+          echo "Cargo.toml:    $CARGO_VER"
           if [ "$EXPECTED" != "$ACTUAL" ]; then
             echo "::error::Version mismatch! toolchain.rs ARCA_VERSION='$ACTUAL' does not match tag '$EXPECTED'"
+            exit 1
+          fi
+          if [ "$EXPECTED" != "$CARGO_VER" ]; then
+            echo "::error::Version mismatch! Cargo.toml version='$CARGO_VER' does not match tag '$EXPECTED'"
             exit 1
           fi
 
@@ -73,6 +79,26 @@ jobs:
       - name: Run AIR differential oracle suite
         run: cargo test -p arca-air-eval
 
+      - name: Audit capabilities across all first-party packages
+        shell: bash
+        run: |
+          cargo build --release --bin arca-cli
+          ARCA="$PWD/target/release/arca-cli"
+          PASS=0
+          FAIL=0
+          for d in pkg/*/; do
+            [ -f "$d/arca.toml" ] || continue
+            if (cd "$d" && "$ARCA" pkg audit >/dev/null 2>&1); then
+              PASS=$((PASS+1))
+            else
+              echo "::error::Capability audit failed in $d"
+              (cd "$d" && "$ARCA" pkg audit) || true
+              FAIL=$((FAIL+1))
+            fi
+          done
+          echo "Capability audit passed: $PASS (failed: $FAIL)"
+          [ "$FAIL" -eq 0 ]
+
   build-matrix:
     name: Build (${{ matrix.label }})
     needs: verify
@@ -84,6 +110,11 @@ jobs:
           - label: linux-x86_64
             os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
+            ext: ""
+            archive: tar.gz
+          - label: linux-x86_64-musl
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
             ext: ""
             archive: tar.gz
           - label: linux-aarch64
@@ -112,6 +143,10 @@ jobs:
         with:
           ref: ${{ needs.verify.outputs.tag }}
 
+      - name: Install musl toolchain (for static Linux build)
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
       - name: Install Rust toolchain (${{ matrix.target }})
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -133,6 +168,7 @@ jobs:
           cp "${BIN_SRC}" "${STAGE}/bin/arca"
           chmod +x "${STAGE}/bin/arca"
           cp -R library "${STAGE}/library"
+          cp -R pkg "${STAGE}/pkg"
           cp LICENSE README.md "${STAGE}/"
           if [ -f CHANGELOG.md ]; then cp CHANGELOG.md "${STAGE}/"; fi
 
@@ -143,12 +179,21 @@ jobs:
           # Smoke-test native host binary (skip cross-compiled darwin-x86_64 on arm64 if Rosetta unavailable)
           if [ "$(uname -s)" = "Linux" ] || [ "${LABEL}" = "darwin-aarch64" ]; then
             "${STAGE}/bin/arca" version
+            TMP="$(mktemp -d)"
+            echo 'export fn main() -> i64 { return 42 }' > "$TMP/app.arca"
+            "${STAGE}/bin/arca" build --target=wasm --bundle-html "$TMP/app.arca" -o "$TMP/app.wasm"
+            test -s "$TMP/app.wasm" && test -s "$TMP/app.html"
+            echo 'export function answer(): number { return 42; }' > "$TMP/mod.ts"
+            echo 'import { answer } from "./mod"; console.log(answer());' > "$TMP/entry.ts"
+            "${STAGE}/bin/arca" bundle --minify --sourcemap "$TMP/entry.ts" -o "$TMP/dist/app.js"
+            test -s "$TMP/dist/app.js" && test -s "$TMP/dist/app.js.map"
+            rm -rf "$TMP"
           fi
 
           tar -C dist -czf "dist/arca-${TAG}-${LABEL}.tar.gz" "arca-${TAG}-${LABEL}"
           rm -rf "${STAGE}"
 
-      - name: Package release artifacts (Windows)
+      - name: Package & smoke-test release artifacts (Windows)
         if: matrix.archive == 'zip'
         shell: pwsh
         run: |
@@ -160,11 +205,19 @@ jobs:
           New-Item -ItemType Directory -Force -Path "$stage\bin", "dist" | Out-Null
           Copy-Item $binSrc "$stage\bin\arca.exe"
           Copy-Item -Recurse library "$stage\library"
+          Copy-Item -Recurse pkg "$stage\pkg"
           Copy-Item LICENSE, README.md "$stage\"
           if (Test-Path CHANGELOG.md) { Copy-Item CHANGELOG.md "$stage\" }
           Copy-Item $binSrc "dist\arca-$label.exe"
 
           & "$stage\bin\arca.exe" version
+          $tmp = Join-Path $env:TEMP "arca-smoke-$(Get-Random)"
+          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+          Set-Content -Path "$tmp\app.arca" -Value 'export fn main() -> i64 { return 42 }'
+          & "$stage\bin\arca.exe" build --target=wasm --bundle-html "$tmp\app.arca" -o "$tmp\app.wasm"
+          if (-not (Test-Path "$tmp\app.wasm")) { throw "missing app.wasm" }
+          if (-not (Test-Path "$tmp\app.html")) { throw "missing app.html" }
+          Remove-Item -Recurse -Force $tmp
 
           Compress-Archive -Path "$stage" -DestinationPath "dist\arca-$tag-$label.zip" -Force
           Remove-Item -Recurse -Force "$stage"

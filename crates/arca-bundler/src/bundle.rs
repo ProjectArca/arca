@@ -57,6 +57,17 @@ fn resolve_module(from: &Path, spec: &str, root: &Path) -> Option<PathBuf> {
     None
 }
 
+fn first_quoted_span(s: &str) -> Option<(String, usize)> {
+    let q = s.chars().find(|&c| c == '"' || c == '\'')?;
+    let start = s.find(q)? + 1;
+    let end = s[start..].find(q)? + start;
+    Some((s[start..end].to_string(), end + 1))
+}
+
+fn trailing_after_import(s: &str, after_quote: usize) -> &str {
+    s[after_quote..].trim_start().trim_start_matches(';').trim_start()
+}
+
 fn extract_imports_and_rewrite(
     src: &str,
     mod_path: &Path,
@@ -70,16 +81,25 @@ fn extract_imports_and_rewrite(
         let t = line.trim();
         // Side-effect import `import "./x"`
         if let Some(rest) = t.strip_prefix("import ").filter(|r| r.starts_with('"') || r.starts_with('\'')) {
-            if let Some(spec) = first_quoted(rest) {
+            if let Some((spec, end_idx)) = first_quoted_span(rest) {
                 if let Some(resolved) = resolve_module(mod_path, &spec, root) {
                     if !dep_ids.contains(&resolved) {
                         dep_ids.push(resolved.clone());
                     }
+                    let tail = trailing_after_import(rest, end_idx);
                     if resolved.extension().and_then(|e| e.to_str()) == Some("css") {
+                        if !tail.is_empty() {
+                            out.push_str(tail);
+                            out.push('\n');
+                        }
                         continue;
                     }
                     if let Some(&id) = path_to_id.get(&resolved) {
                         out.push_str(&format!("__arca_req({id});\n"));
+                        if !tail.is_empty() {
+                            out.push_str(tail);
+                            out.push('\n');
+                        }
                         continue;
                     }
                 }
@@ -89,12 +109,13 @@ fn extract_imports_and_rewrite(
         if t.starts_with("import ") && t.contains(" from ") {
             let parts: Vec<&str> = t.splitn(2, " from ").collect();
             if parts.len() == 2 {
-                if let Some(spec) = first_quoted(parts[1]) {
+                if let Some((spec, end_idx)) = first_quoted_span(parts[1]) {
                     if let Some(resolved) = resolve_module(mod_path, &spec, root) {
                         if !dep_ids.contains(&resolved) {
                             dep_ids.push(resolved.clone());
                         }
                         if let Some(&id) = path_to_id.get(&resolved) {
+                            let tail = trailing_after_import(parts[1], end_idx);
                             let binding = parts[0].trim_start_matches("import ").trim();
                             if binding.starts_with('{') && binding.ends_with('}') {
                                 let inner = binding[1..binding.len() - 1]
@@ -103,15 +124,17 @@ fn extract_imports_and_rewrite(
                                     .collect::<Vec<_>>()
                                     .join(", ");
                                 out.push_str(&format!("const {{ {inner} }} = __arca_req({id});\n"));
-                                continue;
-                            }
-                            if let Some(ns) = binding.strip_prefix("* as ") {
+                            } else if let Some(ns) = binding.strip_prefix("* as ") {
                                 out.push_str(&format!("const {} = __arca_req({id});\n", ns.trim()));
-                                continue;
+                            } else {
+                                out.push_str(&format!(
+                                    "const {binding} = (__arca_req({id}).default ?? __arca_req({id}));\n"
+                                ));
                             }
-                            out.push_str(&format!(
-                                "const {binding} = (__arca_req({id}).default ?? __arca_req({id}));\n"
-                            ));
+                            if !tail.is_empty() {
+                                out.push_str(tail);
+                                out.push('\n');
+                            }
                             continue;
                         }
                     }
@@ -167,13 +190,6 @@ fn extract_imports_and_rewrite(
         out.push_str(&format!("__exports.{name} = {name};\n"));
     }
     out
-}
-
-fn first_quoted(s: &str) -> Option<String> {
-    let q = s.chars().find(|&c| c == '"' || c == '\'')?;
-    let start = s.find(q)? + 1;
-    let end = s[start..].find(q)? + start;
-    Some(s[start..end].to_string())
 }
 
 fn transform_file(path: &Path, jsx_factory: &str) -> Result<String, String> {

@@ -6,6 +6,52 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
+Major milestone release bringing **Arca v2 language ergonomics**, **ArcaX (`.arcax`) React-parity UI with AOT Tailwind CSS**, a **self-contained zero-C/Zig Cranelift + `arca-linker` cross-platform toolchain**, **90 real first-party packages**, **pure-Arca cryptography**, a **direct zero-dependency `.wasm`/WASI binary compiler**, and a **fast zero-`node_modules` JS/TS/JSX bundler & HMR dev server**.
+
+### Added
+- **Arca v2 Language & Module System:**
+  - User-defined generics monomorphization, bitwise operators, `f64` math/cast intrinsics, structured concurrency (`fork`/`race`, `std/tasks`), `@derive(Eq, Show, Json)`, and lexical `needs`/`provide` capability effects.
+  - JS-style imports/exports, semantic capabilities, generic `List`/`Dict` with RAII `Drop`, capturing closures (`ArcaClosure*`), destructuring (`let [a, b]`, `let { x, y }`, destructured component params), ternary operator (`cond ? a : b`), and named arguments.
+  - Hex/ESC string escapes (`\xHH`, `\e`) in `arca-lexer` and transitive package/parent (`../`) resolution in `arca-modules`.
+- **ArcaX (`.arcax`) UI, Tailwind CSS & Tooling:**
+  - Native `.arcax` JSX parser, HIR desugaring, fragments, `<Ctx.Provider>`, and AOT Tailwind CSS compiler (`crates/arca-hir/src/tw_compile.rs`) with `E0150` mismatched tag diagnostics.
+  - Pure sans-I/O `pkg/react` runtime (`caps = []`) with retained Fibers, keyed reconciliation, Hooks (`useState`, `useReducer`, `useRef`, `useEffect`, `useLayoutEffect`, `useMemo`, `useCallback`, `useId`), Context, and Zustand-style Store (`createStore`, `useStore`, `useSelector`).
+  - `pkg/ui` `.arcax` component library, runtime Tailwind (`tw_parse_cached`), Flexbox `react_layout`, and `pkg/native` Apple Metal GPU renderer (`mount_app`, WKWebView, RGBA textures, CoreText, Geist variable fonts, NEON SIMD `pkg/raster`, `pkg/jsc`).
+  - JSX-aware idempotent `arca fmt [--check]` and AST-based `arca lint [--json] [--deny-warnings]` (`ARCA-HOOK-001`, `ARCA-JSX-001`, `ARCA-TW-001`, `ARCA-UI-001`).
+- **Self-Contained Toolchain, Cross-Platform & Go-Style CGO:**
+  - Default **Cranelift** native backend (`arm64` + `x86`) with full C99-compatible struct/`ErrorUnion` `sret` ABI and payload enums — zero C/Zig required at compile time.
+  - New `arca-linker` crate (`arca-ld` / `lld` driver, pure-Rust `.a` archiver, pure-Rust SHA-256 Mach-O ad-hoc signer) and `arca toolchain` (`status`, `targets`, `setup`, `build-sysroot`).
+  - Prebuilt sysroot support for `aarch64-apple-darwin`, `x86_64-unknown-linux-musl`, and `aarch64-unknown-linux-musl`, with `--target=<triple>`, `--os=`, `--arch=`.
+  - Go-style CGO (`ARCA_CGO=0|1`, `--cgo`, `import "C"`, `// #cgo` directives) gated behind `needs { Ffi }`.
+- **Blood-Parity `std/`, Pure-Arca `std/crypto` & 90 Real `pkg/` Packages:**
+  - Replaced **76 stub packages** with real working implementations and verified `arca pkg audit` **90/90 PASS** (`fail=0`).
+  - New `library/std/` modules: `bits`, `enc` (Base64/URL-safe/Base32/Hex), `url`, `uuid`, `unicode`, `ws` (RFC 6455), `slot_map`, `cell`, `bytes`, `regex`, `services`.
+  - Pure-Arca `library/std/crypto/`: `ct`, `sha` (SHA-1, SHA-256, Keccak-256, SHA3-256), `mac_kdf` (HMAC-SHA256, PBKDF2-HMAC-SHA256), and `chacha` (ChaCha20) — verified against official FIPS/RFC test vectors *(not independently audited; use `--cgo` under `needs { Ffi }` for audited external crypto)*.
+  - New packages: `pkg/uint` (`U256`), `pkg/merkle`, `pkg/rlp` (Ethereum RLP + EIP-55), `pkg/secp256k1`, `pkg/config` (layered `.env` + TOML), `pkg/noise`.
+  - Deepened flagships: `pkg/http` (chunked, cookies, CORS, `:param` Router, WS upgrade), `pkg/bsqlite` (SQLite3 binary primitives, in-memory SQL engine, CRC32 WAL replay), `pkg/tls` (RFC 8446 `hkdf_expand_label` + record sealing), `pkg/vt` (scrollback, SGR colors, `vt_diff_ansi`).
+  - Agent & introspection CLI: `arca map`, `arca show`, `arca guide`, `arca pkg audit`, `.arca/store` incremental verdict cache, `AGENTS.md`, and `skills/arca/SKILL.md`.
+- **Zero-Dependency Direct `.wasm` / WASI Compiler:**
+  - New pure-Rust binary emitter (`crates/arca-backend/src/wasm_bin.rs`) and 1.5 KB zero-dep JS loader (`wasm_runtime.js`) supporting `--target=wasm`, `--target=wasi`, `--emit-js`/`--wasm-js`, `--bundle-html`, `--emit-wat`, and `--emit-dts`.
+- **Zero-`node_modules` JS/TS/JSX Bundler & HMR Dev Server (`arca-bundler`):**
+  - Fast dependency-free `crates/arca-bundler` crate exposing `arca bundle` (`-o`, `--minify`, `--sourcemap`, `--format=iife|esm`, `--jsx-factory`) with CSS extraction & Source Map v3, and `arca dev` (`[dir]`, `--port`) with instant TS/JSX transform and `/__arca_hmr` SSE live reload.
+- **Release & CI Infrastructure:**
+  - Cross-platform GitHub Actions CI (`ubuntu-latest`, `macos-latest`) running workspace tests, `arca pkg audit` (90/90), WASM smoke tests, and bundler E2E checks.
+  - Multi-platform release matrix covering `linux-x86_64`, `linux-x86_64-musl` (static), `linux-aarch64`, `darwin-aarch64`, `darwin-x86_64`, and `windows-x86_64`, bundling `bin/arca`, `library/`, `pkg/`, docs, and `SHA256SUMS.txt`.
+
+### Performance
+- Chained reclaimable scratch arena, O(1) JSON array cursor, frame arena & zero-leak `fs_read`, and internal AppKit event filtering for `0.0%` idle CPU in Metal desktop apps.
+- Double-buffered Metal layer, resize-only `drawableSize`, compact GPU buffers, and CoreText/gradient/shadow LUT caches.
+- Hermetic (`PATH=""`) Cranelift release builds: `arcamotion` `0.67s` (macOS) / `0.45s` (Linux static ELF64); `forge-ade-arca` `2.01s` (macOS, `936 KB`, `44.8 MB` RSS) / `1.41s` (Linux static ELF64).
+
+### Fixed
+- Deferred named exports (`function`, `class`, `const`, `let`) to module scope in `arca-bundler` so exports are populated immediately on module load.
+- Restored unconditional `output.wat` emission for `--backend=wasm` in `arca build`.
+- Fixed UB-free 64-bit shifts in C99 backend (`inst_emit.rs`) and dangling aggregate `ErrorUnion` `ok` payloads in Cranelift (`cranelift_lower.rs`).
+- Resolved `mem2reg` invalidation on `FieldStore`, `str_sub(start, end)` bounds in runtime Tailwind parser, dynamic `el_list` JSX children, and namespace import transitive renaming.
+- Replaced nested `List<Dict<string>>` rows with flat `\x1f`-delimited strings in `pkg/bsqlite` to prevent RAII double-free.
+
 ## [0.2026.13] - 2026-12-06
 
 First tagged multi-platform release (`v0.2026.13`), bundling the Track 1–3 language, compiler, performance, and cross-platform CI upgrades.

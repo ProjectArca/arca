@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process;
 use std::time::Duration;
 
-pub const ARCA_VERSION: &str = "0.2027.01";
+pub const ARCA_VERSION: &str = "0.2.0";
 pub const SAFE_C_FLAGS: &[&str] = &["-fno-strict-aliasing", "-fwrapv"];
 pub const HARDENED_C_FLAGS: &[&str] = &["-fstack-protector-strong", "-fPIE"];
 

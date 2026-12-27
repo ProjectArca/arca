@@ -8,6 +8,7 @@
 set -euo pipefail
 
 VERSION_FILE="crates/arca-cli/src/toolchain.rs"
+CARGO_TOML="Cargo.toml"
 INSTALL_SCRIPT="scripts/install.sh"
 
 get_version() {
@@ -81,6 +82,7 @@ echo "Current version: $CURRENT"
 echo "New version:     $NEW_VERSION"
 
 sed_inplace "s/(pub const ARCA_VERSION: &str = )\"[^\"]+\";/\1\"${NEW_VERSION}\";/" "$VERSION_FILE"
+sed_inplace "s/^version = \"[^\"]+\"/version = \"${NEW_VERSION}\"/" "$CARGO_TOML"
 sed_inplace "s/^ARCA_VERSION=\"[^\"]+\"/ARCA_VERSION=\"${NEW_VERSION}\"/" "$INSTALL_SCRIPT"
 
-echo "Updated $VERSION_FILE and $INSTALL_SCRIPT to $NEW_VERSION"
+echo "Updated $VERSION_FILE, $CARGO_TOML, and $INSTALL_SCRIPT to $NEW_VERSION"

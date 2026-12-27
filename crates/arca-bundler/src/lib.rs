@@ -59,4 +59,28 @@ export function Card(title: string, count: number): string {
         assert!(res.js.contains("SUM="));
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn test_single_line_import_preserves_trailing_statement() {
+        let ts = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("arca_bundler_sl_{ts}"));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("mod.ts"), "export function answer(): number { return 42; }\n").unwrap();
+        fs::write(
+            dir.join("entry.ts"),
+            "import { answer } from \"./mod\"; console.log(\"ANS=\" + answer());\n",
+        )
+        .unwrap();
+        let res = bundle_entry(&BundleOptions {
+            entry: dir.join("entry.ts"),
+            minify: true,
+            sourcemap: false,
+            format: BundleFormat::Iife,
+            jsx_factory: "h".into(),
+        })
+        .unwrap();
+        assert!(res.js.contains("console.log(\"ANS=\"+answer())"), "got: {}", res.js);
+        assert!(res.js.contains("__exports.answer=answer"), "got: {}", res.js);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
