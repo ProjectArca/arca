@@ -337,12 +337,12 @@ void arca_media_bin_destroy(int64_t h) {
 
 /* Fast CLI arg access delegating to arca_runtime's arca_env_argc / arca_env_argv */
 extern int32_t arca_env_argc(void);
-extern const char *arca_env_argv(int32_t index);
+extern const char *arca_env_args(int index);
 
 int64_t arca_media_argc(void) {
     return (int64_t)arca_env_argc();
 }
 
 const char *arca_media_argv(int64_t idx) {
-    return arca_env_argv((int32_t)idx);
+    return arca_env_args((int)idx);
 }
