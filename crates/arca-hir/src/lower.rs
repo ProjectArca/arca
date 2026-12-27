@@ -34,6 +34,7 @@ impl Lowerer {
 
     pub fn lower_program(self, program: &Program) -> HirProgram {
         let mut hir = self.lower_program_raw(program);
+        resolve_call_args(&mut hir);
         monomorphize_program(&mut hir);
         hir
     }
@@ -83,12 +84,14 @@ impl Lowerer {
                             "show".into(),
                             HirFn {
                                 name: "show".into(),
+                                is_exported: false,
                                 type_params: vec![],
                                 params: vec![ParamDef {
                                     name: "self".into(),
                                     type_ann: TypeAnnotation::Named(name.clone()),
                                     span: Span::default(),
                                 }],
+                                param_defaults: vec![],
                                 return_type: Some(TypeAnnotation::Named("string".into())),
                                 throws_type: None,
                                 needs: vec![],
@@ -128,6 +131,7 @@ impl Lowerer {
                             "eq".into(),
                             HirFn {
                                 name: "eq".into(),
+                                is_exported: false,
                                 type_params: vec![],
                                 params: vec![
                                     ParamDef {
@@ -141,6 +145,7 @@ impl Lowerer {
                                         span: Span::default(),
                                     },
                                 ],
+                                param_defaults: vec![],
                                 return_type: Some(TypeAnnotation::Named("bool".into())),
                                 throws_type: None,
                                 needs: vec![],
@@ -172,12 +177,14 @@ impl Lowerer {
                             "to_json".into(),
                             HirFn {
                                 name: "to_json".into(),
+                                is_exported: false,
                                 type_params: vec![],
                                 params: vec![ParamDef {
                                     name: "self".into(),
                                     type_ann: TypeAnnotation::Named(name.clone()),
                                     span: Span::default(),
                                 }],
+                                param_defaults: vec![],
                                 return_type: Some(TypeAnnotation::Named("string".into())),
                                 throws_type: None,
                                 needs: vec![],
@@ -222,7 +229,8 @@ impl Lowerer {
 
         for decl in &program.declarations {
             if let Decl::Fn(fndecl) = unwrap_export(decl) {
-                let hir_fn = self.lower_fn(fndecl);
+                let mut hir_fn = self.lower_fn(fndecl);
+                hir_fn.is_exported = matches!(decl, Decl::Export { .. });
                 self.functions.insert(fndecl.name.clone(), hir_fn);
             }
         }
@@ -248,10 +256,17 @@ impl Lowerer {
     }
 
     fn lower_fn(&mut self, fndecl: &FnDecl) -> HirFn {
+        let param_defaults = fndecl
+            .param_defaults
+            .iter()
+            .map(|(n, e)| (n.clone(), self.lower_expr(e)))
+            .collect();
         HirFn {
             name: fndecl.name.clone(),
+            is_exported: false,
             type_params: fndecl.type_params.clone(),
             params: fndecl.params.clone(),
+            param_defaults,
             return_type: fndecl.return_type.clone(),
             throws_type: fndecl.throws_type.clone(),
             needs: fndecl.needs.clone(),
@@ -310,7 +325,7 @@ impl Lowerer {
                 op: *op,
                 expr: Box::new(self.lower_expr(expr)),
             },
-            Expr::Call { callee, type_args, args, .. } => {
+            Expr::Call { callee, type_args, args, arg_names, .. } => {
                 let callee_hir = self.lower_expr(callee);
                 let args_hir: Vec<HirExpr> = args.iter().map(|a| self.lower_expr(a)).collect();
                 if let HirExpr::VarRef(ref name) = callee_hir {
@@ -324,6 +339,7 @@ impl Lowerer {
                     callee: Box::new(callee_hir),
                     type_args: type_args.clone(),
                     args: args_hir,
+                    arg_names: arg_names.clone(),
                 }
             }
             Expr::IntrinsicCall { name, args, .. } => {

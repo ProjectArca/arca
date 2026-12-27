@@ -169,6 +169,7 @@ pub enum Expr {
         callee: Box<Expr>,
         type_args: Vec<TypeAnnotation>,
         args: Vec<Expr>,
+        arg_names: Vec<Option<String>>,
         span: Span,
     },
     MemberAccess {

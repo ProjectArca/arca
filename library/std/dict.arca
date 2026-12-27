@@ -1,0 +1,63 @@
+/// Arca v2 Generic String-Keyed Dictionary (`Dict<V>`) with Automatic RAII Drop!
+///
+/// Works for ANY value type `V`: primitives, safe `string`, `struct`s, `enum`s, or `List<T>`.
+/// Automatically freed at scope exit via `drop(self)` — zero manual `.free()` needed!
+
+extern fn arca_gmap_new(val_size: i64) -> i64
+extern fn arca_gmap_has(h: i64, key: string) -> i32
+extern fn arca_gmap_remove(h: i64, key: string) -> i32
+extern fn arca_gmap_len(h: i64) -> i64
+extern fn arca_gmap_key_at(h: i64, idx: i64) -> string
+extern fn arca_gmap_clear(h: i64)
+extern fn arca_gmap_free(h: i64)
+
+export struct Dict<V> {
+    handle: i64
+}
+
+extend Dict<V> {
+    export fn new() -> Dict<V> {
+        return Dict<V> { handle: arca_gmap_new(__arca_sizeof<V>()) }
+    }
+
+    export fn set(self, key: string, val: V) {
+        __arca_gmap_set<V>(self.handle, key, val)
+    }
+
+    export fn get(self, key: string) -> V {
+        return __arca_gmap_get<V>(self.handle, key)
+    }
+
+    export fn has(self, key: string) -> bool {
+        return arca_gmap_has(self.handle, key) != 0
+    }
+
+    export fn remove(self, key: string) -> bool {
+        return arca_gmap_remove(self.handle, key) != 0
+    }
+
+    export fn len(self) -> i64 {
+        return arca_gmap_len(self.handle)
+    }
+
+    export fn is_empty(self) -> bool {
+        return arca_gmap_len(self.handle) == 0
+    }
+
+    export fn key_at(self, idx: i64) -> string {
+        return arca_gmap_key_at(self.handle, idx)
+    }
+
+    export fn val_at(self, idx: i64) -> V {
+        return __arca_gmap_val_at<V>(self.handle, idx)
+    }
+
+    export fn clear(self) {
+        arca_gmap_clear(self.handle)
+    }
+
+    /// Invoked automatically by Arca v2 RAII when a local `Dict<V>` leaves scope.
+    export fn drop(self) {
+        arca_gmap_free(self.handle)
+    }
+}

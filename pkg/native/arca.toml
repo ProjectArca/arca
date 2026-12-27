@@ -3,7 +3,7 @@ name = "native"
 version = "0.2027.01"
 arca = "0.2027.01"
 edition = "2026"
-caps = ["Ffi", "Fs", "Net", "Process", "Tty", "Stdio"]
+caps = ["Ui", "Clipboard", "Fs", "Net", "Process", "Tty", "Stdio"]
 test_caps = []
 allow_ffi = true
 

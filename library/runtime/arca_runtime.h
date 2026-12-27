@@ -328,7 +328,7 @@ const char* arca_json_quote(const char* s);
 const char* arca_url_encode(const char* s);
 const char* arca_url_decode(const char* s);
 
-/* arca_collections.c (StringVec) */
+/* arca_collections.c (StringVec + Generic List<T> + Generic Dict<V>) */
 int64_t arca_svec_new(void);
 void arca_svec_push(int64_t handle, const char* s);
 const char* arca_svec_get(int64_t handle, int64_t idx);
@@ -337,6 +337,31 @@ void arca_svec_append(int64_t handle, int64_t idx, const char* s);
 int64_t arca_svec_len(int64_t handle);
 void arca_svec_clear(int64_t handle);
 void arca_svec_free(int64_t handle);
+
+int64_t arca_glist_new(int64_t elem_size);
+void* arca_glist_push_slot(int64_t handle);
+void* arca_glist_get_ptr(int64_t handle, int64_t idx);
+void* arca_glist_pop_ptr(int64_t handle);
+int64_t arca_glist_len(int64_t handle);
+void arca_glist_remove_at(int64_t handle, int64_t idx);
+void arca_glist_clear(int64_t handle);
+void arca_glist_free(int64_t handle);
+
+int64_t arca_gmap_new(int64_t val_size);
+void* arca_gmap_set_slot(int64_t handle, const char* key);
+void* arca_gmap_get_ptr(int64_t handle, const char* key);
+int32_t arca_gmap_has(int64_t handle, const char* key);
+int32_t arca_gmap_remove(int64_t handle, const char* key);
+int64_t arca_gmap_len(int64_t handle);
+const char* arca_gmap_key_at(int64_t handle, int64_t idx);
+void* arca_gmap_val_ptr_at(int64_t handle, int64_t idx);
+void arca_gmap_clear(int64_t handle);
+void arca_gmap_free(int64_t handle);
+
+/* arca_runtime.c (Ref-Counted Safe ArcStr) */
+const char* arca_str_own(const char* s);
+const char* arca_str_retain(const char* s);
+void arca_str_release(const char* s);
 
 /* arca_system.c */
 int64_t arca_random_u64(void);

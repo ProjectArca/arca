@@ -63,6 +63,11 @@ pub enum AirInstruction {
         object: RegisterId,
         field: String,
     },
+    FieldStore {
+        object: RegisterId,
+        field: String,
+        val: AirValue,
+    },
     Ref {
         target: RegisterId,
         source: RegisterId,

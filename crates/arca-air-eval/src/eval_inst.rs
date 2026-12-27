@@ -82,6 +82,21 @@ impl<'a> AirEvaluator<'a> {
                 }
                 regs.insert(*target, Value::Struct(struct_name.clone(), map));
             }
+            AirInstruction::FieldStore { object, field, val } => {
+                let v = self.resolve_val(val, regs)?;
+                match regs.get(object).cloned() {
+                    Some(Value::Ptr(slot)) => {
+                        if let Some(Value::Struct(_, fields)) = self.memory.get_mut(slot) {
+                            fields.insert(field.clone(), v);
+                        }
+                    }
+                    Some(Value::Struct(sname, mut fields)) => {
+                        fields.insert(field.clone(), v);
+                        regs.insert(*object, Value::Struct(sname, fields));
+                    }
+                    _ => {}
+                }
+            }
             AirInstruction::FieldLoad { target, object, field } => {
                 let obj_val = match regs.get(object) {
                     Some(Value::Ptr(slot)) => self

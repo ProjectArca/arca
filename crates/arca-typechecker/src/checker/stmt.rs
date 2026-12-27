@@ -93,7 +93,28 @@ impl TypeChecker {
             HirStmt::Break | HirStmt::Continue => {}
             HirStmt::Assign { target, value } => {
                 let val_ty = self.infer_expr(value);
-                if let Some(prev) = self.env.lookup_var(target) {
+                if let Some((obj_name, field_name)) = target.split_once('.') {
+                    if let Some(obj_ty) = self.env.lookup_var(obj_name) {
+                        let resolved = self.registered(obj_ty);
+                        if let Type::Struct { name, fields, .. } = resolved {
+                            let live_fields = match self.env.structs.get(&name) {
+                                Some(Type::Struct { fields: f, .. }) => f.clone(),
+                                _ => fields,
+                            };
+                            if let Some(fty) = live_fields.get(field_name) {
+                                if !val_ty.is_assignable_to(fty) && !fty.is_assignable_to(&val_ty) {
+                                    self.diagnostics.push(
+                                        Diagnostic::error(format!(
+                                            "Cannot assign type '{}' to field '{}.{}' of type '{}'",
+                                            val_ty, name, field_name, fty
+                                        ))
+                                        .with_code("E0202"),
+                                    );
+                                }
+                            }
+                        }
+                    }
+                } else if let Some(prev) = self.env.lookup_var(target) {
                     if !self.env.is_var_mut(target) {
                         self.diagnostics.push(
                             Diagnostic::error(format!("Cannot assign to immutable variable '{}'", target))

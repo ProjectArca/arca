@@ -13,7 +13,22 @@ impl<'a> Parser<'a> {
 
         let mut namespace = None;
         let mut items = Vec::new();
-        if self.current_token.kind == TokenKind::OpenBrace {
+        if self.current_token.kind == TokenKind::Star {
+            self.advance();
+            if self.current_token.kind == TokenKind::Identifier("as".into()) {
+                self.advance();
+                if let TokenKind::Identifier(alias) = &self.current_token.kind {
+                    namespace = Some(alias.clone());
+                    self.advance();
+                } else {
+                    self.diagnostics.push(
+                        Diagnostic::error("Expected namespace name after `import * as`")
+                            .with_code("E0105")
+                            .with_span(self.current_token.span),
+                    );
+                }
+            }
+        } else if self.current_token.kind == TokenKind::OpenBrace {
             self.advance();
             while self.current_token.kind != TokenKind::CloseBrace
                 && self.current_token.kind != TokenKind::Eof
@@ -78,6 +93,70 @@ impl<'a> Parser<'a> {
         })
     }
 
+    /// Parse JS-style re-exports: `export { A, B as C } from "./sub"` and `export * from "./sub"`.
+    pub(crate) fn parse_reexport_decl(&mut self, start_span: Span) -> Option<Decl> {
+        let mut items = Vec::new();
+        if self.current_token.kind == TokenKind::Star {
+            self.advance();
+        } else if self.current_token.kind == TokenKind::OpenBrace {
+            self.advance();
+            while self.current_token.kind != TokenKind::CloseBrace
+                && self.current_token.kind != TokenKind::Eof
+            {
+                if let TokenKind::Identifier(item) = &self.current_token.kind {
+                    let item = item.clone();
+                    items.push(item.clone());
+                    self.advance();
+                    if self.current_token.kind == TokenKind::Identifier("as".into()) {
+                        self.advance();
+                        match &self.current_token.kind {
+                            TokenKind::Identifier(alias) if alias != "from" => {
+                                let alias = alias.clone();
+                                self.advance();
+                                items.pop();
+                                items.push(format!("{} as {}", item, alias));
+                            }
+                            _ => self.diagnostics.push(
+                                Diagnostic::error("Expected a name after `as`")
+                                    .with_code("E0105")
+                                    .with_span(self.current_token.span),
+                            ),
+                        }
+                    }
+                }
+                if self.current_token.kind == TokenKind::Comma {
+                    self.advance();
+                }
+            }
+            self.expect(TokenKind::CloseBrace);
+        }
+
+        self.expect(TokenKind::Identifier("from".into()));
+        let source = match &self.current_token.kind {
+            TokenKind::StringLiteral(s) => s.clone(),
+            _ => {
+                self.diagnostics.push(
+                    Diagnostic::error("Expected a module path string after `from`")
+                        .with_code("E0105")
+                        .with_span(self.current_token.span),
+                );
+                String::new()
+            }
+        };
+        let end_span = self.current_token.span;
+        self.advance();
+        let full_span = Span::new(start_span.start, end_span.end, start_span.start_loc, end_span.end_loc);
+        Some(Decl::Export {
+            decl: Box::new(Decl::Import {
+                namespace: None,
+                items,
+                source,
+                span: full_span,
+            }),
+            span: full_span,
+        })
+    }
+
     pub(crate) fn parse_top_var_decl(&mut self) -> Option<Decl> {
         let is_const = self.current_token.kind == TokenKind::Const;
         let start_span = self.current_token.span;
@@ -115,6 +194,7 @@ impl<'a> Parser<'a> {
                     name,
                     type_params: Vec::new(),
                     params: Vec::new(),
+                    param_defaults: Vec::new(),
                     return_type: Some(ret_type),
                     throws_type: None,
                     needs: Vec::new(),

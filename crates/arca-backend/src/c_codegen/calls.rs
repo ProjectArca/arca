@@ -65,6 +65,102 @@ impl CodeGenerator {
                     self.emit_ln("putchar('\\n');");
                 }
             }
+            "__arca_sizeof" => {
+                if let (Some(t), Some(AirValue::ConstString(ts))) = (target, args.first()) {
+                    let n = self.reg_name(*t);
+                    let ct = self.intrinsic_c_type(ts);
+                    self.emit_ln(&format!("{} = (int64_t)sizeof({});", n, ct));
+                }
+            }
+            "__arca_glist_push" => {
+                if let (Some(AirValue::ConstString(ts)), Some(h), Some(val)) = (args.first(), args.get(1), args.get(2)) {
+                    let ct = self.intrinsic_c_type(ts);
+                    let hs = self.emit_air_value_str(h);
+                    let vs = self.emit_air_value_str(val);
+                    let store_v = if ct == "const char*" { format!("arca_str_own({})", vs) } else { vs };
+                    self.emit_ln(&format!(
+                        "{{ {} _gv = {}; void* _gs = arca_glist_push_slot({}); if (_gs) memcpy(_gs, &_gv, sizeof({})); }}",
+                        ct, store_v, hs, ct
+                    ));
+                }
+            }
+            "__arca_glist_set" => {
+                if let (Some(AirValue::ConstString(ts)), Some(h), Some(idx), Some(val)) = (args.first(), args.get(1), args.get(2), args.get(3)) {
+                    let ct = self.intrinsic_c_type(ts);
+                    let hs = self.emit_air_value_str(h);
+                    let is = self.emit_air_value_str(idx);
+                    let vs = self.emit_air_value_str(val);
+                    let store_v = if ct == "const char*" { format!("arca_str_own({})", vs) } else { vs };
+                    self.emit_ln(&format!(
+                        "{{ {} _gv = {}; void* _gp = arca_glist_get_ptr({}, {}); if (_gp) memcpy(_gp, &_gv, sizeof({})); }}",
+                        ct, store_v, hs, is, ct
+                    ));
+                }
+            }
+            "__arca_glist_get" => {
+                if let (Some(t), Some(AirValue::ConstString(ts)), Some(h), Some(idx)) = (target, args.first(), args.get(1), args.get(2)) {
+                    let n = self.reg_name(*t);
+                    let ct = self.intrinsic_c_type(ts);
+                    let hs = self.emit_air_value_str(h);
+                    let is = self.emit_air_value_str(idx);
+                    self.emit_ln(&format!(
+                        "{{ {} _go; memset(&_go, 0, sizeof(_go)); void* _gp = arca_glist_get_ptr({}, {}); if (_gp) memcpy(&_go, _gp, sizeof(_go)); {} = _go; }}",
+                        ct, hs, is, n
+                    ));
+                    self.var_types.insert(*t, ct);
+                }
+            }
+            "__arca_glist_pop" => {
+                if let (Some(t), Some(AirValue::ConstString(ts)), Some(h)) = (target, args.first(), args.get(1)) {
+                    let n = self.reg_name(*t);
+                    let ct = self.intrinsic_c_type(ts);
+                    let hs = self.emit_air_value_str(h);
+                    self.emit_ln(&format!(
+                        "{{ {} _go; memset(&_go, 0, sizeof(_go)); void* _gp = arca_glist_pop_ptr({}); if (_gp) memcpy(&_go, _gp, sizeof(_go)); {} = _go; }}",
+                        ct, hs, n
+                    ));
+                    self.var_types.insert(*t, ct);
+                }
+            }
+            "__arca_gmap_set" => {
+                if let (Some(AirValue::ConstString(ts)), Some(h), Some(k), Some(val)) = (args.first(), args.get(1), args.get(2), args.get(3)) {
+                    let ct = self.intrinsic_c_type(ts);
+                    let hs = self.emit_air_value_str(h);
+                    let ks = self.emit_air_value_str(k);
+                    let vs = self.emit_air_value_str(val);
+                    let store_v = if ct == "const char*" { format!("arca_str_own({})", vs) } else { vs };
+                    self.emit_ln(&format!(
+                        "{{ {} _gv = {}; void* _gp = arca_gmap_set_slot({}, {}); if (_gp) memcpy(_gp, &_gv, sizeof({})); }}",
+                        ct, store_v, hs, ks, ct
+                    ));
+                }
+            }
+            "__arca_gmap_get" => {
+                if let (Some(t), Some(AirValue::ConstString(ts)), Some(h), Some(k)) = (target, args.first(), args.get(1), args.get(2)) {
+                    let n = self.reg_name(*t);
+                    let ct = self.intrinsic_c_type(ts);
+                    let hs = self.emit_air_value_str(h);
+                    let ks = self.emit_air_value_str(k);
+                    self.emit_ln(&format!(
+                        "{{ {} _go; memset(&_go, 0, sizeof(_go)); void* _gp = arca_gmap_get_ptr({}, {}); if (_gp) memcpy(&_go, _gp, sizeof(_go)); {} = _go; }}",
+                        ct, hs, ks, n
+                    ));
+                    self.var_types.insert(*t, ct);
+                }
+            }
+            "__arca_gmap_val_at" => {
+                if let (Some(t), Some(AirValue::ConstString(ts)), Some(h), Some(idx)) = (target, args.first(), args.get(1), args.get(2)) {
+                    let n = self.reg_name(*t);
+                    let ct = self.intrinsic_c_type(ts);
+                    let hs = self.emit_air_value_str(h);
+                    let is = self.emit_air_value_str(idx);
+                    self.emit_ln(&format!(
+                        "{{ {} _go; memset(&_go, 0, sizeof(_go)); void* _gp = arca_gmap_val_ptr_at({}, {}); if (_gp) memcpy(&_go, _gp, sizeof(_go)); {} = _go; }}",
+                        ct, hs, is, n
+                    ));
+                    self.var_types.insert(*t, ct);
+                }
+            }
             "__arca_try_push" => self.emit_ln("__arca_try_push();"),
             "__arca_try_pop" => self.emit_ln("__arca_try_pop();"),
             "__arca_try_value" => {

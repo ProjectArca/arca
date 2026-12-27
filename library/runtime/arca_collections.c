@@ -426,3 +426,191 @@ int64_t arca_channel_recv(void* channel) {
     pthread_mutex_unlock(&ch->lock);
     return val;
 }
+
+/* ─── Arca v2 Generic Value Containers (`List<T>` & `Dict<V>`) ─────────────── */
+
+typedef struct {
+    uint8_t* data;
+    int64_t len;
+    int64_t cap;
+    int64_t elem_size;
+} ArcaGenList;
+
+int64_t arca_glist_new(int64_t elem_size) {
+    ArcaGenList* l = (ArcaGenList*)calloc(1, sizeof(ArcaGenList));
+    if (!l) return 0;
+    l->elem_size = elem_size > 0 ? elem_size : 8;
+    return (int64_t)(intptr_t)l;
+}
+
+void* arca_glist_push_slot(int64_t handle) {
+    if (!handle) return NULL;
+    ArcaGenList* l = (ArcaGenList*)(intptr_t)handle;
+    if (l->len >= l->cap) {
+        int64_t ncap = l->cap == 0 ? 8 : l->cap * 2;
+        uint8_t* nd = (uint8_t*)realloc(l->data, (size_t)ncap * (size_t)l->elem_size);
+        if (!nd) return NULL;
+        l->data = nd;
+        l->cap = ncap;
+    }
+    void* slot = l->data + (size_t)l->len * (size_t)l->elem_size;
+    l->len++;
+    return slot;
+}
+
+void* arca_glist_get_ptr(int64_t handle, int64_t idx) {
+    if (!handle) return NULL;
+    ArcaGenList* l = (ArcaGenList*)(intptr_t)handle;
+    if (idx < 0 || idx >= l->len) return NULL;
+    return l->data + (size_t)idx * (size_t)l->elem_size;
+}
+
+void* arca_glist_pop_ptr(int64_t handle) {
+    if (!handle) return NULL;
+    ArcaGenList* l = (ArcaGenList*)(intptr_t)handle;
+    if (l->len <= 0) return NULL;
+    l->len--;
+    return l->data + (size_t)l->len * (size_t)l->elem_size;
+}
+
+int64_t arca_glist_len(int64_t handle) {
+    if (!handle) return 0;
+    return ((ArcaGenList*)(intptr_t)handle)->len;
+}
+
+void arca_glist_remove_at(int64_t handle, int64_t idx) {
+    if (!handle) return;
+    ArcaGenList* l = (ArcaGenList*)(intptr_t)handle;
+    if (idx < 0 || idx >= l->len) return;
+    if (idx + 1 < l->len) {
+        memmove(
+            l->data + (size_t)idx * (size_t)l->elem_size,
+            l->data + (size_t)(idx + 1) * (size_t)l->elem_size,
+            (size_t)(l->len - idx - 1) * (size_t)l->elem_size
+        );
+    }
+    l->len--;
+}
+
+void arca_glist_clear(int64_t handle) {
+    if (!handle) return;
+    ((ArcaGenList*)(intptr_t)handle)->len = 0;
+}
+
+void arca_glist_free(int64_t handle) {
+    if (!handle) return;
+    ArcaGenList* l = (ArcaGenList*)(intptr_t)handle;
+    free(l->data);
+    free(l);
+}
+
+typedef struct {
+    char** keys;
+    uint8_t* vals;
+    int64_t len;
+    int64_t cap;
+    int64_t val_size;
+} ArcaGenMap;
+
+int64_t arca_gmap_new(int64_t val_size) {
+    ArcaGenMap* m = (ArcaGenMap*)calloc(1, sizeof(ArcaGenMap));
+    if (!m) return 0;
+    m->val_size = val_size > 0 ? val_size : 8;
+    return (int64_t)(intptr_t)m;
+}
+
+void* arca_gmap_set_slot(int64_t handle, const char* key) {
+    if (!handle) return NULL;
+    ArcaGenMap* m = (ArcaGenMap*)(intptr_t)handle;
+    const char* k = key ? key : "";
+    for (int64_t i = 0; i < m->len; i++) {
+        if (strcmp(m->keys[i], k) == 0) {
+            return m->vals + (size_t)i * (size_t)m->val_size;
+        }
+    }
+    if (m->len >= m->cap) {
+        int64_t ncap = m->cap == 0 ? 8 : m->cap * 2;
+        char** nk = (char**)realloc(m->keys, (size_t)ncap * sizeof(char*));
+        uint8_t* nv = (uint8_t*)realloc(m->vals, (size_t)ncap * (size_t)m->val_size);
+        if (!nk || !nv) return NULL;
+        m->keys = nk;
+        m->vals = nv;
+        m->cap = ncap;
+    }
+    m->keys[m->len] = strdup(k);
+    void* slot = m->vals + (size_t)m->len * (size_t)m->val_size;
+    memset(slot, 0, (size_t)m->val_size);
+    m->len++;
+    return slot;
+}
+
+void* arca_gmap_get_ptr(int64_t handle, const char* key) {
+    if (!handle || !key) return NULL;
+    ArcaGenMap* m = (ArcaGenMap*)(intptr_t)handle;
+    for (int64_t i = 0; i < m->len; i++) {
+        if (strcmp(m->keys[i], key) == 0) {
+            return m->vals + (size_t)i * (size_t)m->val_size;
+        }
+    }
+    return NULL;
+}
+
+int32_t arca_gmap_has(int64_t handle, const char* key) {
+    return arca_gmap_get_ptr(handle, key) != NULL ? 1 : 0;
+}
+
+int32_t arca_gmap_remove(int64_t handle, const char* key) {
+    if (!handle || !key) return 0;
+    ArcaGenMap* m = (ArcaGenMap*)(intptr_t)handle;
+    for (int64_t i = 0; i < m->len; i++) {
+        if (strcmp(m->keys[i], key) == 0) {
+            free(m->keys[i]);
+            if (i + 1 < m->len) {
+                memmove(&m->keys[i], &m->keys[i + 1], (size_t)(m->len - i - 1) * sizeof(char*));
+                memmove(
+                    m->vals + (size_t)i * (size_t)m->val_size,
+                    m->vals + (size_t)(i + 1) * (size_t)m->val_size,
+                    (size_t)(m->len - i - 1) * (size_t)m->val_size
+                );
+            }
+            m->len--;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int64_t arca_gmap_len(int64_t handle) {
+    if (!handle) return 0;
+    return ((ArcaGenMap*)(intptr_t)handle)->len;
+}
+
+const char* arca_gmap_key_at(int64_t handle, int64_t idx) {
+    if (!handle) return "";
+    ArcaGenMap* m = (ArcaGenMap*)(intptr_t)handle;
+    if (idx < 0 || idx >= m->len) return "";
+    return m->keys[idx];
+}
+
+void* arca_gmap_val_ptr_at(int64_t handle, int64_t idx) {
+    if (!handle) return NULL;
+    ArcaGenMap* m = (ArcaGenMap*)(intptr_t)handle;
+    if (idx < 0 || idx >= m->len) return NULL;
+    return m->vals + (size_t)idx * (size_t)m->val_size;
+}
+
+void arca_gmap_clear(int64_t handle) {
+    if (!handle) return;
+    ArcaGenMap* m = (ArcaGenMap*)(intptr_t)handle;
+    for (int64_t i = 0; i < m->len; i++) free(m->keys[i]);
+    m->len = 0;
+}
+
+void arca_gmap_free(int64_t handle) {
+    if (!handle) return;
+    ArcaGenMap* m = (ArcaGenMap*)(intptr_t)handle;
+    arca_gmap_clear(handle);
+    free(m->keys);
+    free(m->vals);
+    free(m);
+}

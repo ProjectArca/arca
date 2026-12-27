@@ -1,0 +1,97 @@
+/// Arca v2 Declarative `UiTree` Metal GPU Painter (`needs { Ui }`).
+/// Paints any pure sans-I/O `pkg/ui` `UiTree` in strict painter's order with:
+/// - SDF rounded rectangles + crisp borders + automatic hover fill
+/// - Scissor clip stack for scrollable/clipped containers
+/// - Tabler SVG icons, CoreText text, toggle switches, dividers, and GPU textures
+/// - Automatic native macOS cursor selection (`want_cursor`)
+
+import { UiTree, UiNode, Bounds, bounds_contains } from "ui"
+import { List } from "std/list"
+import {
+    push_quad_ex, push_clip, pop_clip, draw_icon, draw_text, draw_tex,
+    measure_text_width_face, want_cursor
+} from "./lib"
+
+fn paint_node_recursive(win: i64, tree: UiTree, idx: i64, mx: f64, my: f64) needs { Ui } {
+    let n = tree.get(idx)
+    let hovered = bounds_contains(Bounds { x: n.lx, y: n.ly, w: n.lw, h: n.lh }, mx, my)
+
+    // 1. Paint container / box / button / badge / switch / divider / image / text / icon
+    if n.kind == 1 || n.kind == 2 || n.kind == 3 || n.kind == 4 {
+        let fill = if hovered && n.hover_bg != 0 { n.hover_bg } else { n.bg }
+        if fill != 0 || (n.border != 0 && n.border_w > 0.0) {
+            push_quad_ex(win, n.lx, n.ly, n.lw, n.lh, n.radius, n.border_w, fill, n.border)
+        }
+    } else if n.kind == 5 {
+        // Text
+        draw_text(win, n.text, n.lx, n.ly + (n.lh - n.font_size * 1.2) * 0.5, n.font_size, n.font_face, n.fg)
+    } else if n.kind == 6 {
+        // Icon
+        if n.icon_id >= 0 {
+            draw_icon(win, n.icon_id, n.lx, n.ly, n.font_size, n.fg)
+        }
+    } else if n.kind == 7 {
+        // Button
+        let fill = if hovered && n.hover_bg != 0 { n.hover_bg } else { n.bg }
+        push_quad_ex(win, n.lx, n.ly, n.lw, n.lh, n.radius, n.border_w, fill, n.border)
+        let mut tx = n.lx + n.pad_x
+        let icon_sz = 14.0
+        if n.icon_id >= 0 {
+            draw_icon(win, n.icon_id, tx, n.ly + (n.lh - icon_sz) * 0.5, icon_sz, n.fg)
+            tx = tx + icon_sz + 6.0
+        }
+        let tw = measure_text_width_face(win, n.text, n.font_size, n.font_face)
+        if n.icon_id < 0 && n.lw > tw {
+            tx = n.lx + (n.lw - tw) * 0.5
+        }
+        draw_text(win, n.text, tx, n.ly + (n.lh - n.font_size * 1.15) * 0.5, n.font_size, n.font_face, n.fg)
+    } else if n.kind == 8 {
+        // Badge
+        push_quad_ex(win, n.lx, n.ly, n.lw, n.lh, n.radius, n.border_w, n.bg, n.border)
+        let tw = measure_text_width_face(win, n.text, n.font_size, n.font_face)
+        let tx = if n.lw > tw { n.lx + (n.lw - tw) * 0.5 } else { n.lx + n.pad_x }
+        draw_text(win, n.text, tx, n.ly + (n.lh - n.font_size * 1.15) * 0.5, n.font_size, n.font_face, n.fg)
+    } else if n.kind == 9 {
+        // Divider
+        push_quad_ex(win, n.lx, n.ly, n.lw, n.lh, 0.0, 0.0, n.bg, 0)
+    } else if n.kind == 11 {
+        // Switch
+        push_quad_ex(win, n.lx, n.ly, n.lw, n.lh, n.lh * 0.5, 0.0, n.bg, 0)
+        let knob_d = n.lh - 4.0
+        let kx = if n.checked { n.lx + n.lw - knob_d - 2.0 } else { n.lx + 2.0 }
+        push_quad_ex(win, kx, n.ly + 2.0, knob_d, knob_d, knob_d * 0.5, 0.0, n.fg, 0)
+    } else if n.kind == 12 {
+        // Image texture
+        if n.tex_id > 0 {
+            draw_tex(win, n.tex_id, n.lx, n.ly, n.lw, n.lh, 0xFFFFFFFF)
+        }
+    }
+
+    if n.clip {
+        push_clip(win, n.lx, n.ly, n.lw, n.lh)
+    }
+
+    let total = tree.len()
+    let mut i = idx + 1
+    while i < total {
+        let ch = tree.get(i)
+        if ch.parent == idx {
+            paint_node_recursive(win, tree, i, mx, my)
+        }
+        i = i + 1
+    }
+
+    if n.clip {
+        pop_clip(win)
+    }
+}
+
+/// Paint an entire laid-out declarative `UiTree` to the active Metal frame and apply native hover cursor.
+export fn render_ui_tree(win: i64, tree: UiTree, mouse_x: f64, mouse_y: f64) needs { Ui } {
+    if tree.len() <= 0 { return }
+    paint_node_recursive(win, tree, 0, mouse_x, mouse_y)
+    let cur = tree.hover_cursor(mouse_x, mouse_y)
+    if cur > 0 {
+        want_cursor(win, cur)
+    }
+}

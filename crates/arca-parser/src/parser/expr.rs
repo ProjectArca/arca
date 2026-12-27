@@ -122,26 +122,37 @@ impl<'a> Parser<'a> {
                 })
             }
             TokenKind::OpenParen => {
-                let (args, end_span) = self.parse_call_args();
+                let (args, arg_names, end_span) = self.parse_call_args();
                 Some(Expr::Call {
                     span: Span::new(left.span().start, end_span.end, left.span().start_loc, end_span.end_loc),
                     callee: Box::new(left),
                     type_args: Vec::new(),
                     args,
+                    arg_names,
                 })
             }
             _ => None,
         }
     }
 
-    pub(crate) fn parse_call_args(&mut self) -> (Vec<Expr>, Span) {
+    pub(crate) fn parse_call_args(&mut self) -> (Vec<Expr>, Vec<Option<String>>, Span) {
         self.advance();
         let mut args = Vec::new();
+        let mut arg_names = Vec::new();
         while self.current_token.kind != TokenKind::CloseParen
             && self.current_token.kind != TokenKind::Eof
         {
+            let mut label: Option<String> = None;
+            if let TokenKind::Identifier(id) = &self.current_token.kind {
+                if self.peek_token.kind == TokenKind::Colon {
+                    label = Some(id.clone());
+                    self.advance(); // name
+                    self.advance(); // :
+                }
+            }
             if let Some(arg) = self.parse_expression(Precedence::Lowest) {
                 args.push(arg);
+                arg_names.push(label);
             } else {
                 self.advance();
             }
@@ -151,6 +162,6 @@ impl<'a> Parser<'a> {
         }
         let end_span = self.current_token.span;
         self.expect(TokenKind::CloseParen);
-        (args, end_span)
+        (args, arg_names, end_span)
     }
 }

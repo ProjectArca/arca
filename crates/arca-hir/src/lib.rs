@@ -1,9 +1,11 @@
 //! High-level Intermediate Representation (HIR) and Lowering Engine for Arca.
 
+mod call_args;
 mod lower;
 pub mod mono;
 mod rename;
 
+pub use call_args::resolve_call_args;
 pub use lower::Lowerer;
 pub use mono::monomorphize_program;
 
@@ -35,6 +37,8 @@ pub enum HirExpr {
         #[serde(default)]
         type_args: Vec<TypeAnnotation>,
         args: Vec<HirExpr>,
+        #[serde(default)]
+        arg_names: Vec<Option<String>>,
     },
     Member {
         object: Box<HirExpr>,
@@ -137,8 +141,12 @@ pub enum HirStmt {
 pub struct HirFn {
     pub name: String,
     #[serde(default)]
+    pub is_exported: bool,
+    #[serde(default)]
     pub type_params: Vec<String>,
     pub params: Vec<ParamDef>,
+    #[serde(default)]
+    pub param_defaults: Vec<(String, HirExpr)>,
     pub return_type: Option<TypeAnnotation>,
     pub throws_type: Option<TypeAnnotation>,
     #[serde(default)]

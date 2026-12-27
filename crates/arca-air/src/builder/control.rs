@@ -170,16 +170,19 @@ impl AirBuilder {
 
         let pre_if_vars = var_map.clone();
         let then_defer_base = ctx.defer_stack.len();
+        let then_drop_base = ctx.owned_drops.len();
         for stmt in &then_branch.statements { self.lower_stmt(stmt, ctx, var_map); }
         let then_val = then_branch.final_expr.as_ref().map(|fe| self.lower_expr(fe, ctx, var_map)).unwrap_or(AirValue::ConstInt(0));
         let (mut branch_ty, mut branch_struct) = self.value_type_and_struct(&then_val, ctx);
         self.drain_scope_defers(then_defer_base, ctx, var_map);
+        self.drain_scope_drops(then_drop_base, ctx);
         ctx.current.push(AirInstruction::Store { ptr: result_slot, val: then_val });
         ctx.set_terminator_and_switch(AirTerminator::Br(merge_block), else_block);
 
         *var_map = pre_if_vars.clone();
         if let Some(eb) = else_branch {
             let else_defer_base = ctx.defer_stack.len();
+            let else_drop_base = ctx.owned_drops.len();
             let else_val = match eb {
                 HirExpr::Block(b) => {
                     for stmt in &b.statements { self.lower_stmt(stmt, ctx, var_map); }
@@ -191,6 +194,7 @@ impl AirBuilder {
             if branch_ty.is_none() { branch_ty = e_ty; }
             if branch_struct.is_none() { branch_struct = e_struct; }
             self.drain_scope_defers(else_defer_base, ctx, var_map);
+            self.drain_scope_drops(else_drop_base, ctx);
             ctx.current.push(AirInstruction::Store { ptr: result_slot, val: else_val });
         } else {
             ctx.current.push(AirInstruction::Store { ptr: result_slot, val: AirValue::ConstInt(0) });
@@ -229,9 +233,11 @@ impl AirBuilder {
         ctx.push_loop(update_block, exit_block);
         let body_var_map = var_map.clone();
         let defer_base = ctx.defer_stack.len();
+        let drop_base = ctx.owned_drops.len();
         for stmt in &body.statements { self.lower_stmt(stmt, ctx, var_map); }
         if let Some(ref fe) = body.final_expr { self.lower_expr(fe, ctx, var_map); }
         self.drain_scope_defers(defer_base, ctx, var_map);
+        self.drain_scope_drops(drop_base, ctx);
         ctx.set_terminator_and_switch(AirTerminator::Br(update_block), update_block);
         if let Some(u) = update { self.lower_stmt(u, ctx, var_map); }
         ctx.set_terminator_and_switch(AirTerminator::Br(header_block), exit_block);
@@ -271,9 +277,11 @@ impl AirBuilder {
 
         let body_var_map = var_map.clone();
         let defer_base = ctx.defer_stack.len();
+        let drop_base = ctx.owned_drops.len();
         for stmt in &body.statements { self.lower_stmt(stmt, ctx, var_map); }
         if let Some(ref fe) = body.final_expr { self.lower_expr(fe, ctx, var_map); }
         self.drain_scope_defers(defer_base, ctx, var_map);
+        self.drain_scope_drops(drop_base, ctx);
         ctx.set_terminator_and_switch(AirTerminator::Br(header_block), exit_block);
         ctx.pop_loop();
         *var_map = body_var_map;

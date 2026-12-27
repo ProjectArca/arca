@@ -51,6 +51,7 @@ impl<'a> Parser<'a> {
                 callee: Box::new(Expr::Identifier { name, span: start_span }),
                 type_args: Vec::new(),
                 args: vec![inner],
+                arg_names: Vec::new(),
                 span: Span::new(start_span.start, end_span.end, start_span.start_loc, end_span.end_loc),
             })
         } else if let Some(inner) = self.parse_expression(Precedence::Primary) {
@@ -59,6 +60,7 @@ impl<'a> Parser<'a> {
                 callee: Box::new(Expr::Identifier { name, span: start_span }),
                 type_args: Vec::new(),
                 args: vec![inner],
+                arg_names: Vec::new(),
                 span: Span::new(start_span.start, end_span.end, start_span.start_loc, end_span.end_loc),
             })
         } else {

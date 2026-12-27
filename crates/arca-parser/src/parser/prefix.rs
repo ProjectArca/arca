@@ -166,11 +166,12 @@ impl<'a> Parser<'a> {
                         return self.parse_struct_literal_with_types(name, type_args, span);
                     }
                     if self.current_token.kind == TokenKind::OpenParen {
-                        let (args, end_span) = self.parse_call_args();
+                        let (args, arg_names, end_span) = self.parse_call_args();
                         return Some(Expr::Call {
                             callee: Box::new(Expr::Identifier { name, span }),
                             type_args,
                             args,
+                            arg_names,
                             span: Span::new(span.start, end_span.end, span.start_loc, end_span.end_loc),
                         });
                     }
@@ -182,7 +183,7 @@ impl<'a> Parser<'a> {
                             let mspan = self.current_token.span;
                             self.advance(); // method
                             if self.current_token.kind == TokenKind::OpenParen {
-                                let (args, end_span) = self.parse_call_args();
+                                let (args, arg_names, end_span) = self.parse_call_args();
                                 return Some(Expr::Call {
                                     callee: Box::new(Expr::MemberAccess {
                                         object: Box::new(Expr::Identifier { name, span }),
@@ -192,6 +193,7 @@ impl<'a> Parser<'a> {
                                     }),
                                     type_args,
                                     args,
+                                    arg_names,
                                     span: Span::new(span.start, end_span.end, span.start_loc, end_span.end_loc),
                                 });
                             }

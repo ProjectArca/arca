@@ -152,6 +152,20 @@ fn lower_instruction(builder: &mut FunctionBuilder, instr: &AirInstruction, lctx
             let var = lctx.get_or_declare_var(builder, *target, lctx.ptr_ty);
             builder.def_var(var, addr);
         }
+        AirInstruction::FieldStore { object, field, val } => {
+            let (addr, _) = lctx.lower_val(builder, &AirValue::Register(*object))?;
+            let (offset, _fty) = lctx.struct_fields_map.get(object)
+                .and_then(|fs| fs.iter().find(|(n, _, _)| n == field).map(|(_, off, t)| (*off, *t)))
+                .or_else(|| {
+                    lctx.struct_defs.values().find_map(|def| {
+                        def.iter().enumerate().find(|(_, (n, _))| n == field)
+                            .map(|(idx, (_, ann))| (idx * 8, ann_to_cl(ann, lctx.ptr_ty).unwrap_or(types::I64)))
+                    })
+                })
+                .unwrap_or((0, types::I64));
+            let (v, _) = lctx.lower_val(builder, val)?;
+            builder.ins().store(MemFlagsData::new(), v, addr, offset as i32);
+        }
         AirInstruction::FieldLoad { target, object, field } => {
             let (addr, _) = lctx.lower_val(builder, &AirValue::Register(*object))?;
             let (offset, fty) = lctx.struct_fields_map.get(object)

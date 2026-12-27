@@ -2,7 +2,7 @@
 
 use super::{hir_type_to_air_type, infer_binary_air_type, AirBuilder, LoweringCtx};
 use crate::nodes::*;
-use arca_ast::{BinaryOp, LiteralKind};
+use arca_ast::{BinaryOp, LiteralKind, TypeAnnotation};
 use arca_hir::*;
 use arca_typechecker::{PrimitiveType, Type};
 use std::collections::HashMap;
@@ -81,10 +81,13 @@ impl AirBuilder {
                 }
                 AirValue::Register(target)
             }
-            HirExpr::Call { callee, args, .. } => self.lower_call(callee, args, ctx, var_map),
+            HirExpr::Call { callee, type_args, args, .. } => self.lower_call(callee, type_args, args, ctx, var_map),
             HirExpr::StructInit { struct_name, fields, .. } => {
                 let mut field_vals = Vec::new();
                 for (fname, fexpr) in fields {
+                    if let HirExpr::VarRef(v) = fexpr {
+                        ctx.moved_vars.insert(v.clone());
+                    }
                     field_vals.push((fname.clone(), self.lower_expr(fexpr, ctx, var_map)));
                 }
                 let target = self.fresh_reg();
@@ -159,11 +162,13 @@ impl AirBuilder {
             HirExpr::Loop(body) => self.lower_loop(body, ctx, var_map),
             HirExpr::Block(b) => {
                 let defer_base = ctx.defer_stack.len();
+                let drop_base = ctx.owned_drops.len();
                 for stmt in &b.statements { self.lower_stmt(stmt, ctx, var_map); }
                 let res = b.final_expr.as_ref().map(|fe| self.lower_expr(fe, ctx, var_map))
                     .or_else(|| ctx.last_expr_value.take())
                     .unwrap_or(AirValue::ConstInt(0));
                 self.drain_scope_defers(defer_base, ctx, var_map);
+                self.drain_scope_drops(drop_base, ctx);
                 res
             }
             HirExpr::Borrow(inner) => {
@@ -189,7 +194,7 @@ impl AirBuilder {
                 for stmt in &b.statements { self.lower_stmt(stmt, ctx, var_map); }
                 b.final_expr.as_ref().map(|fe| self.lower_expr(fe, ctx, var_map)).unwrap_or(AirValue::ConstInt(0))
             }
-            HirExpr::Closure { body, .. } => self.lower_expr(body, ctx, var_map),
+            HirExpr::Closure { params, body } => self.lower_closure(params, body),
             HirExpr::TryBlock { body, catch_var, catch_body } => {
                 self.lower_try(body, catch_var.as_deref(), catch_body.as_ref(), ctx, var_map)
             }
@@ -231,9 +236,64 @@ impl AirBuilder {
         }
     }
 
-    fn lower_call(&mut self, callee: &HirExpr, args: &[HirExpr], ctx: &mut LoweringCtx, var_map: &mut HashMap<String, RegisterId>) -> AirValue {
+    fn lower_call(&mut self, callee: &HirExpr, type_args: &[TypeAnnotation], args: &[HirExpr], ctx: &mut LoweringCtx, var_map: &mut HashMap<String, RegisterId>) -> AirValue {
+        // Arca v2 Generic Container Intrinsics (`__arca_sizeof<T>`, `__arca_glist_*<T>`, `__arca_gmap_*<T>`)
+        if let HirExpr::VarRef(n) = callee {
+            if !type_args.is_empty()
+                && matches!(
+                    n.as_str(),
+                    "__arca_sizeof"
+                        | "__arca_glist_push"
+                        | "__arca_glist_get"
+                        | "__arca_glist_set"
+                        | "__arca_glist_pop"
+                        | "__arca_gmap_set"
+                        | "__arca_gmap_get"
+                        | "__arca_gmap_val_at"
+                )
+            {
+                let mut iargs = vec![AirValue::ConstString(type_args[0].to_string())];
+                for a in args {
+                    if let HirExpr::VarRef(v) = a {
+                        if matches!(n.as_str(), "__arca_glist_push" | "__arca_glist_set" | "__arca_gmap_set") {
+                            ctx.moved_vars.insert(v.clone());
+                        }
+                    }
+                    iargs.push(self.lower_expr(a, ctx, var_map));
+                }
+                let is_void = matches!(n.as_str(), "__arca_glist_push" | "__arca_glist_set" | "__arca_gmap_set");
+                let target = if is_void { None } else { Some(self.fresh_reg()) };
+                ctx.current.push(AirInstruction::Call { target, fn_name: n.clone(), args: iargs });
+                return if let Some(t) = target {
+                    if n == "__arca_sizeof" {
+                        ctx.reg_types.insert(t, Type::Primitive(PrimitiveType::I64));
+                    } else {
+                        let ret_ty = hir_type_to_air_type(&type_args[0]);
+                        ctx.reg_types.insert(t, ret_ty);
+                        if let TypeAnnotation::Named(sn) = &type_args[0] {
+                            if self.struct_names.contains(sn) {
+                                ctx.reg_structs.insert(t, sn.clone());
+                            }
+                        }
+                    }
+                    AirValue::Register(t)
+                } else {
+                    AirValue::ConstInt(0)
+                };
+            }
+        }
         let mut arg_vals = Vec::new();
-        for a in args { arg_vals.push(self.lower_expr(a, ctx, var_map)); }
+        for a in args {
+            arg_vals.push(self.lower_expr(a, ctx, var_map));
+        }
+        // If user explicitly invokes `x.drop()`, mark `x` moved so RAII won't double-drop it.
+        if let HirExpr::Member { object, property, .. } = callee {
+            if property == "drop" {
+                if let HirExpr::VarRef(v) = object.as_ref() {
+                    ctx.moved_vars.insert(v.clone());
+                }
+            }
+        }
         let (callee_name, method_obj) = match callee {
             HirExpr::VarRef(n) => {
                 if var_map.contains_key(n) {
@@ -384,5 +444,75 @@ impl AirBuilder {
         }
         ctx.current.push(AirInstruction::Call { target: Some(unwrapped), fn_name: "__arca_eu_unwrap".to_string(), args: vec![val] });
         AirValue::Register(unwrapped)
+    }
+
+    /// Arca v2 Real Closure Lifting: lifts `(x: i64) => expr` / `() => { ... }` into a
+    /// concrete top-level AIR function (`__arca_closure_<id>`) and returns `AirValue::FnRef`.
+    fn lower_closure(&mut self, params: &[arca_ast::ParamDef], body: &HirExpr) -> AirValue {
+        let id = self.spawn_counter;
+        self.spawn_counter += 1;
+        let cname = format!("__arca_closure_{}", id);
+
+        let entry_id = self.fresh_block();
+        let mut cctx = LoweringCtx::new(entry_id);
+        let mut cmap: HashMap<String, RegisterId> = HashMap::new();
+        let mut air_params: Vec<(String, Type)> = Vec::new();
+        let mut param_anns: Vec<TypeAnnotation> = Vec::new();
+
+        let saved_param_structs = self.param_structs.clone();
+        self.param_structs.clear();
+
+        for p in params {
+            let pty = hir_type_to_air_type(&p.type_ann);
+            let preg = self.fresh_reg();
+            cctx.param_regs.push(preg);
+            cctx.reg_types.insert(preg, pty.clone());
+            let slot = self.fresh_reg();
+            cctx.current.push(AirInstruction::Alloca { target: slot, ty: pty.clone() });
+            cctx.current.push(AirInstruction::Store { ptr: slot, val: AirValue::Register(preg) });
+            cctx.slot_types.insert(slot, pty.clone());
+            cmap.insert(p.name.clone(), slot);
+            if let TypeAnnotation::Named(sn) = &p.type_ann {
+                if self.struct_names.contains(sn) {
+                    self.param_structs.insert(p.name.clone(), sn.clone());
+                }
+            }
+            air_params.push((p.name.clone(), pty));
+            param_anns.push(p.type_ann.clone());
+        }
+
+        let ret_val = self.lower_expr(body, &mut cctx, &mut cmap);
+        let (inferred_ty, _) = self.value_type_and_struct(&ret_val, &cctx);
+        let return_type = inferred_ty.unwrap_or(Type::Primitive(PrimitiveType::I64));
+        let is_void = matches!(return_type, Type::Primitive(PrimitiveType::Void));
+
+        let defers = std::mem::take(&mut cctx.defer_stack);
+        for d in defers.into_iter().rev() {
+            self.lower_expr(&d, &mut cctx, &mut cmap);
+        }
+        self.emit_raii_drops(&mut cctx, None);
+
+        self.param_structs = saved_param_structs;
+
+        let ret_ann = match &return_type {
+            Type::Primitive(p) => Some(TypeAnnotation::Named(format!("{}", p))),
+            Type::Struct { name, .. } => Some(TypeAnnotation::Named(name.clone())),
+            _ => Some(TypeAnnotation::Named("i64".into())),
+        };
+        self.fn_sigs.insert(cname.clone(), crate::builder::FnSig { params: param_anns, ret: ret_ann });
+        let param_registers = cctx.param_regs.clone();
+        let blocks = cctx.finish_all(AirTerminator::Ret(if is_void { None } else { Some(ret_val) }));
+        self.extra_functions.insert(
+            cname.clone(),
+            AirFunction {
+                name: cname.clone(),
+                params: air_params,
+                param_registers,
+                return_type,
+                blocks,
+                entry_block: entry_id,
+            },
+        );
+        AirValue::FnRef(cname)
     }
 }

@@ -98,7 +98,7 @@ impl<'a> Parser<'a> {
         self.advance();
         let type_params = self.parse_type_params();
 
-        let params = self.parse_fn_params();
+        let (params, param_defaults) = self.parse_fn_params_with_defaults();
         let return_type = if self.current_token.kind == TokenKind::Arrow {
             self.advance();
             self.parse_type_annotation()
@@ -158,6 +158,7 @@ impl<'a> Parser<'a> {
             name,
             type_params,
             params,
+            param_defaults,
             return_type,
             throws_type,
             needs,
@@ -255,6 +256,7 @@ impl<'a> Parser<'a> {
             name: safe,
             type_params: Vec::new(),
             params: Vec::new(),
+            param_defaults: Vec::new(),
             return_type: None,
             throws_type: None,
             needs: Vec::new(),

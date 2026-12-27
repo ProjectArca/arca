@@ -54,9 +54,15 @@ impl<'a> Parser<'a> {
     }
 
     pub(crate) fn parse_fn_params(&mut self) -> Vec<ParamDef> {
+        let (params, _) = self.parse_fn_params_with_defaults();
+        params
+    }
+
+    pub(crate) fn parse_fn_params_with_defaults(&mut self) -> (Vec<ParamDef>, Vec<(String, Expr)>) {
         let mut params = Vec::new();
+        let mut defaults = Vec::new();
         if !self.expect(TokenKind::OpenParen) {
-            return params;
+            return (params, defaults);
         }
 
         while self.current_token.kind != TokenKind::CloseParen
@@ -70,7 +76,13 @@ impl<'a> Parser<'a> {
                 if self.current_token.kind == TokenKind::Colon {
                     self.advance();
                     if let Some(t) = self.parse_type_annotation() {
-                        params.push(ParamDef { name: pn, type_ann: t, span: pspan });
+                        params.push(ParamDef { name: pn.clone(), type_ann: t, span: pspan });
+                        if self.current_token.kind == TokenKind::Assign {
+                            self.advance();
+                            if let Some(def_expr) = self.parse_expression(crate::precedence::Precedence::Lowest) {
+                                defaults.push((pn, def_expr));
+                            }
+                        }
                     }
                 } else if pn == "self" {
                     params.push(ParamDef {
@@ -88,7 +100,7 @@ impl<'a> Parser<'a> {
         }
 
         self.expect(TokenKind::CloseParen);
-        params
+        (params, defaults)
     }
 
     pub(crate) fn parse_type_annotation(&mut self) -> Option<TypeAnnotation> {
@@ -124,8 +136,10 @@ impl<'a> Parser<'a> {
             let inner = self.parse_single_type()?;
             return Some(TypeAnnotation::Dyn(Box::new(inner)));
         }
-        if self.current_token.kind == TokenKind::Fn {
-            self.advance();
+        if self.current_token.kind == TokenKind::Fn || self.current_token.kind == TokenKind::OpenParen {
+            if self.current_token.kind == TokenKind::Fn {
+                self.advance();
+            }
             if !self.expect(TokenKind::OpenParen) {
                 return None;
             }
@@ -145,7 +159,9 @@ impl<'a> Parser<'a> {
                 }
             }
             self.expect(TokenKind::CloseParen);
-            let ret = if self.current_token.kind == TokenKind::Arrow {
+            let ret = if self.current_token.kind == TokenKind::Arrow
+                || self.current_token.kind == TokenKind::FatArrow
+            {
                 self.advance();
                 self.parse_type_annotation()?
             } else {

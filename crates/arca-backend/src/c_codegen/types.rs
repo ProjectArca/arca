@@ -34,6 +34,33 @@ impl CodeGenerator {
         }
     }
 
+    pub(crate) fn intrinsic_c_type(&self, ts: &str) -> String {
+        match ts {
+            "i8" => "int8_t".into(),
+            "i16" => "int16_t".into(),
+            "i32" => "int32_t".into(),
+            "i64" => "int64_t".into(),
+            "u8" => "uint8_t".into(),
+            "u16" => "uint16_t".into(),
+            "u32" => "uint32_t".into(),
+            "u64" => "uint64_t".into(),
+            "f32" => "float".into(),
+            "f64" => "double".into(),
+            "bool" => "bool".into(),
+            "string" => "const char*".into(),
+            "char" => "char".into(),
+            "void" => "void".into(),
+            other => {
+                let p = self.p(other);
+                if self.struct_fields.contains_key(&p) || self.struct_defs.contains_key(other) {
+                    p
+                } else {
+                    "int64_t".into()
+                }
+            }
+        }
+    }
+
     /// A C type that holds pointers or function pointers: never widened to `int64_t`.
     pub(crate) fn is_pointer_ctype(t: &str) -> bool {
         t.ends_with('*') || t.starts_with("ArcaFn_")
@@ -192,6 +219,17 @@ impl CodeGenerator {
         }
         if fn_name == "__arca_eu_is_err" {
             return "bool".to_string();
+        }
+        if matches!(
+            fn_name,
+            "__arca_glist_get" | "__arca_glist_pop" | "__arca_gmap_get" | "__arca_gmap_val_at"
+        ) {
+            if let Some(AirValue::ConstString(ts)) = args.first() {
+                return self.intrinsic_c_type(ts);
+            }
+        }
+        if fn_name == "__arca_sizeof" {
+            return "int64_t".to_string();
         }
         if fn_name == "__arca_eu_unwrap" {
             return args.iter().find_map(|a| match a {

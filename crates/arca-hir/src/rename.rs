@@ -209,7 +209,7 @@ impl<'a, F: Fn(&str) -> Option<String>> Renamer<'a, F> {
             }
             HirExpr::Unary { expr, .. } | HirExpr::Borrow(expr) | HirExpr::Move(expr) | HirExpr::Throw(expr)
             | HirExpr::TryPropagate(expr) => self.expr(expr),
-            HirExpr::Call { callee, type_args, args } => {
+            HirExpr::Call { callee, type_args, args, .. } => {
                 self.expr(callee);
                 for ta in type_args {
                     rename_type(ta, self.rename);

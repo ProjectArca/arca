@@ -5,6 +5,9 @@
 
 import { len as str_len, left as str_left, right as str_right, replace as str_replace, lower as str_lower, sub as str_sub, find as str_find, eq as str_eq } from "std/string"
 
+export * from "./flex"
+export * from "./tree"
+
 // ─── 1. Reactive Signals & Animations ────────────────────────────────────────
 
 struct SignalI64 { value: i64, version: i64 }

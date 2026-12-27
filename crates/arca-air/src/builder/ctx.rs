@@ -3,7 +3,7 @@
 use crate::nodes::*;
 use arca_hir::HirExpr;
 use arca_typechecker::Type;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone)]
 pub(crate) struct BlockBuilder {
@@ -37,6 +37,8 @@ pub(crate) struct LoweringCtx {
     pub(crate) param_regs: Vec<RegisterId>,
     pub(crate) last_expr_value: Option<AirValue>,
     pub(crate) defer_stack: Vec<HirExpr>,
+    pub(crate) owned_drops: Vec<(String, String, RegisterId)>,
+    pub(crate) moved_vars: HashSet<String>,
     pub(crate) reg_structs: HashMap<RegisterId, String>,
     pub(crate) eu_ok_structs: HashMap<RegisterId, String>,
     pub(crate) reg_types: HashMap<RegisterId, Type>,
@@ -53,6 +55,8 @@ impl LoweringCtx {
             param_regs: Vec::new(),
             last_expr_value: None,
             defer_stack: Vec::new(),
+            owned_drops: Vec::new(),
+            moved_vars: HashSet::new(),
             reg_structs: HashMap::new(),
             eu_ok_structs: HashMap::new(),
             reg_types: HashMap::new(),

@@ -13,6 +13,18 @@ impl ModuleLoader {
             return module_file(&base)
                 .ok_or_else(|| format!("no module '{}' next to {}", source, display(importer)));
         }
+        if let Some(rest) = source.strip_prefix("@/") {
+            let (manifest_dir, _) = self.package_manifest(importer)?;
+            return module_file(&manifest_dir.join(rest))
+                .or_else(|| module_file(&manifest_dir.join("src").join(rest)))
+                .ok_or_else(|| {
+                    format!(
+                        "no module '{}' under project root {}",
+                        source,
+                        display(&manifest_dir)
+                    )
+                });
+        }
         if source == "std" || source.starts_with("std/") {
             let std_dir = self.std_dir()?;
             let rest = source.strip_prefix("std").unwrap_or("").trim_start_matches('/');
@@ -22,6 +34,15 @@ impl ModuleLoader {
 
         let (package, rest) = source.split_once('/').unwrap_or((source, ""));
         let (manifest_dir, manifest) = self.package_manifest(importer)?;
+        // JS-style single-manifest fallback: allow local project-root paths (e.g. `core/sessions`)
+        // when not declared as an external package dependency.
+        if !manifest.dependencies.contains_key(package) {
+            if let Some(local) = module_file(&manifest_dir.join(source))
+                .or_else(|| module_file(&manifest_dir.join("src").join(source)))
+            {
+                return Ok(local);
+            }
+        }
         let raw = manifest.dependencies.get(package).ok_or_else(|| {
             format!(
                 "`{}` is not a dependency of package `{}`; add it to [dependencies] in {}",
@@ -156,7 +177,15 @@ pub(crate) fn display(path: &Path) -> String {
 
 pub(crate) fn module_file(base: &Path) -> Option<PathBuf> {
     let base_no_ext = base.with_extension("");
-    [base_no_ext.with_extension("arca"), base.join("mod.arca"), base.join("lib.arca"), base.to_path_buf()]
+    [
+        base_no_ext.with_extension("arca"),
+        base.join("index.arca"),
+        base.join("mod.arca"),
+        base.join("lib.arca"),
+        base.join("src").join("index.arca"),
+        base.join("src").join("lib.arca"),
+        base.to_path_buf(),
+    ]
         .into_iter()
         .find(|p| p.is_file())
         .and_then(|p| std::fs::canonicalize(p).ok())

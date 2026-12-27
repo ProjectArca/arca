@@ -237,10 +237,18 @@ impl AirBuilder {
             self.lower_stmt(stmt, &mut ctx, &mut var_map);
         }
         let ret_val = hir_fn.body.final_expr.as_ref().map(|e| self.lower_expr(e, &mut ctx, &mut var_map));
+        let final_moved = match &hir_fn.body.final_expr {
+            Some(fe) => match &**fe {
+                HirExpr::VarRef(v) => Some(v.as_str()),
+                _ => None,
+            },
+            None => None,
+        };
         let defers = std::mem::take(&mut ctx.defer_stack);
         for d in defers.into_iter().rev() {
             self.lower_expr(&d, &mut ctx, &mut var_map);
         }
+        self.emit_raii_drops(&mut ctx, final_moved);
 
         let return_type = hir_fn.return_type.as_ref().map(hir_type_to_air_type)
             .unwrap_or(Type::Primitive(PrimitiveType::Void));
@@ -284,15 +292,28 @@ impl AirBuilder {
                         }
                     }
                     ctx.current.push(AirInstruction::Store { ptr: ptr_reg, val });
+                    // Arca v2 Automatic RAII: if this local holds a struct implementing `drop(self)`,
+                    // register it for automatic deterministic cleanup at scope exit!
+                    if let Some(sname) = self.known_struct_vars.get(name).cloned() {
+                        if self.fn_sigs.contains_key(&format!("{}.drop", sname)) {
+                            ctx.moved_vars.remove(name);
+                            ctx.owned_drops.push((name.clone(), sname, ptr_reg));
+                        }
+                    }
                 }
             }
             HirStmt::Return(opt_expr) => {
+                let skip_var = opt_expr.as_ref().and_then(|e| match e {
+                    HirExpr::VarRef(v) => Some(v.clone()),
+                    _ => None,
+                });
                 let ret_val = opt_expr.as_ref().map(|e| self.lower_expr(e, ctx, var_map));
                 self.emit_try_pops(ctx, ctx.try_depth);
                 let defers = ctx.defer_stack.clone();
                 for d in defers.into_iter().rev() {
                     self.lower_expr(&d, ctx, var_map);
                 }
+                self.emit_raii_drops(ctx, skip_var.as_deref());
                 let next = self.fresh_block();
                 ctx.set_terminator_and_switch(AirTerminator::Ret(ret_val), next);
             }
@@ -327,6 +348,9 @@ impl AirBuilder {
                 }
             }
             HirStmt::Assign { target, value } => {
+                if let HirExpr::VarRef(src) = &**value {
+                    ctx.moved_vars.insert(src.clone());
+                }
                 let val = self.lower_expr(value, ctx, var_map);
                 if let AirValue::Register(r) = &val {
                     if let Some(sname) = ctx.reg_structs.get(r) {
@@ -335,8 +359,69 @@ impl AirBuilder {
                 }
                 if let Some(&reg) = var_map.get(target) {
                     ctx.current.push(AirInstruction::Store { ptr: reg, val });
+                } else if let Some((obj_name, field_name)) = target.split_once('.') {
+                    if let Some(&reg) = var_map.get(obj_name) {
+                        ctx.current.push(AirInstruction::FieldStore {
+                            object: reg,
+                            field: field_name.to_string(),
+                            val,
+                        });
+                    }
                 }
             }
+        }
+    }
+
+    pub(crate) fn drain_scope_drops(&mut self, base: usize, ctx: &mut LoweringCtx) {
+        while ctx.owned_drops.len() > base {
+            if let Some((vname, sname, ptr_reg)) = ctx.owned_drops.pop() {
+                if ctx.moved_vars.contains(&vname) {
+                    continue;
+                }
+                let drop_fn = format!("{}.drop", sname);
+                if !self.fn_sigs.contains_key(&drop_fn) {
+                    continue;
+                }
+                let ty = ctx
+                    .slot_types
+                    .get(&ptr_reg)
+                    .cloned()
+                    .unwrap_or(Type::Struct {
+                        name: sname.clone(),
+                        fields: HashMap::new(),
+                        methods: HashMap::new(),
+                    });
+                let loaded = self.fresh_reg();
+                ctx.current.push(AirInstruction::Load { target: loaded, ptr: ptr_reg, ty });
+                ctx.reg_structs.insert(loaded, sname);
+                let _ = self.emit_user_call(&drop_fn, vec![AirValue::Register(loaded)], ctx);
+            }
+        }
+    }
+
+    pub(crate) fn emit_raii_drops(&mut self, ctx: &mut LoweringCtx, skip_var: Option<&str>) {
+        let drops = ctx.owned_drops.clone();
+        for (vname, sname, ptr_reg) in drops.into_iter().rev() {
+            if Some(vname.as_str()) == skip_var || ctx.moved_vars.contains(&vname) {
+                continue;
+            }
+            let drop_fn = format!("{}.drop", sname);
+            if !self.fn_sigs.contains_key(&drop_fn) {
+                continue;
+            }
+            let ty = ctx
+                .slot_types
+                .get(&ptr_reg)
+                .cloned()
+                .unwrap_or(Type::Struct {
+                    name: sname.clone(),
+                    fields: HashMap::new(),
+                    methods: HashMap::new(),
+                });
+            let loaded = self.fresh_reg();
+            ctx.current.push(AirInstruction::Load { target: loaded, ptr: ptr_reg, ty });
+            ctx.reg_structs.insert(loaded, sname);
+            let _ = self.emit_user_call(&drop_fn, vec![AirValue::Register(loaded)], ctx);
         }
     }
 }

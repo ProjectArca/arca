@@ -113,6 +113,11 @@ impl CodeGenerator {
                     self.emit("};\n");
                 }
             }
+            AirInstruction::FieldStore { object, field, val } => {
+                let on = self.reg_name(*object);
+                let vs = self.emit_air_value_str(val);
+                self.emit_ln(&format!("{}.{} = {};", on, field, vs));
+            }
             AirInstruction::FieldLoad { target, object, field } => {
                 let tn = self.reg_name(*target);
                 let resolved_obj = match self.resolve(&AirValue::Register(*object)) {

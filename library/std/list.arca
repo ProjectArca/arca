@@ -1,0 +1,58 @@
+/// Arca v2 Generic Value-Type Contiguous List (`List<T>`) with Automatic RAII Drop!
+///
+/// Works for ANY type `T`: primitives (`i64`, `f64`, `bool`), safe `string` (`ArcStr`),
+/// user-defined `struct`s (`List<Session>`, `List<Message>`), `enum`s, and nested `List<U>`.
+/// Automatically freed at scope exit via `drop(self)` — zero manual `.free()` needed!
+
+extern fn arca_glist_new(elem_size: i64) -> i64
+extern fn arca_glist_len(h: i64) -> i64
+extern fn arca_glist_remove_at(h: i64, idx: i64)
+extern fn arca_glist_clear(h: i64)
+extern fn arca_glist_free(h: i64)
+
+export struct List<T> {
+    handle: i64
+}
+
+extend List<T> {
+    export fn new() -> List<T> {
+        return List<T> { handle: arca_glist_new(__arca_sizeof<T>()) }
+    }
+
+    export fn push(self, item: T) {
+        __arca_glist_push<T>(self.handle, item)
+    }
+
+    export fn get(self, index: i64) -> T {
+        return __arca_glist_get<T>(self.handle, index)
+    }
+
+    export fn set(self, index: i64, item: T) {
+        __arca_glist_set<T>(self.handle, index, item)
+    }
+
+    export fn pop(self) -> T {
+        return __arca_glist_pop<T>(self.handle)
+    }
+
+    export fn remove(self, index: i64) {
+        arca_glist_remove_at(self.handle, index)
+    }
+
+    export fn len(self) -> i64 {
+        return arca_glist_len(self.handle)
+    }
+
+    export fn is_empty(self) -> bool {
+        return arca_glist_len(self.handle) == 0
+    }
+
+    export fn clear(self) {
+        arca_glist_clear(self.handle)
+    }
+
+    /// Invoked automatically by Arca v2 RAII when a local `List<T>` leaves scope.
+    export fn drop(self) {
+        arca_glist_free(self.handle)
+    }
+}

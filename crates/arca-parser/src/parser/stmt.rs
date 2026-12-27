@@ -242,6 +242,25 @@ impl<'a> Parser<'a> {
             }
             _ => {
                 let expr = self.parse_expression(Precedence::Lowest)?;
+                if self.current_token.kind == TokenKind::Assign {
+                    if let Expr::MemberAccess { object, property, .. } = &expr {
+                        if let Expr::Identifier { name, .. } = object.as_ref() {
+                            let start_span = expr.span();
+                            let target = format!("{}.{}", name, property);
+                            self.advance();
+                            let value = self.parse_expression(Precedence::Lowest)?;
+                            let end_span = value.span();
+                            if self.current_token.kind == TokenKind::Semicolon {
+                                self.advance();
+                            }
+                            return Some(Stmt::Assign {
+                                target,
+                                value: Box::new(value),
+                                span: Span::new(start_span.start, end_span.end, start_span.start_loc, end_span.end_loc),
+                            });
+                        }
+                    }
+                }
                 let has_semicolon = if self.current_token.kind == TokenKind::Semicolon {
                     self.advance();
                     true

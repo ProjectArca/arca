@@ -11,7 +11,7 @@
 #import <CoreText/CoreText.h>
 #import <ImageIO/ImageIO.h>
 #import <Metal/Metal.h>
-#import <QuartzCore/CAMetalLayer.h>
+#import <QuartzCore/QuartzCore.h>
 #include <ctype.h>
 #include <math.h>
 #include <stdint.h>
@@ -191,7 +191,12 @@ typedef struct {
     float width;
     float height;
     float scale;
+    float layer_w;
+    float layer_h;
+    float layer_scale;
+    int needs_resize;
     int closed;
+    id delegate;
     int64_t frame_cursor;
     int64_t last_cursor;
 
@@ -201,6 +206,44 @@ typedef struct {
     int64_t ev_key, ev_mods, ev_clicks;
     char ev_text[128];
 } ArcaMetalWin;
+
+@interface ArcaWindowDelegate : NSObject <NSWindowDelegate>
+@property (nonatomic, assign) ArcaMetalWin *win;
+@end
+
+@implementation ArcaWindowDelegate
+- (void)windowDidResize:(NSNotification *)note {
+    (void)note;
+    ArcaMetalWin *w = self.win;
+    if (!w || !w->window || !w->layer) return;
+    NSRect b = w->window.contentView.bounds;
+    float sc = w->window.backingScaleFactor > 0 ? (float)w->window.backingScaleFactor : 2.0f;
+    w->width = (float)b.size.width;
+    w->height = (float)b.size.height;
+    w->scale = sc;
+    w->needs_resize = 1;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    w->layer.contentsScale = sc;
+    w->layer.frame = b;
+    w->layer.drawableSize = CGSizeMake(b.size.width * sc, b.size.height * sc);
+    [CATransaction commit];
+    w->layer_w = w->width;
+    w->layer_h = w->height;
+    w->layer_scale = sc;
+    NSEvent *wake = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
+                                       location:NSZeroPoint modifierFlags:0 timestamp:0
+                                   windowNumber:0 context:nil subtype:2 data1:0 data2:0];
+    if (wake) [NSApp postEvent:wake atStart:NO];
+}
+- (void)windowDidChangeBackingProperties:(NSNotification *)note {
+    [self windowDidResize:note];
+}
+- (void)windowWillClose:(NSNotification *)note {
+    (void)note;
+    if (self.win) self.win->closed = 1;
+}
+@end
 
 static char g_sans_family[128] = "";
 static char g_mono_family[128] = "";
@@ -712,6 +755,7 @@ int64_t arca_native_window_open(const char *title, int64_t width, int64_t height
         win.titleVisibility = NSWindowTitleHidden;
         win.titlebarAppearsTransparent = YES;
         win.acceptsMouseMovedEvents = YES;
+        win.minSize = NSMakeSize(640, 480);
         [win center];
 
         NSView *cv = win.contentView;
@@ -723,6 +767,8 @@ int64_t arca_native_window_open(const char *title, int64_t width, int64_t height
         layer.maximumDrawableCount = 2;
         layer.presentsWithTransaction = NO;
         layer.contentsScale = scale;
+        layer.contentsGravity = kCAGravityTopLeft;
+        layer.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
         layer.frame = cv.bounds;
         layer.drawableSize = CGSizeMake(cv.bounds.size.width * scale, cv.bounds.size.height * scale);
         cv.layer = layer;
@@ -764,6 +810,14 @@ int64_t arca_native_window_open(const char *title, int64_t width, int64_t height
         w->width = (float)cv.bounds.size.width;
         w->height = (float)cv.bounds.size.height;
         w->scale = (float)scale;
+        w->layer_w = w->width;
+        w->layer_h = w->height;
+        w->layer_scale = w->scale;
+        w->needs_resize = 0;
+        ArcaWindowDelegate *del = [[ArcaWindowDelegate alloc] init];
+        del.win = w;
+        w->delegate = del;
+        win.delegate = del;
         w->frame_cursor = 0;
         w->last_cursor = -1;
         return (int64_t)(intptr_t)w;
@@ -789,13 +843,19 @@ void arca_native_begin_frame(int64_t handle, int64_t clear_rgba) {
     float sc = w->window.backingScaleFactor > 0 ? (float)w->window.backingScaleFactor : 2.0f;
     float nw = (float)b.size.width;
     float nh = (float)b.size.height;
-    if (fabsf(nw - w->width) > 0.5f || fabsf(nh - w->height) > 0.5f || fabsf(sc - w->scale) > 0.01f) {
-        w->width = nw;
-        w->height = nh;
-        w->scale = sc;
+    w->width = nw;
+    w->height = nh;
+    w->scale = sc;
+    if (fabsf(nw - w->layer_w) > 0.5f || fabsf(nh - w->layer_h) > 0.5f || fabsf(sc - w->layer_scale) > 0.01f) {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
         w->layer.contentsScale = sc;
         w->layer.frame = b;
         w->layer.drawableSize = CGSizeMake(b.size.width * sc, b.size.height * sc);
+        [CATransaction commit];
+        w->layer_w = nw;
+        w->layer_h = nh;
+        w->layer_scale = sc;
     }
 }
 
@@ -1053,16 +1113,21 @@ void arca_native_end_frame(int64_t handle) {
         float vp[2] = { w->width, w->height };
         NSUInteger dw = drawable.texture.width;
         NSUInteger dh = drawable.texture.height;
-        float sc = w->scale;
+        MTLViewport mvp = { 0.0, 0.0, (double)dw, (double)dh, 0.0, 1.0 };
+        [enc setViewport:mvp];
+        MTLScissorRect full_sr = { 0, 0, dw, dh };
+        [enc setScissorRect:full_sr];
+        float sx_scale = (w->width > 0.5f) ? ((float)dw / w->width) : w->scale;
+        float sy_scale = (w->height > 0.5f) ? ((float)dh / w->height) : w->scale;
         int clip_empty = 0;
 
         for (uint32_t i = 0; i < w->op_count; i++) {
             DrawOp *op = &w->ops[i];
             if (op->kind == OP_CLIP) {
-                NSInteger sx = (NSInteger)floorf(op->cx * sc);
-                NSInteger sy = (NSInteger)floorf(op->cy * sc);
-                NSInteger sw = (NSInteger)ceilf(op->cw * sc);
-                NSInteger sh = (NSInteger)ceilf(op->ch * sc);
+                NSInteger sx = (NSInteger)floorf(op->cx * sx_scale);
+                NSInteger sy = (NSInteger)floorf(op->cy * sy_scale);
+                NSInteger sw = (NSInteger)ceilf(op->cw * sx_scale);
+                NSInteger sh = (NSInteger)ceilf(op->ch * sy_scale);
                 if (sx < 0) { sw += sx; sx = 0; }
                 if (sy < 0) { sh += sy; sy = 0; }
                 if (sx + sw > (NSInteger)dw) sw = (NSInteger)dw - sx;
@@ -1114,13 +1179,20 @@ int64_t arca_native_poll_event(int64_t handle) {
     if (!w || w->closed) return 1;
     @autoreleasepool {
         w->ev_dx = 0; w->ev_dy = 0; w->ev_key = 0; w->ev_mods = 0; w->ev_clicks = 1; w->ev_text[0] = '\0';
+        if (w->needs_resize) {
+            w->needs_resize = 0;
+            return 7;
+        }
         float prev_w = w->width, prev_h = w->height;
         while (1) {
             NSEvent *ev = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate distantFuture] inMode:NSDefaultRunLoopMode dequeue:YES];
             if (!ev) return 0;
 
             NSEventType t = ev.type;
-            if (t == NSEventTypeApplicationDefined) return 0; // Async HTTP stream wakeup
+            if (t == NSEventTypeApplicationDefined) {
+                if (w->needs_resize) { w->needs_resize = 0; return 7; }
+                return 0; // Async HTTP stream wakeup
+            }
 
             NSPoint pt = [ev locationInWindow];
             float ch = (float)w->window.contentView.bounds.size.height;
@@ -1149,9 +1221,10 @@ int64_t arca_native_poll_event(int64_t handle) {
             [NSApp sendEvent:ev];
             if (![w->window isVisible]) { w->closed = 1; return 1; }
             NSRect b = w->window.contentView.bounds;
-            if (fabsf((float)b.size.width - prev_w) > 0.5f || fabsf((float)b.size.height - prev_h) > 0.5f) {
+            if (w->needs_resize || fabsf((float)b.size.width - prev_w) > 0.5f || fabsf((float)b.size.height - prev_h) > 0.5f) {
                 w->width = (float)b.size.width;
                 w->height = (float)b.size.height;
+                w->needs_resize = 0;
                 return 7;
             }
             if (t == NSEventTypeLeftMouseDown) { w->ev_clicks = (int64_t)ev.clickCount; return 2; }
@@ -1352,6 +1425,8 @@ void arca_native_window_close(int64_t handle) {
     @autoreleasepool {
         for (int i = 1; i < TEX_MAX; i++) w->textures[i] = nil;
         for (int f = 0; f < FONT_FACES; f++) for (int s = 0; s < FONT_SIZE_SLOTS; s++) if (w->font_cache[f][s]) CFRelease(w->font_cache[f][s]);
+        w->window.delegate = nil;
+        w->delegate = nil;
         [w->window close];
         free(w);
     }

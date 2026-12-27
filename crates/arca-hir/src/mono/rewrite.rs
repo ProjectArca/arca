@@ -163,7 +163,7 @@ impl MonoCtx {
                     }
                 }
             }
-            HirExpr::Call { callee, type_args, args } => {
+            HirExpr::Call { callee, type_args, args, .. } => {
                 self.rewrite_expr(callee, subs, env);
                 for a in args.iter_mut() {
                     self.rewrite_expr(a, subs, env);

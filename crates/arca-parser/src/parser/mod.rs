@@ -163,17 +163,23 @@ impl<'a> Parser<'a> {
             TokenKind::Export => {
                 let start_span = self.current_token.span;
                 self.advance();
-                let inner = self.parse_declaration()?;
-                let end_span = inner_decl_span(&inner);
-                Some(Decl::Export {
-                    decl: Box::new(inner),
-                    span: Span::new(
-                        start_span.start,
-                        end_span.end,
-                        start_span.start_loc,
-                        end_span.end_loc,
-                    ),
-                })
+                if self.current_token.kind == TokenKind::OpenBrace
+                    || self.current_token.kind == TokenKind::Star
+                {
+                    self.parse_reexport_decl(start_span)
+                } else {
+                    let inner = self.parse_declaration()?;
+                    let end_span = inner_decl_span(&inner);
+                    Some(Decl::Export {
+                        decl: Box::new(inner),
+                        span: Span::new(
+                            start_span.start,
+                            end_span.end,
+                            start_span.start_loc,
+                            end_span.end_loc,
+                        ),
+                    })
+                }
             }
             _ => {
                 let diag = Diagnostic::error(format!(

@@ -22,6 +22,7 @@ pub struct FnDecl {
     pub name: String,
     pub type_params: Vec<String>,
     pub params: Vec<ParamDef>,
+    pub param_defaults: Vec<(String, crate::Expr)>,
     pub return_type: Option<TypeAnnotation>,
     pub throws_type: Option<TypeAnnotation>,
     pub needs: Vec<String>,

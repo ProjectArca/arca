@@ -1,4 +1,5 @@
 #include "arca_runtime.h"
+#include <stddef.h>
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -116,6 +117,126 @@ void* arca_scratch_alloc(size_t n) {
         }
     }
     return malloc(n);
+}
+
+/* ─── Safe Ref-Counted Immutable String (`ArcStr`) ──────────────────────────
+ * C-ABI compatible (`const char*` points directly to `bytes[0]`).
+ * Managed pointers are tracked in an open-addressed pointer hash-set so static
+ * string literals and stack/arena strings are NEVER dereferenced before `ptr`
+ * (100% UB-free, zero page-fault risk). Promoting a scratch-arena string with
+ * `arca_str_own()` copies it once into a ref-counted heap block (rc=1); calling
+ * `arca_str_own()` / `arca_str_retain()` on an existing `ArcStr` is O(1) rc++.
+ */
+typedef struct {
+    uint32_t rc;
+    uint32_t len;
+    char bytes[];
+} ArcaArcStr;
+
+static const char** g_arcstr_set = NULL;
+static size_t g_arcstr_cap = 0;
+static size_t g_arcstr_count = 0;
+
+static size_t arcstr_hash(const char* p) {
+    uintptr_t v = (uintptr_t)p;
+    v ^= v >> 33;
+    v *= 0xff51afd7ed558ccdULL;
+    v ^= v >> 33;
+    return (size_t)v;
+}
+
+static void arcstr_set_grow(void) {
+    size_t ncap = g_arcstr_cap == 0 ? 1024 : g_arcstr_cap * 2;
+    const char** ntab = (const char**)calloc(ncap, sizeof(const char*));
+    if (!ntab) return;
+    size_t mask = ncap - 1;
+    for (size_t i = 0; i < g_arcstr_cap; i++) {
+        const char* p = g_arcstr_set[i];
+        if (p && p != (const char*)1) {
+            size_t slot = arcstr_hash(p) & mask;
+            while (ntab[slot]) slot = (slot + 1) & mask;
+            ntab[slot] = p;
+        }
+    }
+    free(g_arcstr_set);
+    g_arcstr_set = ntab;
+    g_arcstr_cap = ncap;
+}
+
+static int arcstr_is_managed(const char* p) {
+    if (!p || !g_arcstr_set || g_arcstr_cap == 0) return 0;
+    size_t mask = g_arcstr_cap - 1;
+    size_t slot = arcstr_hash(p) & mask;
+    for (size_t i = 0; i < g_arcstr_cap; i++) {
+        const char* cur = g_arcstr_set[slot];
+        if (!cur) return 0;
+        if (cur == p) return 1;
+        slot = (slot + 1) & mask;
+    }
+    return 0;
+}
+
+static void arcstr_register(const char* p) {
+    if (g_arcstr_count * 2 >= g_arcstr_cap) arcstr_set_grow();
+    if (!g_arcstr_set) return;
+    size_t mask = g_arcstr_cap - 1;
+    size_t slot = arcstr_hash(p) & mask;
+    while (g_arcstr_set[slot] && g_arcstr_set[slot] != (const char*)1) {
+        slot = (slot + 1) & mask;
+    }
+    g_arcstr_set[slot] = p;
+    g_arcstr_count++;
+}
+
+static void arcstr_unregister(const char* p) {
+    if (!g_arcstr_set || g_arcstr_cap == 0) return;
+    size_t mask = g_arcstr_cap - 1;
+    size_t slot = arcstr_hash(p) & mask;
+    for (size_t i = 0; i < g_arcstr_cap; i++) {
+        const char* cur = g_arcstr_set[slot];
+        if (!cur) return;
+        if (cur == p) {
+            g_arcstr_set[slot] = (const char*)1;
+            if (g_arcstr_count > 0) g_arcstr_count--;
+            return;
+        }
+        slot = (slot + 1) & mask;
+    }
+}
+
+const char* arca_str_own(const char* s) {
+    if (!s || !s[0]) return "";
+    if (arcstr_is_managed(s)) {
+        ArcaArcStr* h = (ArcaArcStr*)((char*)s - offsetof(ArcaArcStr, bytes));
+        h->rc++;
+        return s;
+    }
+    size_t n = strlen(s);
+    ArcaArcStr* h = (ArcaArcStr*)malloc(sizeof(ArcaArcStr) + n + 1);
+    if (!h) return "";
+    h->rc = 1;
+    h->len = (uint32_t)n;
+    memcpy(h->bytes, s, n + 1);
+    arcstr_register(h->bytes);
+    return h->bytes;
+}
+
+const char* arca_str_retain(const char* s) {
+    if (!s || !arcstr_is_managed(s)) return s ? s : "";
+    ArcaArcStr* h = (ArcaArcStr*)((char*)s - offsetof(ArcaArcStr, bytes));
+    h->rc++;
+    return s;
+}
+
+void arca_str_release(const char* s) {
+    if (!s || !arcstr_is_managed(s)) return;
+    ArcaArcStr* h = (ArcaArcStr*)((char*)s - offsetof(ArcaArcStr, bytes));
+    if (h->rc <= 1) {
+        arcstr_unregister(s);
+        free(h);
+    } else {
+        h->rc--;
+    }
 }
 
 const char* arca_strcat(const char* a, const char* b) {

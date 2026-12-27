@@ -43,7 +43,17 @@ impl TypeChecker {
                         Type::Primitive(PrimitiveType::Bool)
                     }
                     BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => {
-                        if lty.is_numeric() { lty } else { rty }
+                        let l_float = matches!(lty, Type::Primitive(PrimitiveType::F64 | PrimitiveType::F32) | Type::UntypedFloat(_));
+                        let r_float = matches!(rty, Type::Primitive(PrimitiveType::F64 | PrimitiveType::F32) | Type::UntypedFloat(_));
+                        if l_float {
+                            lty
+                        } else if r_float {
+                            rty
+                        } else if lty.is_numeric() {
+                            lty
+                        } else {
+                            rty
+                        }
                     }
                 }
             }
@@ -54,7 +64,25 @@ impl TypeChecker {
                     UnaryOp::Neg => ty,
                 }
             }
-            HirExpr::Call { callee, args, .. } => self.infer_call(callee, args),
+            HirExpr::Call { callee, type_args, args, .. } => {
+                if let HirExpr::VarRef(name) = callee.as_ref() {
+                    if !type_args.is_empty() {
+                        match name.as_str() {
+                            "__arca_sizeof" => return Type::Primitive(PrimitiveType::I64),
+                            "__arca_glist_push" | "__arca_glist_set" | "__arca_gmap_set" => {
+                                for a in args { self.infer_expr(a); }
+                                return Type::Primitive(PrimitiveType::Void);
+                            }
+                            "__arca_glist_get" | "__arca_glist_pop" | "__arca_gmap_get" | "__arca_gmap_val_at" => {
+                                for a in args { self.infer_expr(a); }
+                                return self.resolve_ast_type(&type_args[0]);
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                self.infer_call(callee, args)
+            }
             HirExpr::Member { object, property, .. } => {
                 if let Some(ty) = self.infer_enum_member(object, property) {
                     return ty;

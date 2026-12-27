@@ -98,7 +98,11 @@ impl CodeGenerator {
             } else {
                 final_ct.clone()
             };
-            self.emit_ln(&format!("{} {};", declared, n));
+            if self.is_aggregate_type(&final_ct) && !self.is_eu_type(&final_ct) {
+                self.emit_ln(&format!("{} {} = {{0}};", declared, n));
+            } else {
+                self.emit_ln(&format!("{} {};", declared, n));
+            }
             self.var_types.insert(*reg, final_ct);
         }
 
@@ -123,7 +127,7 @@ impl CodeGenerator {
             for instr in &block.instructions {
                 self.emit_air_instr(instr);
             }
-            self.emit_air_terminator(&block.terminator, &block_labels);
+            self.emit_air_terminator(&block.terminator, &block_labels, &ret_c);
         }
 
         self.indent -= 1;
@@ -139,6 +143,9 @@ impl CodeGenerator {
         for block in &func.blocks {
             let mut block_stores: HashMap<RegisterId, AirValue> = HashMap::new();
             for instr in &block.instructions {
+                if let AirInstruction::FieldStore { object, .. } = instr {
+                    block_stores.remove(object);
+                }
                 if let AirInstruction::Store { ptr, val } = instr {
                     block_stores.insert(*ptr, val.clone());
                     if is_string_value(val, &self.var_types) {
@@ -205,6 +212,7 @@ impl CodeGenerator {
                             | "arca_request_arena_reset" | "arca_arena_reset" | "arca_arena_destroy"
                             | "arca_sqlite_finalize" | "arca_sqlite_close" | "arca_sqlite_pool_release"
                             | "arca_frame_arena_reset" | "arca_frame_arena_free" | "arca_desk_destroy"
+                            | "__arca_glist_push" | "__arca_glist_set" | "__arca_gmap_set"
                     );
                 if fn_name == "__arca_setjmp" {
                     if let Some(t) = target {
@@ -224,6 +232,7 @@ impl CodeGenerator {
         &mut self,
         term: &AirTerminator,
         label_map: &HashMap<BlockId, String>,
+        ret_c: &str,
     ) {
         match term {
             AirTerminator::Br(t) => {
@@ -247,12 +256,12 @@ impl CodeGenerator {
                 self.emit_air_value(cond);
                 self.emit(&format!(") goto {}; else goto {};\n", tl, el));
             }
-            AirTerminator::Ret(opt) => self.emit_return_terminator(opt),
+            AirTerminator::Ret(opt) => self.emit_return_terminator(opt, ret_c),
             AirTerminator::Unreachable => self.emit_ln("__builtin_unreachable();"),
         }
     }
 
-    fn emit_return_terminator(&mut self, opt: &Option<AirValue>) {
+    fn emit_return_terminator(&mut self, opt: &Option<AirValue>, ret_c: &str) {
         match opt {
             Some(val) if !self.return_type_is_void => {
                 if self.return_type_is_error_union {
@@ -292,6 +301,8 @@ impl CodeGenerator {
                     self.emit("return (const char*)");
                     self.emit_air_value(val);
                     self.emit(";\n");
+                } else if self.is_aggregate_type(ret_c) && matches!(val, AirValue::ConstInt(0)) {
+                    self.emit_ln(&format!("return ({}){{0}};", ret_c));
                 } else {
                     self.emit_indent();
                     self.emit("return ");
@@ -310,7 +321,13 @@ impl CodeGenerator {
                 } else if self.return_type_is_string {
                     self.emit_ln("return \"\";");
                 } else if !self.return_type_is_void {
-                    self.emit_ln("return 0;");
+                    if self.is_aggregate_type(ret_c) {
+                        self.emit_ln(&format!("return ({}){{0}};", ret_c));
+                    } else if Self::is_pointer_ctype(ret_c) {
+                        self.emit_ln("return NULL;");
+                    } else {
+                        self.emit_ln("return 0;");
+                    }
                 } else {
                     self.emit_ln("return;");
                 }

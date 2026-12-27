@@ -106,6 +106,9 @@ impl AirOptimizer {
                     *object = new_r;
                 }
             }
+            AirInstruction::FieldStore { val, .. } => {
+                *val = Self::resolve_copy(val, copies);
+            }
             AirInstruction::Ref { source, .. } => {
                 if let AirValue::Register(new_r) =
                     Self::resolve_copy(&AirValue::Register(*source), copies)
@@ -207,6 +210,14 @@ impl AirOptimizer {
                             AirInstruction::FieldLoad { object, .. } => {
                                 used_vals.insert(*object);
                                 loaded_or_escaped.insert(*object);
+                            }
+                            AirInstruction::FieldStore { object, val, .. } => {
+                                used_vals.insert(*object);
+                                loaded_or_escaped.insert(*object);
+                                if let AirValue::Register(r) = val {
+                                    used_vals.insert(*r);
+                                    loaded_or_escaped.insert(*r);
+                                }
                             }
                             AirInstruction::Ref { source, .. } => {
                                 used_vals.insert(*source);
