@@ -33,7 +33,12 @@ impl ModuleLoader {
         }
 
         let (package, rest) = source.split_once('/').unwrap_or((source, ""));
-        let (manifest_dir, manifest) = self.package_manifest(importer)?;
+        // Prefer the importing package's own `arca.toml` so transitive deps (e.g. `ui` -> `react`)
+        // resolve without requiring downstream apps to declare every transitive dep explicitly.
+        let (manifest_dir, manifest) = match find_nearest_manifest(importer) {
+            Some((d, m)) if m.dependencies.contains_key(package) => (d, m),
+            _ => self.package_manifest(importer)?,
+        };
         // JS-style single-manifest fallback: allow local project-root paths (e.g. `core/sessions`)
         // when not declared as an external package dependency.
         if !manifest.dependencies.contains_key(package) {
@@ -153,6 +158,17 @@ impl ModuleLoader {
         self.manifest = Some(found.clone());
         Ok(found)
     }
+}
+
+fn find_nearest_manifest(file: &Path) -> Option<(PathBuf, PackageManifest)> {
+    let mut dir = file.parent().map(|p| p.to_path_buf());
+    while let Some(d) = dir {
+        if let Ok(m) = PackageManifest::load_from_dir(&d) {
+            return Some((d, m));
+        }
+        dir = d.parent().map(|p| p.to_path_buf());
+    }
+    None
 }
 
 pub fn package_cache_dir() -> PathBuf {
