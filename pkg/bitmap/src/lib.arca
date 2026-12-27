@@ -1,5 +1,127 @@
-/// Pure sans-I/O dense/Roaring bitmap word helpers (`caps = []`).
+/// Pure sans-I/O dense bitset / bitmap with set algebra (`caps = []`).
+
+import { List } from "std/list"
+
+export struct Bitmap {
+    words: List<i64>
+}
 
 export fn word_index(bit: i64) -> i64 {
     return bit / 64
+}
+
+export fn bit_offset(bit: i64) -> i64 {
+    return bit % 64
+}
+
+export fn popcount_u64(x: i64) -> i64 {
+    let mut v = x
+    let mut count = 0
+    let mut i = 0
+    while i < 64 {
+        if (v & 1) != 0 {
+            count = count + 1
+        }
+        v = v >> 1
+        i = i + 1
+    }
+    return count
+}
+
+export fn bitmap_new(num_bits: i64) -> Bitmap {
+    let nwords = if num_bits <= 0 { 1 } else { (num_bits + 63) / 64 }
+    let words = List<i64>.new()
+    let mut i = 0
+    while i < nwords {
+        words.push(0)
+        i = i + 1
+    }
+    return Bitmap { words: words }
+}
+
+fn bitmap_ensure(b: Bitmap, wi: i64) {
+    while b.words.len() <= wi {
+        b.words.push(0)
+    }
+}
+
+export fn bitmap_set(b: Bitmap, bit: i64) {
+    if bit < 0 { return }
+    let wi = word_index(bit)
+    bitmap_ensure(b, wi)
+    let mask = 1 << bit_offset(bit)
+    b.words.set(wi, b.words.get(wi) | mask)
+}
+
+export fn bitmap_clear(b: Bitmap, bit: i64) {
+    if bit < 0 { return }
+    let wi = word_index(bit)
+    if wi >= b.words.len() { return }
+    let mask = 1 << bit_offset(bit)
+    let cur = b.words.get(wi)
+    if (cur & mask) != 0 {
+        b.words.set(wi, cur ^ mask)
+    }
+}
+
+export fn bitmap_test(b: Bitmap, bit: i64) -> bool {
+    if bit < 0 { return false }
+    let wi = word_index(bit)
+    if wi >= b.words.len() { return false }
+    let mask = 1 << bit_offset(bit)
+    return (b.words.get(wi) & mask) != 0
+}
+
+export fn bitmap_count(b: Bitmap) -> i64 {
+    let n = b.words.len()
+    let mut total = 0
+    let mut i = 0
+    while i < n {
+        total = total + popcount_u64(b.words.get(i))
+        i = i + 1
+    }
+    return total
+}
+
+export fn bitmap_and_count(a: Bitmap, b: Bitmap) -> i64 {
+    let la = a.words.len()
+    let lb = b.words.len()
+    let n = if la < lb { la } else { lb }
+    let mut total = 0
+    let mut i = 0
+    while i < n {
+        total = total + popcount_u64(a.words.get(i) & b.words.get(i))
+        i = i + 1
+    }
+    return total
+}
+
+export fn bitmap_or_count(a: Bitmap, b: Bitmap) -> i64 {
+    let la = a.words.len()
+    let lb = b.words.len()
+    let n = if la > lb { la } else { lb }
+    let mut total = 0
+    let mut i = 0
+    while i < n {
+        let wa = if i < la { a.words.get(i) } else { 0 }
+        let wb = if i < lb { b.words.get(i) } else { 0 }
+        total = total + popcount_u64(wa | wb)
+        i = i + 1
+    }
+    return total
+}
+
+export fn bitmap_xor_count(a: Bitmap, b: Bitmap) -> i64 {
+    let la = a.words.len()
+    let lb = b.words.len()
+    let n = if la > lb { la } else { lb }
+    let mut total = 0
+    let mut i = 0
+    while i < n {
+        let wa = if i < la { a.words.get(i) } else { 0 }
+        let wb = if i < lb { b.words.get(i) } else { 0 }
+        total = total + popcount_u64(wa ^ wb)
+        i = i + 1
+    }
+    return total
 }

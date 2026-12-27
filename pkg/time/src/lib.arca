@@ -1,5 +1,131 @@
-/// Pure sans-I/O timezone offset & duration helpers (`caps = []`).
+/// Pure sans-I/O calendar, timezone offset, ISO-8601 & duration helpers (`caps = []`).
+
+import { len, sub, parse_i64, repeat } from "std/string"
+
+export struct DateTime {
+    year: i64,
+    month: i64,
+    day: i64,
+    hour: i64,
+    minute: i64,
+    second: i64,
+    ms: i64
+}
 
 export fn secs_to_ms(secs: i64) -> i64 {
     return secs * 1000
+}
+
+export fn mins_to_ms(mins: i64) -> i64 {
+    return mins * 60000
+}
+
+export fn hours_to_ms(hours: i64) -> i64 {
+    return hours * 3600000
+}
+
+export fn days_to_ms(days: i64) -> i64 {
+    return days * 86400000
+}
+
+export fn is_leap_year(year: i64) -> bool {
+    return (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
+}
+
+export fn days_in_month(year: i64, month: i64) -> i64 {
+    if month == 2 {
+        return if is_leap_year(year) { 29 } else { 28 }
+    }
+    if month == 4 || month == 6 || month == 9 || month == 11 {
+        return 30
+    }
+    return 31
+}
+
+/// Howard Hinnant's civil-from-days algorithm converting Unix epoch ms to UTC DateTime.
+export fn unix_ms_to_utc(epoch_ms: i64) -> DateTime {
+    let total_secs = epoch_ms / 1000
+    let mut rem_ms = epoch_ms % 1000
+    if rem_ms < 0 { rem_ms = rem_ms + 1000 }
+    let mut days = total_secs / 86400
+    let mut day_secs = total_secs % 86400
+    if day_secs < 0 {
+        day_secs = day_secs + 86400
+        days = days - 1
+    }
+    let hour = day_secs / 3600
+    let minute = (day_secs % 3600) / 60
+    let second = day_secs % 60
+
+    let z = days + 719468
+    let era = (if z >= 0 { z } else { z - 146096 }) / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let mut y = yoe + era * 400
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = mp + (if mp < 10 { 3 } else { -9 })
+    if m <= 2 { y = y + 1 }
+    return DateTime { year: y, month: m, day: d, hour: hour, minute: minute, second: second, ms: rem_ms }
+}
+
+/// Convert UTC DateTime back to Unix epoch milliseconds.
+export fn utc_to_unix_ms(year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i64) -> i64 {
+    let y = year - (if month <= 2 { 1 } else { 0 })
+    let era = (if y >= 0 { y } else { y - 399 }) / 400
+    let yoe = y - era * 400
+    let m_adj = month + (if month > 2 { -3 } else { 9 })
+    let doy = (153 * m_adj + 2) / 5 + day - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    let days = era * 146097 + doe - 719468
+    return days * 86400000 + hour * 3600000 + minute * 60000 + second * 1000
+}
+
+fn pad_num(v: i64, width: i64) -> string {
+    let s = `${v}`
+    let diff = width - len(s)
+    if diff > 0 {
+        return repeat("0", diff) + s
+    }
+    return s
+}
+
+export fn format_iso_utc(epoch_ms: i64) -> string {
+    let dt = unix_ms_to_utc(epoch_ms)
+    return `${pad_num(dt.year, 4)}-${pad_num(dt.month, 2)}-${pad_num(dt.day, 2)}T${pad_num(dt.hour, 2)}:${pad_num(dt.minute, 2)}:${pad_num(dt.second, 2)}Z`
+}
+
+export fn parse_iso_utc(s: string) -> i64 ! string {
+    if len(s) < 19 {
+        return fail("ISO-8601 timestamp must be at least 19 characters")
+    }
+    let y = parse_i64(sub(s, 0, 4))
+    let m = parse_i64(sub(s, 5, 7))
+    let d = parse_i64(sub(s, 8, 10))
+    let h = parse_i64(sub(s, 11, 13))
+    let mi = parse_i64(sub(s, 14, 16))
+    let sec = parse_i64(sub(s, 17, 19))
+    if m < 1 || m > 12 || d < 1 || d > days_in_month(y, m) {
+        return fail("invalid calendar date in ISO-8601 timestamp")
+    }
+    return utc_to_unix_ms(y, m, d, h, mi, sec)
+}
+
+export fn format_duration(ms: i64) -> string {
+    let abs_ms = if ms < 0 { -ms } else { ms }
+    let sign = if ms < 0 { "-" } else { "" }
+    if abs_ms < 1000 { return `${sign}${abs_ms}ms` }
+    let secs = abs_ms / 1000
+    if secs < 60 { return `${sign}${secs}s` }
+    let mins = secs / 60
+    let rem_s = secs % 60
+    if mins < 60 { return `${sign}${mins}m${rem_s}s` }
+    let hrs = mins / 60
+    let rem_m = mins % 60
+    return `${sign}${hrs}h${rem_m}m`
+}
+
+export fn apply_tz_offset(epoch_ms: i64, offset_minutes: i64) -> i64 {
+    return epoch_ms + offset_minutes * 60000
 }

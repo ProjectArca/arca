@@ -1,4 +1,9 @@
-/// Pure sans-I/O YAML formatting helpers (`caps = []`).
+/// Pure sans-I/O YAML subset parser & emitter (`caps = []`).
+/// Supports nested indentation mappings, comments (`#`), quoted scalars, and sequences (`- item`).
+
+import { Dict } from "std/dict"
+import { List } from "std/list"
+import { len, sub, find, trim, split, split_count, starts_with, ends_with, replace } from "std/string"
 
 /// Format a YAML `key: value` mapping line.
 export fn kv(key: string, value: string) -> string {
@@ -8,4 +13,79 @@ export fn kv(key: string, value: string) -> string {
 /// Format a YAML sequence item (`- value`).
 export fn list_item(value: string) -> string {
     return `- ${value}`
+}
+
+fn leading_spaces(line: string) -> i64 {
+    let n = len(line)
+    let mut i = 0
+    while i < n && sub(line, i, i + 1) == " " {
+        i = i + 1
+    }
+    return i
+}
+
+fn unquote_yaml(v: string) -> string {
+    let t = trim(v)
+    let n = len(t)
+    if n >= 2 && starts_with(t, "\"") && ends_with(t, "\"") {
+        return replace(replace(sub(t, 1, n - 1), "\\\"", "\""), "\\n", "\n")
+    }
+    if n >= 2 && starts_with(t, "'") && ends_with(t, "'") {
+        return sub(t, 1, n - 1)
+    }
+    return t
+}
+
+/// Parse a YAML mapping document into a flat dot-path `Dict<string>` (e.g. `server.host`).
+export fn parse_flat(doc: string) -> Dict<string> {
+    let out = Dict<string>.new()
+    let stack_indent = List<i64>.new()
+    let stack_key = List<string>.new()
+    let n = split_count(doc, "\n")
+    let mut i = 0
+    while i < n {
+        let raw_line = split(doc, "\n", i)
+        let indent = leading_spaces(raw_line)
+        let t = trim(raw_line)
+        if len(t) == 0 || starts_with(t, "#") || t == "---" || t == "..." {
+            i = i + 1
+            continue
+        }
+        while !stack_indent.is_empty() && stack_indent.get(stack_indent.len() - 1) >= indent {
+            stack_indent.pop()
+            stack_key.pop()
+        }
+        if starts_with(t, "- ") {
+            let item = unquote_yaml(sub(t, 2, len(t)))
+            let prefix = if stack_key.is_empty() { "" } else { stack_key.get(stack_key.len() - 1) }
+            let mut idx = 0
+            while out.has(`${prefix}[${idx}]`) {
+                idx = idx + 1
+            }
+            out.set(`${prefix}[${idx}]`, item)
+            i = i + 1
+            continue
+        }
+        let colon = find(t, ":")
+        if colon > 0 {
+            let k = trim(sub(t, 0, colon))
+            let val_raw = trim(sub(t, colon + 1, len(t)))
+            let prefix = if stack_key.is_empty() { "" } else { stack_key.get(stack_key.len() - 1) }
+            let full_k = if len(prefix) > 0 { `${prefix}.${k}` } else { k }
+            if len(val_raw) == 0 {
+                stack_indent.push(indent)
+                stack_key.push(full_k)
+            } else {
+                out.set(full_k, unquote_yaml(val_raw))
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+export fn get(doc: string, path: string) -> string {
+    let m = parse_flat(doc)
+    if !m.has(path) { return "" }
+    return m.get(path)
 }

@@ -1,6 +1,26 @@
 /// Stdio transport adapter for `pkg/mcp` (`caps = ["Stdio"]`).
 
+import { read_line, stdout_write } from "std/io"
+import { len } from "std/string"
+
 /// Format a newline-delimited JSON-RPC frame for MCP stdio transport.
 export fn frame_line(payload: string) -> string needs { Stdio } {
     return `${payload}\n`
+}
+
+/// Format an LSP/MCP `Content-Length` framed stdio message.
+export fn frame_content_length(payload: string) -> string {
+    return `Content-Length: ${len(payload)}\r\n\r\n${payload}`
+}
+
+export fn read_message_line() -> string needs { Stdio } {
+    return read_line()
+}
+
+export fn send_message_line(payload: string) needs { Stdio } {
+    stdout_write(frame_line(payload))
+}
+
+export fn send_message_framed(payload: string) needs { Stdio } {
+    stdout_write(frame_content_length(payload))
 }

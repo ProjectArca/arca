@@ -1,5 +1,68 @@
-/// Local Git repository reader (`caps = ["Fs"]`).
+/// Real local Git repository reader using `.git` files directly (`caps = ["Fs"]`).
+
+import { exists, read, list_dir } from "std/fs"
+import { join } from "std/path"
+import { trim, starts_with, sub, len, split, split_count, find } from "std/string"
 
 export fn ref_path(branch: string) -> string {
     return `refs/heads/${branch}`
+}
+
+export fn is_repo(repo_dir: string) -> bool needs { Fs } {
+    return exists(join(repo_dir, ".git/HEAD"))
+}
+
+export fn read_head(repo_dir: string) -> string needs { Fs } {
+    let p = join(repo_dir, ".git/HEAD")
+    if !exists(p) { return "" }
+    return trim(read(p))
+}
+
+/// Return current branch name, or `""` when detached or not a repo.
+export fn current_branch(repo_dir: string) -> string needs { Fs } {
+    let head = read_head(repo_dir)
+    let prefix = "ref: refs/heads/"
+    if starts_with(head, prefix) {
+        return sub(head, len(prefix), len(head))
+    }
+    return ""
+}
+
+/// Resolve a branch or symbolic ref (checking loose refs and `.git/packed-refs`) to its commit SHA.
+export fn resolve_ref(repo_dir: string, full_ref: string) -> string needs { Fs } {
+    let loose = join(repo_dir, `.git/${full_ref}`)
+    if exists(loose) {
+        return trim(read(loose))
+    }
+    let packed = join(repo_dir, ".git/packed-refs")
+    if exists(packed) {
+        let text = read(packed)
+        let n = split_count(text, "\n")
+        let mut i = 0
+        while i < n {
+            let line = trim(split(text, "\n", i))
+            if len(line) > 0 && !starts_with(line, "#") && !starts_with(line, "^") {
+                let sp = find(line, " ")
+                if sp > 0 && trim(sub(line, sp + 1, len(line))) == full_ref {
+                    return sub(line, 0, sp)
+                }
+            }
+            i = i + 1
+        }
+    }
+    return ""
+}
+
+export fn head_commit(repo_dir: string) -> string needs { Fs } {
+    let head = read_head(repo_dir)
+    if starts_with(head, "ref: ") {
+        return resolve_ref(repo_dir, trim(sub(head, 5, len(head))))
+    }
+    return head
+}
+
+export fn list_heads(repo_dir: string) -> string needs { Fs } {
+    let p = join(repo_dir, ".git/refs/heads")
+    if !exists(p) { return "" }
+    return list_dir(p)
 }

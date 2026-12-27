@@ -1,5 +1,140 @@
-/// Pure sans-I/O USTAR/PAX tar block helpers (`caps = []`).
+/// Pure sans-I/O POSIX USTAR tar 512-byte archive builder & parser (`caps = []`).
+
+import { ByteBuf } from "std/bytes"
+import { len, sub, repeat, trim } from "std/string"
 
 export fn padded_blocks(size: i64) -> i64 {
     return (size + 511) / 512
+}
+
+fn to_octal(val: i64, width: i64) -> string {
+    let mut v = val
+    if v < 0 { v = 0 }
+    let digits = "01234567"
+    let mut out = ""
+    if v == 0 {
+        out = "0"
+    } else {
+        while v > 0 {
+            let d = v % 8
+            out = sub(digits, d, d + 1) + out
+            v = v / 8
+        }
+    }
+    let pad = width - len(out)
+    if pad > 0 { return repeat("0", pad) + out }
+    return out
+}
+
+fn parse_octal(s: string) -> i64 {
+    let buf = ByteBuf.from_str(trim(s))
+    let mut acc = 0
+    let mut i = 0
+    while i < buf.len() {
+        let ch = buf.at(i)
+        if ch >= 48 && ch <= 55 {
+            acc = acc * 8 + (ch - 48)
+        } else {
+            break
+        }
+        i = i + 1
+    }
+    return acc
+}
+
+fn write_ascii_at(hdr: ByteBuf, off: i64, text: string, max_len: i64) {
+    let src = ByteBuf.from_str(text)
+    let limit = if src.len() < max_len { src.len() } else { max_len }
+    let mut i = 0
+    while i < limit {
+        hdr.set_u8(off + i, src.at(i))
+        i = i + 1
+    }
+}
+
+/// Build a valid 512-byte POSIX USTAR tar header with computed checksum.
+export fn build_ustar_header(name: string, size: i64, mode: i64) -> ByteBuf {
+    let hdr = ByteBuf.alloc_zero(512)
+    write_ascii_at(hdr, 0, name, 100)
+    write_ascii_at(hdr, 100, to_octal(mode, 7), 7)
+    write_ascii_at(hdr, 108, to_octal(0, 7), 7)
+    write_ascii_at(hdr, 116, to_octal(0, 7), 7)
+    write_ascii_at(hdr, 124, to_octal(size, 11), 11)
+    write_ascii_at(hdr, 136, to_octal(0, 11), 11)
+    // Checksum field filled with spaces during sum
+    let mut i = 148
+    while i < 156 {
+        hdr.set_u8(i, 32)
+        i = i + 1
+    }
+    hdr.set_u8(156, 48) // '0' regular file
+    write_ascii_at(hdr, 257, "ustar", 5)
+    hdr.set_u8(263, 48) // "00"
+    hdr.set_u8(264, 48)
+
+    let mut sum = 0
+    i = 0
+    while i < 512 {
+        sum = sum + (hdr.at(i))
+        i = i + 1
+    }
+    write_ascii_at(hdr, 148, to_octal(sum, 6), 6)
+    hdr.set_u8(154, 0)
+    hdr.set_u8(155, 32)
+    return hdr
+}
+
+/// Build a complete single-file USTAR tar archive including 1024-byte zero EOF trailer.
+export fn build_single_tar(name: string, content: string) -> ByteBuf {
+    let payload = ByteBuf.from_str(content)
+    let out = ByteBuf.new()
+    out.append(build_ustar_header(name, payload.len(), 420)) // 0644
+    out.append(payload)
+    let rem = payload.len() % 512
+    if rem > 0 {
+        out.append(ByteBuf.alloc_zero(512 - rem))
+    }
+    out.append(ByteBuf.alloc_zero(1024))
+    return out
+}
+
+export fn read_entry_name(tar_buf: ByteBuf, header_off: i64) -> string {
+    if header_off + 512 > tar_buf.len() { return "" }
+    let mut end = header_off
+    while end < header_off + 100 && tar_buf.at(end) != 0 {
+        end = end + 1
+    }
+    return tar_buf.slice(header_off, end).to_str()
+}
+
+export fn read_entry_size(tar_buf: ByteBuf, header_off: i64) -> i64 {
+    if header_off + 512 > tar_buf.len() { return 0 }
+    let mut end = header_off + 124
+    while end < header_off + 136 && tar_buf.at(end) != 0 {
+        end = end + 1
+    }
+    return parse_octal(tar_buf.slice(header_off + 124, end).to_str())
+}
+
+export fn read_entry_data(tar_buf: ByteBuf, header_off: i64) -> string {
+    let sz = read_entry_size(tar_buf, header_off)
+    let start = header_off + 512
+    if sz <= 0 || start + sz > tar_buf.len() { return "" }
+    return tar_buf.slice(start, start + sz).to_str()
+}
+
+export fn verify_checksum(tar_buf: ByteBuf, header_off: i64) -> bool {
+    if header_off + 512 > tar_buf.len() { return false }
+    let stored = parse_octal(tar_buf.slice(header_off + 148, header_off + 154).to_str())
+    let mut sum = 0
+    let mut i = 0
+    while i < 512 {
+        if i >= 148 && i < 156 {
+            sum = sum + 32
+        } else {
+            sum = sum + (tar_buf.at(header_off + i))
+        }
+        i = i + 1
+    }
+    return sum == stored
 }

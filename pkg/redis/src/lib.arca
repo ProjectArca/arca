@@ -1,5 +1,81 @@
-/// Redis RESP3 client (`caps = ["Net"]`).
+/// Redis RESP2/RESP3 protocol codec & TCP client adapter (`caps = ["Net"]`).
+
+import { List } from "std/list"
+import { connect, send, recv, close } from "std/net"
+import { len, sub, find, starts_with, parse_i64 } from "std/string"
 
 export fn resp_ping() -> string needs { Net } {
     return "*1\r\n$4\r\nPING\r\n"
+}
+
+export fn encode_bulk(val: string) -> string {
+    return `$${len(val)}\r\n${val}\r\n`
+}
+
+export fn encode_command(args: List<string>) -> string {
+    let mut out = `*${args.len()}\r\n`
+    let mut i = 0
+    while i < args.len() {
+        out = out + encode_bulk(args.get(i))
+        i = i + 1
+    }
+    return out
+}
+
+export fn resp_get(key: string) -> string {
+    return `*2\r\n$3\r\nGET\r\n${encode_bulk(key)}`
+}
+
+export fn resp_set(key: string, val: string) -> string {
+    return `*3\r\n$3\r\nSET\r\n${encode_bulk(key)}${encode_bulk(val)}`
+}
+
+export fn resp_del(key: string) -> string {
+    return `*2\r\n$3\r\nDEL\r\n${encode_bulk(key)}`
+}
+
+/// Decode a RESP simple string (`+`), error (`-`), integer (`:`), or bulk string (`$`).
+export fn decode_reply(raw: string) -> string {
+    if len(raw) == 0 { return "" }
+    let crlf = find(raw, "\r\n")
+    if crlf < 0 { return raw }
+    let head = sub(raw, 0, crlf)
+    if starts_with(head, "+") || starts_with(head, "-") || starts_with(head, ":") {
+        return sub(head, 1, len(head))
+    }
+    if starts_with(head, "$") {
+        let blen = parse_i64(sub(head, 1, len(head)))
+        if blen < 0 { return "" }
+        let start = crlf + 2
+        if start + blen <= len(raw) {
+            return sub(raw, start, start + blen)
+        }
+    }
+    return raw
+}
+
+export fn redis_connect(host: string, port: i32) -> i32 needs { Net } {
+    return connect(host, port)
+}
+
+export fn redis_exec(fd: i32, wire_cmd: string) -> string needs { Net } {
+    let sent = send(fd, wire_cmd)
+    if sent < 0 { return "" }
+    return decode_reply(recv(fd))
+}
+
+export fn redis_ping(fd: i32) -> string needs { Net } {
+    return redis_exec(fd, resp_ping())
+}
+
+export fn redis_set(fd: i32, key: string, val: string) -> string needs { Net } {
+    return redis_exec(fd, resp_set(key, val))
+}
+
+export fn redis_get(fd: i32, key: string) -> string needs { Net } {
+    return redis_exec(fd, resp_get(key))
+}
+
+export fn redis_close(fd: i32) -> i32 needs { Net } {
+    return close(fd)
 }

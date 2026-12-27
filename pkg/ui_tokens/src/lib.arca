@@ -1,4 +1,21 @@
-/// Pure sans-I/O UI design tokens (`caps = []`).
+/// Pure sans-I/O UI design token palettes (Dark, Light, High-Contrast) & scales (`caps = []`).
+
+export struct Palette {
+    bg_app: i64,
+    bg_surface: i64,
+    bg_elevated: i64,
+    bg_hover: i64,
+    border_subtle: i64,
+    border_strong: i64,
+    text_primary: i64,
+    text_secondary: i64,
+    text_muted: i64,
+    accent: i64,
+    accent_hover: i64,
+    danger: i64,
+    success: i64,
+    warning: i64
+}
 
 /// Standard spacing scale in logical pixels (step 0..6 -> 0, 4, 8, 12, 16, 24, 32).
 export fn space(step: i64) -> i64 {
@@ -17,4 +34,52 @@ export fn radius(size: i64) -> i64 {
     if size == 1 { return 4 }
     if size == 2 { return 8 }
     return 12
+}
+
+export fn font_size_px(step: i64) -> f64 {
+    if step <= 0 { return 10.0 }
+    if step == 1 { return 11.5 }
+    if step == 2 { return 13.0 }
+    if step == 3 { return 15.0 }
+    if step == 4 { return 18.0 }
+    if step == 5 { return 22.0 }
+    return 28.0
+}
+
+export fn dark_palette() -> Palette {
+    return Palette {
+        bg_app: 0x0f0f12ff,
+        bg_surface: 0x16161aff,
+        bg_elevated: 0x1e1e24ff,
+        bg_hover: 0x26262eff,
+        border_subtle: 0x2a2a33ff,
+        border_strong: 0x3c3c48ff,
+        text_primary: 0xf4f4f6ff,
+        text_secondary: 0xb4b4c0ff,
+        text_muted: 0x767686ff,
+        accent: 0x6366f1ff,
+        accent_hover: 0x818cf8ff,
+        danger: 0xef4444ff,
+        success: 0x22c55eff,
+        warning: 0xf59e0bff
+    }
+}
+
+export fn light_palette() -> Palette {
+    return Palette {
+        bg_app: 0xf8f9fbff,
+        bg_surface: 0xffffffff,
+        bg_elevated: 0xf1f3f7ff,
+        bg_hover: 0xe6e9f0ff,
+        border_subtle: 0xdde1eaff,
+        border_strong: 0xbec5d4ff,
+        text_primary: 0x111827ff,
+        text_secondary: 0x4b5563ff,
+        text_muted: 0x6b7280ff,
+        accent: 0x4f46e5ff,
+        accent_hover: 0x4338caff,
+        danger: 0xdc2626ff,
+        success: 0x16a34aff,
+        warning: 0xd97706ff
+    }
 }

@@ -1,6 +1,43 @@
 /// Network transport adapter for `pkg/http` (`caps = ["Net", "Clock"]`).
 
+import { connect, send, recv, close } from "std/net"
+import { now_ms } from "std/time"
+import { build_request } from "http"
+
 /// Format a bind address string `host:port`.
 export fn bind_addr(host: string, port: i64) -> string needs { Net } {
     return `${host}:${port}`
+}
+
+export struct HttpFetchResult {
+    raw_response: string,
+    elapsed_ms: i64,
+    ok: bool
+}
+
+/// Perform a real HTTP/1.1 TCP request and return the raw response plus elapsed time.
+export fn fetch_raw(host: string, port: i32, method: string, path: string, body: string, content_type: string) -> HttpFetchResult needs { Net, Clock } {
+    let t0 = now_ms()
+    let fd = connect(host, port)
+    if fd < 0 {
+        return HttpFetchResult { raw_response: "", elapsed_ms: now_ms() - t0, ok: false }
+    }
+    let req = build_request(method, host, path, body, content_type)
+    let sent = send(fd, req)
+    if sent < 0 {
+        close(fd)
+        return HttpFetchResult { raw_response: "", elapsed_ms: now_ms() - t0, ok: false }
+    }
+    let mut resp = ""
+    let mut chunk = recv(fd)
+    while chunk != "" {
+        resp = resp + chunk
+        chunk = recv(fd)
+    }
+    close(fd)
+    return HttpFetchResult { raw_response: resp, elapsed_ms: now_ms() - t0, ok: true }
+}
+
+export fn get_raw(host: string, port: i32, path: string) -> HttpFetchResult needs { Net, Clock } {
+    return fetch_raw(host, port, "GET", path, "", "")
 }

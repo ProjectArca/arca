@@ -1,5 +1,139 @@
-/// Pure sans-I/O bounded LRU/TinyLFU cache helpers (`caps = []`).
+/// Pure sans-I/O bounded LRU cache (`caps = []`).
+/// Tracks insertion/access recency, hit/miss counters, and eviction.
 
+import { List } from "std/list"
+import { Dict } from "std/dict"
+
+export struct CacheEntry {
+    key: string,
+    val: string,
+    stamp: i64
+}
+
+export struct LruCache {
+    cap: i64,
+    clock: i64,
+    hits: i64,
+    misses: i64,
+    evictions: i64,
+    entries: List<CacheEntry>,
+    index: Dict<i64>
+}
+
+/// Returns true when inserting into a cache of size `len` requires evicting an entry.
 export fn should_evict(len: i64, cap: i64) -> bool {
     return len >= cap
+}
+
+export fn lru_new(cap: i64) -> LruCache {
+    let real_cap = if cap < 1 { 1 } else { cap }
+    return LruCache {
+        cap: real_cap,
+        clock: 0,
+        hits: 0,
+        misses: 0,
+        evictions: 0,
+        entries: List<CacheEntry>.new(),
+        index: Dict<i64>.new()
+    }
+}
+
+export fn lru_len(c: LruCache) -> i64 {
+    return c.entries.len()
+}
+
+export fn lru_contains(c: LruCache, key: string) -> bool {
+    return c.index.has(key)
+}
+
+export fn lru_get(c: LruCache, key: string) -> string {
+    if !c.index.has(key) {
+        c.misses = c.misses + 1
+        return ""
+    }
+    let idx = c.index.get(key)
+    let e = c.entries.get(idx)
+    c.clock = c.clock + 1
+    c.hits = c.hits + 1
+    c.entries.set(idx, CacheEntry { key: e.key, val: e.val, stamp: c.clock })
+    return e.val
+}
+
+fn lru_rebuild_index(c: LruCache) {
+    c.index.clear()
+    let n = c.entries.len()
+    let mut i = 0
+    while i < n {
+        let e = c.entries.get(i)
+        c.index.set(e.key, i)
+        i = i + 1
+    }
+}
+
+export fn lru_evict_oldest(c: LruCache) -> string {
+    let n = c.entries.len()
+    if n == 0 {
+        return ""
+    }
+    let mut oldest_idx = 0
+    let mut oldest_stamp = c.entries.get(0).stamp
+    let mut i = 1
+    while i < n {
+        let s = c.entries.get(i).stamp
+        if s < oldest_stamp {
+            oldest_stamp = s
+            oldest_idx = i
+        }
+        i = i + 1
+    }
+    let victim = c.entries.get(oldest_idx).key
+    c.entries.remove(oldest_idx)
+    c.evictions = c.evictions + 1
+    lru_rebuild_index(c)
+    return victim
+}
+
+export fn lru_set(c: LruCache, key: string, val: string) -> bool {
+    c.clock = c.clock + 1
+    if c.index.has(key) {
+        let idx = c.index.get(key)
+        c.entries.set(idx, CacheEntry { key: key, val: val, stamp: c.clock })
+        return false
+    }
+    let mut evicted = false
+    if should_evict(c.entries.len(), c.cap) {
+        lru_evict_oldest(c)
+        evicted = true
+    }
+    let new_idx = c.entries.len()
+    c.entries.push(CacheEntry { key: key, val: val, stamp: c.clock })
+    c.index.set(key, new_idx)
+    return evicted
+}
+
+export fn lru_remove(c: LruCache, key: string) -> bool {
+    if !c.index.has(key) {
+        return false
+    }
+    let idx = c.index.get(key)
+    c.entries.remove(idx)
+    lru_rebuild_index(c)
+    return true
+}
+
+export fn lru_clear(c: LruCache) {
+    c.entries.clear()
+    c.index.clear()
+    c.hits = 0
+    c.misses = 0
+    c.evictions = 0
+    c.clock = 0
+}
+
+export fn lru_hit_rate(c: LruCache) -> f64 {
+    let total = c.hits + c.misses
+    if total == 0 {
+        return 0.0
+    }
+    return to_f64(c.hits) / to_f64(total)
 }

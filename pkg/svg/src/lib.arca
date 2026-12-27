@@ -1,5 +1,39 @@
-/// Pure sans-I/O SVG path/rect builders (`caps = []`).
+/// Pure sans-I/O SVG vector builder & XML-safe shape primitives (`caps = []`).
+
+import { replace } from "std/string"
+
+fn esc(s: string) -> string {
+    return replace(replace(replace(replace(s, "&", "&amp;"), "<", "&lt;"), ">", "&gt;"), "\"", "&quot;")
+}
+
+export fn svg_doc(width: i64, height: i64, body: string) -> string {
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${body}</svg>`
+}
 
 export fn svg_rect(x: i64, y: i64, w: i64, h: i64) -> string {
     return `<rect x="${x}" y="${y}" width="${w}" height="${h}" />`
+}
+
+export fn svg_rect_styled(x: f64, y: f64, w: f64, h: f64, rx: f64, fill: string, stroke: string, stroke_w: f64) -> string {
+    return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="${esc(fill)}" stroke="${esc(stroke)}" stroke-width="${stroke_w}" />`
+}
+
+export fn svg_circle(cx: f64, cy: f64, r: f64, fill: string) -> string {
+    return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${esc(fill)}" />`
+}
+
+export fn svg_line(x1: f64, y1: f64, x2: f64, y2: f64, stroke: string, stroke_w: f64) -> string {
+    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${esc(stroke)}" stroke-width="${stroke_w}" />`
+}
+
+export fn svg_path(d: string, fill: string, stroke: string, stroke_w: f64) -> string {
+    return `<path d="${esc(d)}" fill="${esc(fill)}" stroke="${esc(stroke)}" stroke-width="${stroke_w}" />`
+}
+
+export fn svg_text(x: f64, y: f64, content: string, size: f64, fill: string) -> string {
+    return `<text x="${x}" y="${y}" font-size="${size}" fill="${esc(fill)}">${esc(content)}</text>`
+}
+
+export fn svg_group(transform: string, children: string) -> string {
+    return `<g transform="${esc(transform)}">${children}</g>`
 }

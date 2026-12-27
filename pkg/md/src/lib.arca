@@ -1,11 +1,157 @@
-/// Pure sans-I/O Markdown builders (`caps = []`).
+/// Pure sans-I/O Markdown builder & HTML renderer (`caps = []`).
+
+import { len, sub, find, find_from, split, split_count, starts_with, trim, replace } from "std/string"
 
 /// Format a level-1 Markdown heading.
 export fn h1(text: string) -> string {
     return `# ${text}`
 }
 
+export fn h2(text: string) -> string {
+    return `## ${text}`
+}
+
+export fn h3(text: string) -> string {
+    return `### ${text}`
+}
+
 /// Format a Markdown hyperlink `[label](url)`.
 export fn link(label: string, url: string) -> string {
     return `[${label}](${url})`
+}
+
+export fn code_block(lang: string, body: string) -> string {
+    return "```" + lang + "\n" + body + "\n```"
+}
+
+fn escape_html(s: string) -> string {
+    let a = replace(s, "&", "&amp;")
+    let b = replace(a, "<", "&lt;")
+    return replace(b, ">", "&gt;")
+}
+
+/// Render inline Markdown (`code`, `**bold**`, `*italic*`, `[label](url)`) to HTML.
+export fn render_inline(src: string) -> string {
+    let n = len(src)
+    let mut out = ""
+    let mut i = 0
+    while i < n {
+        let ch = sub(src, i, i + 1)
+        if ch == "`" {
+            let end = find_from(src, "`", i + 1)
+            if end > i {
+                out = out + "<code>" + escape_html(sub(src, i + 1, end)) + "</code>"
+                i = end + 1
+                continue
+            }
+        }
+        if ch == "*" && i + 1 < n && sub(src, i + 1, i + 2) == "*" {
+            let end = find_from(src, "**", i + 2)
+            if end > i + 1 {
+                out = out + "<strong>" + escape_html(sub(src, i + 2, end)) + "</strong>"
+                i = end + 2
+                continue
+            }
+        }
+        if ch == "*" {
+            let end = find_from(src, "*", i + 1)
+            if end > i {
+                out = out + "<em>" + escape_html(sub(src, i + 1, end)) + "</em>"
+                i = end + 1
+                continue
+            }
+        }
+        if ch == "[" {
+            let mid = find_from(src, "](", i + 1)
+            if mid > i {
+                let end = find_from(src, ")", mid + 2)
+                if end > mid {
+                    let lbl = escape_html(sub(src, i + 1, mid))
+                    let url = escape_html(sub(src, mid + 2, end))
+                    out = out + `<a href="${url}">${lbl}</a>`
+                    i = end + 1
+                    continue
+                }
+            }
+        }
+        out = out + escape_html(ch)
+        i = i + 1
+    }
+    return out
+}
+
+/// Render a Markdown document into HTML blocks.
+export fn to_html(doc: string) -> string {
+    let n = split_count(doc, "\n")
+    let mut out = ""
+    let mut in_code = false
+    let mut in_list = false
+    let mut i = 0
+    while i < n {
+        let raw = split(doc, "\n", i)
+        let t = trim(raw)
+        if starts_with(t, "```") {
+            if in_list { out = out + "</ul>\n"; in_list = false }
+            if !in_code {
+                let lang = trim(sub(t, 3, len(t)))
+                if len(lang) > 0 {
+                    out = out + `<pre><code class="lang-${escape_html(lang)}">`
+                } else {
+                    out = out + "<pre><code>"
+                }
+                in_code = true
+            } else {
+                out = out + "</code></pre>\n"
+                in_code = false
+            }
+            i = i + 1
+            continue
+        }
+        if in_code {
+            out = out + escape_html(raw) + "\n"
+            i = i + 1
+            continue
+        }
+        if len(t) == 0 {
+            if in_list { out = out + "</ul>\n"; in_list = false }
+            i = i + 1
+            continue
+        }
+        if starts_with(t, "- ") || starts_with(t, "* ") {
+            if !in_list { out = out + "<ul>\n"; in_list = true }
+            out = out + "<li>" + render_inline(sub(t, 2, len(t))) + "</li>\n"
+            i = i + 1
+            continue
+        }
+        if in_list { out = out + "</ul>\n"; in_list = false }
+        if starts_with(t, "### ") {
+            out = out + "<h3>" + render_inline(sub(t, 4, len(t))) + "</h3>\n"
+        } else if starts_with(t, "## ") {
+            out = out + "<h2>" + render_inline(sub(t, 3, len(t))) + "</h2>\n"
+        } else if starts_with(t, "# ") {
+            out = out + "<h1>" + render_inline(sub(t, 2, len(t))) + "</h1>\n"
+        } else if starts_with(t, "> ") {
+            out = out + "<blockquote>" + render_inline(sub(t, 2, len(t))) + "</blockquote>\n"
+        } else if t == "---" || t == "***" {
+            out = out + "<hr>\n"
+        } else {
+            out = out + "<p>" + render_inline(t) + "</p>\n"
+        }
+        i = i + 1
+    }
+    if in_list { out = out + "</ul>\n" }
+    if in_code { out = out + "</code></pre>\n" }
+    return out
+}
+
+export fn heading_level(line: string) -> i64 {
+    let t = trim(line)
+    let mut lvl = 0
+    while lvl < len(t) && lvl < 6 && sub(t, lvl, lvl + 1) == "#" {
+        lvl = lvl + 1
+    }
+    if lvl > 0 && lvl < len(t) && sub(t, lvl, lvl + 1) == " " {
+        return lvl
+    }
+    return 0
 }

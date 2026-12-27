@@ -1,5 +1,224 @@
-/// Pure sans-I/O JWT header/claim helpers (`caps = []`).
+/// Pure sans-I/O RFC 7519 JWT codec with RFC 4648 base64url, FIPS 180-4 SHA-256 & HMAC-SHA256 (`caps = []`).
+
+import { ByteBuf } from "std/bytes"
+import { List } from "std/list"
+import { get } from "std/json"
+import { len, sub, split, split_count, parse_i64 } from "std/string"
 
 export fn alg_header(alg: string) -> string {
     return `{"alg":"${alg}","typ":"JWT"}`
+}
+
+// --- Base64url (RFC 4648 §5, unpadded) ---
+export fn base64url_encode(data: ByteBuf) -> string {
+    let alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    let n = data.len()
+    let mut out = ""
+    let mut i = 0
+    while i < n {
+        let b0 = data.at(i)
+        let has1 = i + 1 < n
+        let has2 = i + 2 < n
+        let b1 = if has1 { data.at(i + 1) } else { 0 }
+        let b2 = if has2 { data.at(i + 2) } else { 0 }
+        let trip = (b0 << 16) | (b1 << 8) | b2
+        let c0 = (trip >> 18) & 63
+        let c1 = (trip >> 12) & 63
+        let c2 = (trip >> 6) & 63
+        let c3 = trip & 63
+        out = out + sub(alpha, c0, c0 + 1) + sub(alpha, c1, c1 + 1)
+        if has1 { out = out + sub(alpha, c2, c2 + 1) }
+        if has2 { out = out + sub(alpha, c3, c3 + 1) }
+        i = i + 3
+    }
+    return out
+}
+
+fn b64_val(ch: i64) -> i64 {
+    if ch >= 65 && ch <= 90 { return ch - 65 }
+    if ch >= 97 && ch <= 122 { return ch - 71 }
+    if ch >= 48 && ch <= 57 { return ch + 4 }
+    if ch == 45 || ch == 43 { return 62 }
+    if ch == 95 || ch == 47 { return 63 }
+    return -1
+}
+
+export fn base64url_decode(src: string) -> ByteBuf {
+    let raw = ByteBuf.from_str(src)
+    let out = ByteBuf.new()
+    let n = raw.len()
+    let mut i = 0
+    while i < n {
+        let v0 = b64_val(raw.at(i))
+        let v1 = if i + 1 < n { b64_val(raw.at(i + 1)) } else { -1 }
+        let v2 = if i + 2 < n { b64_val(raw.at(i + 2)) } else { -1 }
+        let v3 = if i + 3 < n { b64_val(raw.at(i + 3)) } else { -1 }
+        if v0 < 0 || v1 < 0 { break }
+        out.write_u8((((v0 << 2) | (v1 >> 4)) & 255))
+        if v2 >= 0 {
+            out.write_u8((((v1 << 4) | (v2 >> 2)) & 255))
+            if v3 >= 0 {
+                out.write_u8((((v2 << 6) | v3) & 255))
+            }
+        }
+        i = i + 4
+    }
+    return out
+}
+
+// --- FIPS 180-4 SHA-256 ---
+fn ror32(x: i64, n: i64) -> i64 {
+    let u = x & 4294967295
+    return ((u >> n) | (u << (32 - n))) & 4294967295
+}
+
+fn sha256_k(idx: i64) -> i64 {
+    let ks = List<i64>.new()
+    ks.push(1116352408); ks.push(1899447441); ks.push(3049323471); ks.push(3921009573)
+    ks.push(961987163);  ks.push(1508970993); ks.push(2453635748); ks.push(2870763221)
+    ks.push(3624381080); ks.push(310598401);  ks.push(607225278);  ks.push(1426881987)
+    ks.push(1925078388); ks.push(2162078206); ks.push(2614888103); ks.push(3248222580)
+    ks.push(3835390401); ks.push(4022224774); ks.push(264347078);  ks.push(604807628)
+    ks.push(770255983);  ks.push(1249150122); ks.push(1555081692); ks.push(1996064986)
+    ks.push(2554220882); ks.push(2821834349); ks.push(2952996808); ks.push(3210313671)
+    ks.push(3336571891); ks.push(3584528711); ks.push(113926993);  ks.push(338241895)
+    ks.push(666307205);  ks.push(773529912);  ks.push(1294757372); ks.push(1396182291)
+    ks.push(1695183700); ks.push(1986661051); ks.push(2177026350); ks.push(2456956037)
+    ks.push(2730485921); ks.push(2820302411); ks.push(3259730800); ks.push(3345764771)
+    ks.push(3516065817); ks.push(3600352804); ks.push(4094571909); ks.push(275423344)
+    ks.push(430227734);  ks.push(506948616);  ks.push(659060556);  ks.push(883997877)
+    ks.push(958139571);  ks.push(1322822218); ks.push(1537002063); ks.push(1747873779)
+    ks.push(1955562222); ks.push(2024104815); ks.push(2227730452); ks.push(2361852424)
+    ks.push(2428436474); ks.push(2756734187); ks.push(3204031479); ks.push(3329325298)
+    return ks.get(idx)
+}
+
+export fn sha256(msg: ByteBuf) -> ByteBuf {
+    let mlen = msg.len()
+    let padded = msg.clone()
+    padded.write_u8(128)
+    while (padded.len() % 64) != 56 {
+        padded.write_u8(0)
+    }
+    let bit_len = mlen * 8
+    padded.write_u32_be((bit_len >> 32) & 4294967295)
+    padded.write_u32_be(bit_len & 4294967295)
+
+    let mut h0 = 1779033703
+    let mut h1 = 3144134277
+    let mut h2 = 1013904242
+    let mut h3 = 2773480762
+    let mut h4 = 1359893119
+    let mut h5 = 2600822924
+    let mut h6 = 528734635
+    let mut h7 = 1541459225
+
+    let w = List<i64>.new()
+    let mut zi = 0
+    while zi < 64 { w.push(0); zi = zi + 1 }
+
+    let mut off = 0
+    while off < padded.len() {
+        let mut i = 0
+        while i < 16 {
+            let p = off + i * 4
+            let val = ((padded.at(p)) << 24)
+                | ((padded.at(p + 1)) << 16)
+                | ((padded.at(p + 2)) << 8)
+                | (padded.at(p + 3))
+            w.set(i, val & 4294967295)
+            i = i + 1
+        }
+        while i < 64 {
+            let w15 = w.get(i - 15)
+            let w2 = w.get(i - 2)
+            let s0 = ror32(w15, 7) ^ ror32(w15, 18) ^ (w15 >> 3)
+            let s1 = ror32(w2, 17) ^ ror32(w2, 19) ^ (w2 >> 10)
+            w.set(i, (w.get(i - 16) + s0 + w.get(i - 7) + s1) & 4294967295)
+            i = i + 1
+        }
+        let mut a = h0; let mut b = h1; let mut c = h2; let mut d = h3
+        let mut e = h4; let mut f = h5; let mut g = h6; let mut h = h7
+        i = 0
+        while i < 64 {
+            let s1 = ror32(e, 6) ^ ror32(e, 11) ^ ror32(e, 25)
+            let ch = (e & f) ^ (((e ^ 4294967295) & g) & 4294967295)
+            let temp1 = (h + s1 + ch + sha256_k(i) + w.get(i)) & 4294967295
+            let s0 = ror32(a, 2) ^ ror32(a, 13) ^ ror32(a, 22)
+            let maj = (a & b) ^ (a & c) ^ (b & c)
+            let temp2 = (s0 + maj) & 4294967295
+            h = g; g = f; f = e; e = (d + temp1) & 4294967295
+            d = c; c = b; b = a; a = (temp1 + temp2) & 4294967295
+            i = i + 1
+        }
+        h0 = (h0 + a) & 4294967295; h1 = (h1 + b) & 4294967295
+        h2 = (h2 + c) & 4294967295; h3 = (h3 + d) & 4294967295
+        h4 = (h4 + e) & 4294967295; h5 = (h5 + f) & 4294967295
+        h6 = (h6 + g) & 4294967295; h7 = (h7 + h) & 4294967295
+        off = off + 64
+    }
+
+    let out = ByteBuf.new()
+    out.write_u32_be(h0); out.write_u32_be(h1); out.write_u32_be(h2); out.write_u32_be(h3)
+    out.write_u32_be(h4); out.write_u32_be(h5); out.write_u32_be(h6); out.write_u32_be(h7)
+    return out
+}
+
+/// RFC 2104 HMAC-SHA256.
+export fn hmac_sha256(key: ByteBuf, msg: ByteBuf) -> ByteBuf {
+    let k = if key.len() > 64 { sha256(key) } else { key.clone() }
+    let ipad = ByteBuf.new()
+    let opad = ByteBuf.new()
+    let mut i = 0
+    while i < 64 {
+        let kb = if i < k.len() { k.at(i) } else { 0 }
+        ipad.write_u8((kb ^ 54))
+        opad.write_u8((kb ^ 92))
+        i = i + 1
+    }
+    ipad.append(msg)
+    let inner = sha256(ipad)
+    opad.append(inner)
+    return sha256(opad)
+}
+
+/// Sign a JSON payload string into a real RFC 7519 HS256 JWT (`header.payload.sig`).
+export fn sign_hs256(payload_json: string, secret: string) -> string {
+    let h_b64 = base64url_encode(ByteBuf.from_str(alg_header("HS256")))
+    let p_b64 = base64url_encode(ByteBuf.from_str(payload_json))
+    let signing_input = `${h_b64}.${p_b64}`
+    let sig = hmac_sha256(ByteBuf.from_str(secret), ByteBuf.from_str(signing_input))
+    return `${signing_input}.${base64url_encode(sig)}`
+}
+
+/// Verify an HS256 JWT signature in constant time.
+export fn verify_hs256(token: string, secret: string) -> bool {
+    if split_count(token, ".") != 3 { return false }
+    let h_b64 = split(token, ".", 0)
+    let p_b64 = split(token, ".", 1)
+    let s_b64 = split(token, ".", 2)
+    let signing_input = `${h_b64}.${p_b64}`
+    let expected = base64url_encode(hmac_sha256(ByteBuf.from_str(secret), ByteBuf.from_str(signing_input)))
+    if len(expected) != len(s_b64) { return false }
+    let eb = ByteBuf.from_str(expected)
+    let sb = ByteBuf.from_str(s_b64)
+    let mut diff = 0
+    let mut i = 0
+    while i < eb.len() {
+        diff = diff | ((eb.at(i)) ^ (sb.at(i)))
+        i = i + 1
+    }
+    return diff == 0
+}
+
+export fn decode_payload(token: string) -> string {
+    if split_count(token, ".") != 3 { return "" }
+    return base64url_decode(split(token, ".", 1)).to_str()
+}
+
+export fn is_expired(token: string, now_unix_sec: i64) -> bool {
+    let payload = decode_payload(token)
+    let exp_s = get(payload, "exp")
+    if len(exp_s) == 0 { return false }
+    return now_unix_sec >= parse_i64(exp_s)
 }

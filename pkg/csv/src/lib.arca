@@ -1,11 +1,106 @@
-/// Pure sans-I/O CSV formatting helpers.
+/// Pure sans-I/O RFC 4180 CSV parser & writer (`caps = []`).
 
-/// Wrap a CSV field in double quotes.
+import { List } from "std/list"
+import { len, sub, replace, contains, split_count, split } from "std/string"
+
+/// Wrap a CSV field in double quotes, escaping internal `"` as `""`.
 export fn quote_field(field: string) -> string {
-    return `"${field}"`
+    let escaped = replace(field, "\"", "\"\"")
+    return `"${escaped}"`
+}
+
+/// Escape a CSV field only when it contains comma, quote, or newline.
+export fn escape_field(field: string) -> string {
+    if contains(field, ",") || contains(field, "\"") || contains(field, "\n") || contains(field, "\r") {
+        return quote_field(field)
+    }
+    return field
 }
 
 /// Join two CSV cells with a comma.
 export fn join2(a: string, b: string) -> string {
     return `${a},${b}`
+}
+
+/// Join a list of CSV cells into a single RFC 4180 line.
+export fn format_row(fields: List<string>) -> string {
+    let n = fields.len()
+    let mut out = ""
+    let mut i = 0
+    while i < n {
+        if i > 0 { out = out + "," }
+        out = out + escape_field(fields.get(i))
+        i = i + 1
+    }
+    return out
+}
+
+/// Parse a single RFC 4180 CSV line supporting quoted fields and `""` escapes.
+export fn parse_row(line: string) -> List<string> {
+    let out = List<string>.new()
+    let n = len(line)
+    let mut i = 0
+    let mut cur = ""
+    let mut in_quotes = false
+    while i < n {
+        let ch = sub(line, i, i + 1)
+        if in_quotes {
+            if ch == "\"" {
+                if i + 1 < n && sub(line, i + 1, i + 2) == "\"" {
+                    cur = cur + "\""
+                    i = i + 2
+                    continue
+                }
+                in_quotes = false
+                i = i + 1
+                continue
+            }
+            cur = cur + ch
+            i = i + 1
+            continue
+        }
+        if ch == "\"" && len(cur) == 0 {
+            in_quotes = true
+            i = i + 1
+            continue
+        }
+        if ch == "," {
+            out.push(cur)
+            cur = ""
+            i = i + 1
+            continue
+        }
+        if ch == "\r" {
+            i = i + 1
+            continue
+        }
+        cur = cur + ch
+        i = i + 1
+    }
+    out.push(cur)
+    return out
+}
+
+/// Parse a multi-line CSV document into rows.
+export fn parse_table(text: string) -> List<List<string>> {
+    let rows = List<List<string>>.new()
+    let n = split_count(text, "\n")
+    let mut i = 0
+    while i < n {
+        let line = split(text, "\n", i)
+        if len(line) > 0 && line != "\r" {
+            rows.push(parse_row(line))
+        }
+        i = i + 1
+    }
+    return rows
+}
+
+/// Extract a single cell `(row_idx, col_idx)` from a CSV document.
+export fn cell_at(text: string, row_idx: i64, col_idx: i64) -> string {
+    let rows = parse_table(text)
+    if row_idx < 0 || row_idx >= rows.len() { return "" }
+    let r = rows.get(row_idx)
+    if col_idx < 0 || col_idx >= r.len() { return "" }
+    return r.get(col_idx)
 }

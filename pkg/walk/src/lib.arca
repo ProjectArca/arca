@@ -1,5 +1,55 @@
-/// Directory walker respecting .gitignore (`caps = ["Fs"]`).
+/// Recursive directory walker with ignore rules & extension filtering (`caps = ["Fs"]`).
+
+import { List } from "std/list"
+import { is_dir, list_dir } from "std/fs"
+import { join, filename, extension } from "std/path"
+import { len, split, split_count, starts_with } from "std/string"
 
 export fn is_hidden(name: string) -> bool {
-    return name == ".git"
+    return name == ".git" || starts_with(name, ".")
+}
+
+export fn is_ignored_dir(name: string) -> bool {
+    return name == ".git" || name == "node_modules" || name == "target" || name == "dist" || name == "__pycache__"
+}
+
+fn walk_rec(dir: string, max_depth: i64, depth: i64, skip_hidden: bool, ext_filter: string, out: List<string>) needs { Fs } {
+    if depth > max_depth { return }
+    let listing = list_dir(dir)
+    if len(listing) == 0 { return }
+    let count = split_count(listing, "\n")
+    let mut i = 0
+    while i < count {
+        let entry = split(listing, "\n", i)
+        if len(entry) == 0 || entry == "." || entry == ".." {
+            i = i + 1
+            continue
+        }
+        let base = filename(entry)
+        if (skip_hidden && is_hidden(base)) || is_ignored_dir(base) {
+            i = i + 1
+            continue
+        }
+        let full = join(dir, entry)
+        if is_dir(full) {
+            walk_rec(full, max_depth, depth + 1, skip_hidden, ext_filter, out)
+        } else {
+            if len(ext_filter) == 0 || extension(full) == ext_filter {
+                out.push(full)
+            }
+        }
+        i = i + 1
+    }
+}
+
+export fn walk_files(root: string, max_depth: i64, skip_hidden: bool) -> List<string> needs { Fs } {
+    let out = List<string>.new()
+    walk_rec(root, max_depth, 0, skip_hidden, "", out)
+    return out
+}
+
+export fn walk_by_ext(root: string, ext: string, max_depth: i64) -> List<string> needs { Fs } {
+    let out = List<string>.new()
+    walk_rec(root, max_depth, 0, true, ext, out)
+    return out
 }

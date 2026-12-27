@@ -157,9 +157,23 @@ impl<'a> Lexer<'a> {
                             'n' => s.push('\n'),
                             't' => s.push('\t'),
                             'r' => s.push('\r'),
+                            'e' => s.push('\x1b'),
                             '\\' => s.push('\\'),
                             '"' => s.push('"'),
                             '0' => s.push('\0'),
+                            'x' => {
+                                let d1 = self.next_char();
+                                let d2 = self.next_char();
+                                if let (Some(h1), Some(h2)) = (d1, d2) {
+                                    if let (Some(v1), Some(v2)) = (h1.to_digit(16), h2.to_digit(16)) {
+                                        s.push((v1 * 16 + v2) as u8 as char);
+                                    } else {
+                                        return TokenKind::Error("Invalid \\xHH hex escape in string".into());
+                                    }
+                                } else {
+                                    return TokenKind::Error("Unterminated \\xHH escape in string".into());
+                                }
+                            }
                             other => s.push(other),
                         }
                     } else {
@@ -194,8 +208,22 @@ impl<'a> Lexer<'a> {
                         'n' => lit.push('\n'),
                         't' => lit.push('\t'),
                         'r' => lit.push('\r'),
+                        'e' => lit.push('\x1b'),
                         '0' => lit.push('\0'),
                         '"' => lit.push('"'),
+                        'x' => {
+                            let d1 = self.next_char();
+                            let d2 = self.next_char();
+                            if let (Some(h1), Some(h2)) = (d1, d2) {
+                                if let (Some(v1), Some(v2)) = (h1.to_digit(16), h2.to_digit(16)) {
+                                    lit.push((v1 * 16 + v2) as u8 as char);
+                                } else {
+                                    return TokenKind::Error("Invalid \\xHH hex escape in template literal".into());
+                                }
+                            } else {
+                                return TokenKind::Error("Unterminated \\xHH escape in template literal".into());
+                            }
+                        }
                         other => lit.push(other),
                     }
                 }

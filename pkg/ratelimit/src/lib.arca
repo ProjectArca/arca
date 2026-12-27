@@ -1,7 +1,90 @@
-/// Pure sans-I/O token-bucket rate limiter (`caps = []`).
+/// Pure sans-I/O token-bucket & sliding-window rate limiters (`caps = []`).
+
+import { List } from "std/list"
+
+export struct TokenBucket {
+    cap: i64,
+    tokens: i64,
+    refill_per_sec: i64,
+    last_ms: i64
+}
+
+export struct SlidingWindow {
+    window_ms: i64,
+    max_requests: i64,
+    timestamps: List<i64>
+}
 
 export fn refill_tokens(current: i64, cap: i64, added: i64) -> i64 {
     let next = current + added
     if next > cap { return cap }
+    if next < 0 { return 0 }
     return next
+}
+
+export fn bucket_new(cap: i64, refill_per_sec: i64, now_ms: i64) -> TokenBucket {
+    let c = if cap < 1 { 1 } else { cap }
+    return TokenBucket {
+        cap: c,
+        tokens: c,
+        refill_per_sec: if refill_per_sec < 0 { 0 } else { refill_per_sec },
+        last_ms: now_ms
+    }
+}
+
+export fn bucket_refill(b: TokenBucket, now_ms: i64) {
+    if now_ms <= b.last_ms { return }
+    let elapsed = now_ms - b.last_ms
+    let added = (elapsed * b.refill_per_sec) / 1000
+    if added > 0 {
+        b.tokens = refill_tokens(b.tokens, b.cap, added)
+        b.last_ms = now_ms
+    }
+}
+
+export fn bucket_allow(b: TokenBucket, cost: i64, now_ms: i64) -> bool {
+    bucket_refill(b, now_ms)
+    if cost <= 0 { return true }
+    if b.tokens >= cost {
+        b.tokens = b.tokens - cost
+        return true
+    }
+    return false
+}
+
+export fn bucket_retry_after_ms(b: TokenBucket, cost: i64) -> i64 {
+    if b.tokens >= cost || b.refill_per_sec <= 0 { return 0 }
+    let deficit = cost - b.tokens
+    return (deficit * 1000 + b.refill_per_sec - 1) / b.refill_per_sec
+}
+
+export fn window_new(window_ms: i64, max_requests: i64) -> SlidingWindow {
+    return SlidingWindow {
+        window_ms: if window_ms < 1 { 1 } else { window_ms },
+        max_requests: if max_requests < 1 { 1 } else { max_requests },
+        timestamps: List<i64>.new()
+    }
+}
+
+fn window_prune(w: SlidingWindow, now_ms: i64) {
+    let cutoff = now_ms - w.window_ms
+    while !w.timestamps.is_empty() && w.timestamps.get(0) <= cutoff {
+        w.timestamps.remove(0)
+    }
+}
+
+export fn window_allow(w: SlidingWindow, now_ms: i64) -> bool {
+    window_prune(w, now_ms)
+    if w.timestamps.len() >= w.max_requests {
+        return false
+    }
+    w.timestamps.push(now_ms)
+    return true
+}
+
+export fn window_remaining(w: SlidingWindow, now_ms: i64) -> i64 {
+    window_prune(w, now_ms)
+    let rem = w.max_requests - w.timestamps.len()
+    if rem < 0 { return 0 }
+    return rem
 }

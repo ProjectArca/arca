@@ -1,5 +1,51 @@
-/// Pure sans-I/O TLS 1.3 handshake state helpers (`caps = []`).
+/// Pure sans-I/O TLS 1.3 record framing, cipher suite table & PEM detector (`caps = []`).
+
+import { ByteBuf } from "std/bytes"
+import { contains } from "std/string"
 
 export fn tls_version_hex() -> i64 {
-    return 772
+    return 772 // 0x0304 (TLS 1.3)
+}
+
+export fn record_header_len() -> i64 {
+    return 5
+}
+
+export fn cipher_suite_name(id: i64) -> string {
+    if id == 4865 { return "TLS_AES_128_GCM_SHA256" }
+    if id == 4866 { return "TLS_AES_256_GCM_SHA384" }
+    if id == 4867 { return "TLS_CHACHA20_POLY1305_SHA256" }
+    return `UNKNOWN(0x${id})`
+}
+
+/// Build a 5-byte TLS record header (`content_type`, `legacy_version=0x0303`, `length`).
+export fn encode_record(content_type: i64, payload: ByteBuf) -> ByteBuf {
+    let out = ByteBuf.new()
+    out.write_u8((content_type & 255))
+    out.write_u8(3) // legacy major = 3
+    out.write_u8(3) // legacy minor = 3 (0x0303 for TLS 1.2/1.3 record layer)
+    out.write_u16_be(payload.len())
+    out.append(payload)
+    return out
+}
+
+export fn record_content_type(buf: ByteBuf) -> i64 {
+    if buf.len() < 5 { return -1 }
+    return buf.at(0)
+}
+
+export fn record_payload_len(buf: ByteBuf) -> i64 {
+    if buf.len() < 5 { return 0 }
+    return ((buf.at(3)) << 8) | (buf.at(4))
+}
+
+export fn is_pem_cert(text: string) -> bool {
+    return contains(text, "-----BEGIN CERTIFICATE-----")
+        && contains(text, "-----END CERTIFICATE-----")
+}
+
+export fn is_pem_private_key(text: string) -> bool {
+    return contains(text, "-----BEGIN PRIVATE KEY-----")
+        || contains(text, "-----BEGIN EC PRIVATE KEY-----")
+        || contains(text, "-----BEGIN RSA PRIVATE KEY-----")
 }

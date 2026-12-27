@@ -1,11 +1,119 @@
-/// Pure sans-I/O TOML formatting helpers.
+/// Pure sans-I/O TOML parser & serializer (`caps = []`).
+/// Supports sections (`[table]`), comments (`#`), strings, ints, bools, and flat key lookup.
+
+import { Dict } from "std/dict"
+import { len, sub, find, trim, split, split_count, starts_with, ends_with, replace, parse_i64 } from "std/string"
 
 /// Format a TOML `[section]` header.
 export fn section(name: string) -> string {
     return `[${name}]`
 }
 
-/// Format a TOML `key = "value"` string entry.
+/// Format a TOML `key = "value"` string entry with escaping.
 export fn kv_string(key: string, value: string) -> string {
-    return `${key} = "${value}"`
+    let esc = replace(replace(value, "\\", "\\\\"), "\"", "\\\"")
+    return `${key} = "${esc}"`
+}
+
+export fn kv_int(key: string, value: i64) -> string {
+    return `${key} = ${value}`
+}
+
+export fn kv_bool(key: string, value: bool) -> string {
+    return `${key} = ${if value { "true" } else { "false" }}`
+}
+
+fn strip_comment(line: string) -> string {
+    let n = len(line)
+    let mut in_dq = false
+    let mut in_sq = false
+    let mut i = 0
+    while i < n {
+        let ch = sub(line, i, i + 1)
+        if ch == "\"" && !in_sq {
+            if i == 0 || sub(line, i - 1, i) != "\\" {
+                in_dq = !in_dq
+            }
+        } else if ch == "'" && !in_dq {
+            in_sq = !in_sq
+        } else if ch == "#" && !in_dq && !in_sq {
+            return sub(line, 0, i)
+        }
+        i = i + 1
+    }
+    return line
+}
+
+fn unquote_toml(val: string) -> string {
+    let t = trim(val)
+    let n = len(t)
+    if n >= 2 && starts_with(t, "\"") && ends_with(t, "\"") {
+        let inner = sub(t, 1, n - 1)
+        return replace(replace(replace(inner, "\\n", "\n"), "\\\"", "\""), "\\\\", "\\")
+    }
+    if n >= 2 && starts_with(t, "'") && ends_with(t, "'") {
+        return sub(t, 1, n - 1)
+    }
+    return t
+}
+
+/// Parse a TOML document into a flat `Dict<string>` keyed by `section.key` (or `key` at root).
+export fn parse_flat(doc: string) -> Dict<string> {
+    let out = Dict<string>.new()
+    let mut cur_sec = ""
+    let count = split_count(doc, "\n")
+    let mut i = 0
+    while i < count {
+        let raw = trim(strip_comment(split(doc, "\n", i)))
+        if len(raw) == 0 {
+            i = i + 1
+            continue
+        }
+        if starts_with(raw, "[") && ends_with(raw, "]") {
+            cur_sec = trim(sub(raw, 1, len(raw) - 1))
+            i = i + 1
+            continue
+        }
+        let eq = find(raw, "=")
+        if eq > 0 {
+            let k = trim(sub(raw, 0, eq))
+            let v = unquote_toml(sub(raw, eq + 1, len(raw)))
+            let full_k = if len(cur_sec) > 0 { `${cur_sec}.${k}` } else { k }
+            out.set(full_k, v)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+export fn get(doc: string, sec: string, key: string) -> string {
+    let tbl = parse_flat(doc)
+    let full_k = if len(sec) > 0 { `${sec}.${key}` } else { key }
+    if !tbl.has(full_k) { return "" }
+    return tbl.get(full_k)
+}
+
+export fn get_i64(doc: string, sec: string, key: string, default_val: i64) -> i64 {
+    let v = get(doc, sec, key)
+    if len(v) == 0 { return default_val }
+    return parse_i64(v)
+}
+
+export fn get_bool(doc: string, sec: string, key: string, default_val: bool) -> bool {
+    let v = get(doc, sec, key)
+    if v == "true" { return true }
+    if v == "false" { return false }
+    return default_val
+}
+
+export fn has_section(doc: string, sec: string) -> bool {
+    let target = `[${trim(sec)}]`
+    let count = split_count(doc, "\n")
+    let mut i = 0
+    while i < count {
+        let raw = trim(strip_comment(split(doc, "\n", i)))
+        if raw == target { return true }
+        i = i + 1
+    }
+    return false
 }

@@ -1,5 +1,106 @@
-/// Pure sans-I/O CBOR major-type encoder helpers (`caps = []`).
+/// Pure sans-I/O RFC 8949 CBOR binary encoder & decoder (`caps = []`).
+
+import { ByteBuf } from "std/bytes"
 
 export fn major_header(major: i64, info: i64) -> i64 {
     return major * 32 + info
+}
+
+export fn encode_arg(out: ByteBuf, major: i64, val: i64) {
+    if val < 24 {
+        out.write_u8(major_header(major, val))
+    } else if val < 256 {
+        out.write_u8(major_header(major, 24))
+        out.write_u8(val)
+    } else if val < 65536 {
+        out.write_u8(major_header(major, 25))
+        out.write_u16_be(val)
+    } else {
+        out.write_u8(major_header(major, 26))
+        out.write_u32_be(val)
+    }
+}
+
+export fn encode_int(out: ByteBuf, val: i64) {
+    if val >= 0 {
+        encode_arg(out, 0, val)
+    } else {
+        encode_arg(out, 1, -1 - val)
+    }
+}
+
+export fn encode_text(out: ByteBuf, text: string) {
+    let raw = ByteBuf.from_str(text)
+    encode_arg(out, 3, raw.len())
+    out.append(raw)
+}
+
+export fn encode_bytes(out: ByteBuf, data: ByteBuf) {
+    encode_arg(out, 2, data.len())
+    out.append(data)
+}
+
+export fn encode_array_header(out: ByteBuf, count: i64) {
+    encode_arg(out, 4, count)
+}
+
+export fn encode_map_header(out: ByteBuf, pairs: i64) {
+    encode_arg(out, 5, pairs)
+}
+
+export fn encode_bool(out: ByteBuf, val: bool) {
+    out.write_u8(if val { 245 } else { 244 })
+}
+
+export fn encode_null(out: ByteBuf) {
+    out.write_u8(246)
+}
+
+export fn decode_major(buf: ByteBuf, off: i64) -> i64 {
+    if off >= buf.len() { return -1 }
+    return (buf.at(off)) >> 5
+}
+
+export fn decode_arg(buf: ByteBuf, off: i64) -> i64 {
+    if off >= buf.len() { return 0 }
+    let info = (buf.at(off)) & 31
+    if info < 24 { return info }
+    if info == 24 && off + 1 < buf.len() { return buf.at(off + 1) }
+    if info == 25 && off + 2 < buf.len() {
+        return ((buf.at(off + 1)) << 8) | (buf.at(off + 2))
+    }
+    if info == 26 && off + 4 < buf.len() {
+        return ((buf.at(off + 1)) << 24)
+            | ((buf.at(off + 2)) << 16)
+            | ((buf.at(off + 3)) << 8)
+            | (buf.at(off + 4))
+    }
+    return 0
+}
+
+export fn header_size(buf: ByteBuf, off: i64) -> i64 {
+    if off >= buf.len() { return 0 }
+    let info = (buf.at(off)) & 31
+    if info < 24 { return 1 }
+    if info == 24 { return 2 }
+    if info == 25 { return 3 }
+    if info == 26 { return 5 }
+    if info == 27 { return 9 }
+    return 1
+}
+
+export fn decode_int(buf: ByteBuf, off: i64) -> i64 {
+    let major = decode_major(buf, off)
+    let arg = decode_arg(buf, off)
+    if major == 1 { return -1 - arg }
+    return arg
+}
+
+export fn decode_text(buf: ByteBuf, off: i64) -> string {
+    if decode_major(buf, off) != 3 { return "" }
+    let hlen = header_size(buf, off)
+    let tlen = decode_arg(buf, off)
+    let start = off + hlen
+    if start + tlen > buf.len() { return "" }
+    return buf.slice(start, start + tlen).to_str()
 }

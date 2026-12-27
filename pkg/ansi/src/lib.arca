@@ -1,11 +1,65 @@
-/// Pure sans-I/O ANSI escape sequence builders (`caps = []`).
+/// Pure sans-I/O ANSI SGR/CSI escape sequence builder, stripper & visible-width calculator (`caps = []`).
+
+import { ByteBuf } from "std/bytes"
+import { sub } from "std/string"
+
+export fn reset() -> string { return "\x1b[0m" }
+export fn bold(text: string) -> string { return `\x1b[1m${text}\x1b[0m` }
+export fn dim(text: string) -> string { return `\x1b[2m${text}\x1b[0m` }
+export fn italic(text: string) -> string { return `\x1b[3m${text}\x1b[0m` }
+export fn underline(text: string) -> string { return `\x1b[4m${text}\x1b[0m` }
 
 /// Build an SGR foreground color sequence (`\x1b[38;5;<n>m`).
 export fn fg_256(code: i64, text: string) -> string {
     return `\x1b[38;5;${code}m${text}\x1b[0m`
 }
 
+export fn bg_256(code: i64, text: string) -> string {
+    return `\x1b[48;5;${code}m${text}\x1b[0m`
+}
+
+export fn fg_rgb(r: i64, g: i64, b: i64, text: string) -> string {
+    return `\x1b[38;2;${r};${g};${b}m${text}\x1b[0m`
+}
+
+export fn bg_rgb(r: i64, g: i64, b: i64, text: string) -> string {
+    return `\x1b[48;2;${r};${g};${b}m${text}\x1b[0m`
+}
+
 /// Build a cursor-move CSI sequence (`\x1b[<row>;<col>H`).
 export fn move_cursor(row: i64, col: i64) -> string {
     return `\x1b[${row};${col}H`
+}
+
+export fn clear_screen() -> string { return "\x1b[2J\x1b[H" }
+export fn clear_line() -> string { return "\x1b[2K\r" }
+export fn hide_cursor() -> string { return "\x1b[?25l" }
+export fn show_cursor() -> string { return "\x1b[?25h" }
+
+/// Strip all ANSI CSI (`ESC [ ... final`) escape sequences from `text`.
+export fn strip_ansi(text: string) -> string {
+    let buf = ByteBuf.from_str(text)
+    let n = buf.len()
+    let mut out = ""
+    let mut i = 0
+    while i < n {
+        if buf.at(i) == 27 && i + 1 < n && buf.at(i + 1) == 91 {
+            i = i + 2
+            while i < n {
+                let c = buf.at(i)
+                i = i + 1
+                if c >= 64 && c <= 126 {
+                    break
+                }
+            }
+            continue
+        }
+        out = out + sub(text, i, i + 1)
+        i = i + 1
+    }
+    return out
+}
+
+export fn visible_len(text: string) -> i64 {
+    return ByteBuf.from_str(strip_ansi(text)).len()
 }

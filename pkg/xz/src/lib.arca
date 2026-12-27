@@ -1,5 +1,79 @@
-/// Pure sans-I/O XZ/LZMA2 stream helpers (`caps = []`).
+/// Pure sans-I/O XZ container stream header, footer & CRC32 validator/builder (`caps = []`).
+
+import { ByteBuf, crc32 } from "std/bytes"
 
 export fn stream_header_len() -> i64 {
     return 12
+}
+
+export fn stream_footer_len() -> i64 {
+    return 12
+}
+
+fn write_u32_le(buf: ByteBuf, v: i64) {
+    buf.write_u8(v & 255)
+    buf.write_u8((v >> 8) & 255)
+    buf.write_u8((v >> 16) & 255)
+    buf.write_u8((v >> 24) & 255)
+}
+
+fn crc32_i64(buf: ByteBuf) -> i64 {
+    let c = crc32(buf)
+    return c & 4294967295
+}
+
+fn read_u32_le(buf: ByteBuf, off: i64) -> i64 {
+    return (buf.at(off))
+        | ((buf.at(off + 1)) << 8)
+        | ((buf.at(off + 2)) << 16)
+        | ((buf.at(off + 3)) << 24)
+}
+
+/// Build a valid 12-byte XZ stream header with IEEE CRC32 over stream flags (`check_id`: 0=none, 1=CRC32, 4=CRC64, 10=SHA256).
+export fn build_stream_header(check_id: i64) -> ByteBuf {
+    let flags = ByteBuf.new()
+    flags.write_u8(0)
+    flags.write_u8((check_id & 15))
+    let c = crc32_i64(flags)
+
+    let out = ByteBuf.new()
+    // XZ magic: FD 37 7A 58 5A 00
+    out.write_u8(253)
+    out.write_u8(55)
+    out.write_u8(122)
+    out.write_u8(88)
+    out.write_u8(90)
+    out.write_u8(0)
+    out.append(flags)
+    write_u32_le(out, c)
+    return out
+}
+
+export fn is_xz_magic(buf: ByteBuf) -> bool {
+    if buf.len() < 6 { return false }
+    return buf.at(0) == 253 && buf.at(1) == 55 && buf.at(2) == 122
+        && buf.at(3) == 88 && buf.at(4) == 90 && buf.at(5) == 0
+}
+
+export fn verify_stream_header(buf: ByteBuf) -> bool {
+    if buf.len() < 12 || !is_xz_magic(buf) { return false }
+    let flags = buf.slice(6, 8)
+    let expected = crc32_i64(flags)
+    return read_u32_le(buf, 8) == expected
+}
+
+/// Build a valid 12-byte XZ stream footer.
+export fn build_stream_footer(backward_size_bytes: i64, check_id: i64) -> ByteBuf {
+    let stored_bw = (backward_size_bytes / 4) - 1
+    let body = ByteBuf.new()
+    write_u32_le(body, stored_bw)
+    body.write_u8(0)
+    body.write_u8((check_id & 15))
+    let c = crc32_i64(body)
+    let out = ByteBuf.new()
+    write_u32_le(out, c)
+    out.append(body)
+    out.write_u8(89) // 'Y'
+    out.write_u8(90) // 'Z'
+    return out
 }

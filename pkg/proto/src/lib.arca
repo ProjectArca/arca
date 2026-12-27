@@ -1,5 +1,111 @@
-/// Pure sans-I/O Protobuf wire tag helpers (`caps = []`).
+/// Pure sans-I/O Protocol Buffers wire-format encoder & decoder (`caps = []`).
+
+import { ByteBuf } from "std/bytes"
 
 export fn wire_tag(field_num: i64, wire_type: i64) -> i64 {
     return field_num * 8 + wire_type
+}
+
+export fn tag_field_num(tag: i64) -> i64 {
+    return tag >> 3
+}
+
+export fn tag_wire_type(tag: i64) -> i64 {
+    return tag & 7
+}
+
+export fn zigzag_encode(n: i64) -> i64 {
+    return (n << 1) ^ (n >> 63)
+}
+
+export fn zigzag_decode(z: i64) -> i64 {
+    return (z >> 1) ^ (-(z & 1))
+}
+
+export fn write_varint(out: ByteBuf, val: i64) {
+    let mut v = val
+    while v >= 128 || v < 0 {
+        out.write_u8(((v & 127) | 128))
+        v = (v >> 7) & 144115188075855871
+    }
+    out.write_u8((v & 127))
+}
+
+export fn read_varint(buf: ByteBuf, start: i64) -> i64 {
+    let mut res = 0
+    let mut shift = 0
+    let mut i = start
+    while i < buf.len() && shift < 64 {
+        let b = buf.at(i)
+        res = res | ((b & 127) << shift)
+        if (b & 128) == 0 {
+            return res
+        }
+        shift = shift + 7
+        i = i + 1
+    }
+    return res
+}
+
+export fn varint_byte_len(buf: ByteBuf, start: i64) -> i64 {
+    let mut i = start
+    while i < buf.len() {
+        if ((buf.at(i)) & 128) == 0 {
+            return i - start + 1
+        }
+        i = i + 1
+    }
+    return buf.len() - start
+}
+
+export fn encode_varint_field(out: ByteBuf, field_num: i64, val: i64) {
+    write_varint(out, wire_tag(field_num, 0))
+    write_varint(out, val)
+}
+
+export fn encode_sint_field(out: ByteBuf, field_num: i64, val: i64) {
+    write_varint(out, wire_tag(field_num, 0))
+    write_varint(out, zigzag_encode(val))
+}
+
+export fn encode_string_field(out: ByteBuf, field_num: i64, text: string) {
+    let raw = ByteBuf.from_str(text)
+    write_varint(out, wire_tag(field_num, 2))
+    write_varint(out, raw.len())
+    out.append(raw)
+}
+
+export fn encode_bytes_field(out: ByteBuf, field_num: i64, data: ByteBuf) {
+    write_varint(out, wire_tag(field_num, 2))
+    write_varint(out, data.len())
+    out.append(data)
+}
+
+/// Extract the first length-delimited string matching `field_num`, or `""`.
+export fn decode_string_field(buf: ByteBuf, target_field: i64) -> string {
+    let n = buf.len()
+    let mut i = 0
+    while i < n {
+        let tag = read_varint(buf, i)
+        i = i + varint_byte_len(buf, i)
+        let fnum = tag_field_num(tag)
+        let wt = tag_wire_type(tag)
+        if wt == 0 {
+            i = i + varint_byte_len(buf, i)
+        } else if wt == 1 {
+            i = i + 8
+        } else if wt == 2 {
+            let flen = read_varint(buf, i)
+            i = i + varint_byte_len(buf, i)
+            if fnum == target_field && i + flen <= n {
+                return buf.slice(i, i + flen).to_str()
+            }
+            i = i + flen
+        } else if wt == 5 {
+            i = i + 4
+        } else {
+            break
+        }
+    }
+    return ""
 }

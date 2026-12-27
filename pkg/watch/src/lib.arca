@@ -1,5 +1,57 @@
-/// Filesystem watch adapter (`caps = ["Fs"]`).
+/// Snapshot-based filesystem change detector (`caps = ["Fs"]`).
+
+import { Dict } from "std/dict"
+import { List } from "std/list"
+import { exists, size, modified_ms } from "std/fs"
+
+export struct WatchEvent {
+    kind: string, // "created" | "modified" | "deleted"
+    path: string
+}
+
+export struct FileSnapshot {
+    stamps: Dict<string>
+}
 
 export fn event_label(kind: string, path: string) -> string {
     return `${kind}:${path}`
+}
+
+fn file_stamp(path: string) -> string needs { Fs } {
+    if !exists(path) { return "" }
+    return `${modified_ms(path)}:${size(path)}`
+}
+
+export fn snapshot_paths(paths: List<string>) -> FileSnapshot needs { Fs } {
+    let m = Dict<string>.new()
+    let mut i = 0
+    while i < paths.len() {
+        let p = paths.get(i)
+        let st = file_stamp(p)
+        if st != "" {
+            m.set(p, st)
+        }
+        i = i + 1
+    }
+    return FileSnapshot { stamps: m }
+}
+
+/// Diff `prev` snapshot against current disk state for `paths` and return change events.
+export fn diff_snapshot(prev: FileSnapshot, paths: List<string>) -> List<WatchEvent> needs { Fs } {
+    let events = List<WatchEvent>.new()
+    let mut i = 0
+    while i < paths.len() {
+        let p = paths.get(i)
+        let cur = file_stamp(p)
+        let had = prev.stamps.has(p)
+        if !had && cur != "" {
+            events.push(WatchEvent { kind: "created", path: p })
+        } else if had && cur == "" {
+            events.push(WatchEvent { kind: "deleted", path: p })
+        } else if had && cur != prev.stamps.get(p) {
+            events.push(WatchEvent { kind: "modified", path: p })
+        }
+        i = i + 1
+    }
+    return events
 }

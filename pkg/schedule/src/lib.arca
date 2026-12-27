@@ -1,4 +1,6 @@
-/// Pure sans-I/O retry and exponential backoff schedules (`caps = []`).
+/// Pure sans-I/O retry, exponential backoff & cron expression matcher (`caps = []`).
+
+import { split, split_count, find, sub, len, parse_i64, trim } from "std/string"
 
 /// Compute capped exponential backoff delay in milliseconds for `attempt` (0-indexed).
 export fn backoff_ms(base_ms: i64, max_ms: i64, attempt: i64) -> i64 {
@@ -9,10 +11,71 @@ export fn backoff_ms(base_ms: i64, max_ms: i64, attempt: i64) -> i64 {
         if delay >= max_ms {
             return max_ms
         }
-        i += 1
+        i = i + 1
     }
     if delay > max_ms {
         return max_ms
     }
     return delay
+}
+
+/// Deterministic jittered backoff using an integer hash seed in `[delay/2, delay]`.
+export fn backoff_jitter_ms(base_ms: i64, max_ms: i64, attempt: i64, seed: i64) -> i64 {
+    let d = backoff_ms(base_ms, max_ms, attempt)
+    let half = d / 2
+    if half <= 0 { return d }
+    let mut h = seed * 6364136223846793005 + 1442695040888963407
+    if h < 0 { h = -h }
+    return half + (h % (half + 1))
+}
+
+fn cron_part_matches(part: string, value: i64, min_val: i64) -> bool {
+    let p = trim(part)
+    if p == "*" { return true }
+    let slash = find(p, "/")
+    if slash >= 0 {
+        let base = sub(p, 0, slash)
+        let step_s = sub(p, slash + 1, len(p))
+        let step = parse_i64(step_s)
+        if step <= 0 { return false }
+        let start = if base == "*" { min_val } else { parse_i64(base) }
+        return value >= start && ((value - start) % step) == 0
+    }
+    let dash = find(p, "-")
+    if dash >= 0 {
+        let lo = parse_i64(sub(p, 0, dash))
+        let hi = parse_i64(sub(p, dash + 1, len(p)))
+        return value >= lo && value <= hi
+    }
+    return parse_i64(p) == value
+}
+
+export fn cron_field_matches(field: string, value: i64, min_val: i64) -> bool {
+    let n = split_count(field, ",")
+    let mut i = 0
+    while i < n {
+        if cron_part_matches(split(field, ",", i), value, min_val) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+/// Match a standard 5-field cron expression (`min hour dom month dow`).
+export fn cron_matches(expr: string, minute: i64, hour: i64, dom: i64, month: i64, dow: i64) -> bool {
+    let cleaned = trim(expr)
+    if split_count(cleaned, " ") < 5 {
+        return false
+    }
+    let f_min = split(cleaned, " ", 0)
+    let f_hr = split(cleaned, " ", 1)
+    let f_dom = split(cleaned, " ", 2)
+    let f_mon = split(cleaned, " ", 3)
+    let f_dow = split(cleaned, " ", 4)
+    return cron_field_matches(f_min, minute, 0)
+        && cron_field_matches(f_hr, hour, 0)
+        && cron_field_matches(f_dom, dom, 1)
+        && cron_field_matches(f_mon, month, 1)
+        && cron_field_matches(f_dow, dow, 0)
 }

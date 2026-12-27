@@ -1,12 +1,68 @@
-/// Pure sans-I/O GPU frame abstraction & CPU test simulator (`caps = []`).
+/// Pure sans-I/O GPU surface, vertex layout, render pass & command recorder (`caps = []`).
 
-struct GpuSurfaceConfig {
+import { List } from "std/list"
+
+export struct GpuSurfaceConfig {
     width: i64,
     height: i64,
     scale_factor: f64
 }
 
+export struct VertexAttr {
+    location: i64,
+    offset: i64,
+    components: i64,
+    byte_width: i64
+}
+
+export struct RenderPassStats {
+    draw_calls: i64,
+    triangles: i64,
+    instances: i64,
+    clear_rgba: i64
+}
+
 /// Compute physical pixel dimension from logical dimension and HiDPI scale factor.
 export fn physical_px(logical: f64, scale_factor: f64) -> f64 {
     return scale_factor * logical
+}
+
+export fn physical_width(cfg: GpuSurfaceConfig) -> i64 {
+    return to_i64(physical_px(to_f64(cfg.width), cfg.scale_factor) + 0.5)
+}
+
+export fn physical_height(cfg: GpuSurfaceConfig) -> i64 {
+    return to_i64(physical_px(to_f64(cfg.height), cfg.scale_factor) + 0.5)
+}
+
+/// Compute RGBA8 framebuffer byte size (`width * height * 4`).
+export fn framebuffer_bytes(cfg: GpuSurfaceConfig) -> i64 {
+    return physical_width(cfg) * physical_height(cfg) * 4
+}
+
+export fn vertex_stride(attrs: List<VertexAttr>) -> i64 {
+    let mut total = 0
+    let mut i = 0
+    while i < attrs.len() {
+        let a = attrs.get(i)
+        let end = a.offset + a.components * a.byte_width
+        if end > total { total = end }
+        i = i + 1
+    }
+    return total
+}
+
+export fn quad_batch_bytes(quad_count: i64, instance_stride: i64) -> i64 {
+    if quad_count <= 0 { return 0 }
+    return quad_count * instance_stride
+}
+
+export fn pass_new(clear_rgba: i64) -> RenderPassStats {
+    return RenderPassStats { draw_calls: 0, triangles: 0, instances: 0, clear_rgba: clear_rgba }
+}
+
+export fn pass_draw_instanced(p: RenderPassStats, verts_per_inst: i64, instance_count: i64) {
+    p.draw_calls = p.draw_calls + 1
+    p.instances = p.instances + instance_count
+    p.triangles = p.triangles + (verts_per_inst / 3) * instance_count
 }

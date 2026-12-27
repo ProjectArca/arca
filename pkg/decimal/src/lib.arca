@@ -1,5 +1,131 @@
 /// Pure sans-I/O exact fixed-scale decimal arithmetic (`caps = []`).
+/// Avoids binary floating-point rounding drift for financial and precision math.
+
+import { len, sub, find, parse_i64, repeat } from "std/string"
+
+export struct Decimal {
+    raw: i64,
+    scale: i64
+}
 
 export fn add_cents(a: i64, b: i64) -> i64 {
     return a + b
+}
+
+export fn pow10(exp: i64) -> i64 {
+    let mut r = 1
+    let mut i = 0
+    while i < exp {
+        r = r * 10
+        i = i + 1
+    }
+    return r
+}
+
+export fn dec_new(raw: i64, scale: i64) -> Decimal {
+    let s = if scale < 0 { 0 } else { scale }
+    return Decimal { raw: raw, scale: s }
+}
+
+export fn dec_from_i64(v: i64, scale: i64) -> Decimal {
+    let s = if scale < 0 { 0 } else { scale }
+    return Decimal { raw: v * pow10(s), scale: s }
+}
+
+export fn dec_rescale(d: Decimal, target_scale: i64) -> Decimal {
+    if target_scale == d.scale {
+        return d
+    }
+    if target_scale > d.scale {
+        return Decimal { raw: d.raw * pow10(target_scale - d.scale), scale: target_scale }
+    }
+    let factor = pow10(d.scale - target_scale)
+    let half = factor / 2
+    let r = if d.raw >= 0 { (d.raw + half) / factor } else { (d.raw - half) / factor }
+    return Decimal { raw: r, scale: target_scale }
+}
+
+export fn dec_add(a: Decimal, b: Decimal) -> Decimal {
+    let s = if a.scale > b.scale { a.scale } else { b.scale }
+    let na = dec_rescale(a, s)
+    let nb = dec_rescale(b, s)
+    return Decimal { raw: na.raw + nb.raw, scale: s }
+}
+
+export fn dec_sub(a: Decimal, b: Decimal) -> Decimal {
+    let s = if a.scale > b.scale { a.scale } else { b.scale }
+    let na = dec_rescale(a, s)
+    let nb = dec_rescale(b, s)
+    return Decimal { raw: na.raw - nb.raw, scale: s }
+}
+
+export fn dec_mul(a: Decimal, b: Decimal) -> Decimal {
+    return Decimal { raw: a.raw * b.raw, scale: a.scale + b.scale }
+}
+
+export fn dec_div(a: Decimal, b: Decimal, out_scale: i64) -> Decimal ! string {
+    if b.raw == 0 {
+        return fail("decimal division by zero")
+    }
+    let s = if out_scale < 0 { 0 } else { out_scale }
+    let shift = s + b.scale - a.scale
+    let mut num = a.raw
+    let mut den = b.raw
+    if shift >= 0 {
+        num = num * pow10(shift)
+    } else {
+        den = den * pow10(-shift)
+    }
+    return Decimal { raw: num / den, scale: s }
+}
+
+export fn dec_cmp(a: Decimal, b: Decimal) -> i64 {
+    let s = if a.scale > b.scale { a.scale } else { b.scale }
+    let na = dec_rescale(a, s)
+    let nb = dec_rescale(b, s)
+    if na.raw < nb.raw { return -1 }
+    if na.raw > nb.raw { return 1 }
+    return 0
+}
+
+export fn dec_format(d: Decimal) -> string {
+    let neg = d.raw < 0
+    let mag = if neg { -d.raw } else { d.raw }
+    let sign = if neg { "-" } else { "" }
+    if d.scale <= 0 {
+        return `${sign}${mag}`
+    }
+    let factor = pow10(d.scale)
+    let whole = mag / factor
+    let frac = mag % factor
+    let frac_str = `${frac}`
+    let pad = d.scale - len(frac_str)
+    let zeros = if pad > 0 { repeat("0", pad) } else { "" }
+    return `${sign}${whole}.${zeros}${frac_str}`
+}
+
+export fn dec_parse(s: string) -> Decimal {
+    let mut neg = false
+    let mut body = s
+    if len(body) > 0 && sub(body, 0, 1) == "-" {
+        neg = true
+        body = sub(body, 1, len(body))
+    } else if len(body) > 0 && sub(body, 0, 1) == "+" {
+        body = sub(body, 1, len(body))
+    }
+    let dot = find(body, ".")
+    let mut raw: i64 = 0
+    let mut scale: i64 = 0
+    if dot < 0 {
+        raw = parse_i64(body)
+    } else {
+        let int_part = sub(body, 0, dot)
+        let frac_part = sub(body, dot + 1, len(body))
+        scale = len(frac_part)
+        let iv = if len(int_part) > 0 { parse_i64(int_part) } else { 0 }
+        let fv = if len(frac_part) > 0 { parse_i64(frac_part) } else { 0 }
+        raw = iv * pow10(scale) + fv
+    }
+    if neg { raw = -raw }
+    return Decimal { raw: raw, scale: scale }
 }

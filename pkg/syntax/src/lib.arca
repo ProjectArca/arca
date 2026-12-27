@@ -1,5 +1,115 @@
-/// Pure sans-I/O syntax highlighter token classes (`caps = []`).
+/// Pure sans-I/O multi-language syntax tokenizer (`caps = []`).
+/// Tokenizes keywords, strings, comments, numbers, identifiers, operators, and punctuation.
+
+import { ByteBuf } from "std/bytes"
+import { List } from "std/list"
+import { sub, lower } from "std/string"
+
+export struct Token {
+    kind: string,
+    text: string,
+    start: i64,
+    end: i64
+}
 
 export fn token_class(kind: string) -> string {
     return `tok-${kind}`
+}
+
+fn is_alpha(c: i64) -> bool { return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 }
+fn is_digit(c: i64) -> bool { return c >= 48 && c <= 57 }
+fn is_alnum(c: i64) -> bool { return is_alpha(c) || is_digit(c) }
+fn is_space(c: i64) -> bool { return c == 32 || c == 9 || c == 10 || c == 13 }
+
+export fn is_keyword(lang: string, word: string) -> bool {
+    let l = lower(lang)
+    if l == "python" || l == "py" {
+        return word == "def" || word == "class" || word == "return" || word == "if" || word == "elif"
+            || word == "else" || word == "for" || word == "while" || word == "import" || word == "from"
+            || word == "as" || word == "True" || word == "False" || word == "None" || word == "and" || word == "or"
+    }
+    if l == "json" {
+        return word == "true" || word == "false" || word == "null"
+    }
+    return word == "fn" || word == "func" || word == "function" || word == "let" || word == "mut"
+        || word == "const" || word == "var" || word == "if" || word == "else" || word == "while"
+        || word == "for" || word == "in" || word == "return" || word == "struct" || word == "enum"
+        || word == "match" || word == "export" || word == "import" || word == "from" || word == "true"
+        || word == "false" || word == "null" || word == "nil" || word == "type" || word == "pub"
+        || word == "extend" || word == "needs" || word == "fail" || word == "async" || word == "await"
+}
+
+/// Tokenize source code in `lang` (`arca`, `rust`, `go`, `js`, `ts`, `python`, `json`, `c`).
+export fn tokenize(lang: string, src: string) -> List<Token> {
+    let out = List<Token>.new()
+    let buf = ByteBuf.from_str(src)
+    let n = buf.len()
+    let l = lower(lang)
+    let py = l == "python" || l == "py"
+    let mut i = 0
+    while i < n {
+        let ch = buf.at(i)
+        if is_space(ch) {
+            let s = i
+            while i < n && is_space(buf.at(i)) { i = i + 1 }
+            out.push(Token { kind: "ws", text: sub(src, s, i), start: s, end: i })
+            continue
+        }
+        // Comments
+        if (py && ch == 35) || (ch == 47 && i + 1 < n && buf.at(i + 1) == 47) {
+            let s = i
+            while i < n && buf.at(i) != 10 { i = i + 1 }
+            out.push(Token { kind: "comment", text: sub(src, s, i), start: s, end: i })
+            continue
+        }
+        if ch == 47 && i + 1 < n && buf.at(i + 1) == 42 {
+            let s = i
+            i = i + 2
+            while i + 1 < n && !(buf.at(i) == 42 && buf.at(i + 1) == 47) { i = i + 1 }
+            if i + 1 < n { i = i + 2 } else { i = n }
+            out.push(Token { kind: "comment", text: sub(src, s, i), start: s, end: i })
+            continue
+        }
+        // Strings (`"`, `'`, `` ` ``)
+        if ch == 34 || ch == 39 || ch == 96 {
+            let quote = ch
+            let s = i
+            i = i + 1
+            while i < n {
+                let c = buf.at(i)
+                if c == 92 && i + 1 < n {
+                    i = i + 2
+                    continue
+                }
+                if c == quote {
+                    i = i + 1
+                    break
+                }
+                i = i + 1
+            }
+            out.push(Token { kind: "string", text: sub(src, s, i), start: s, end: i })
+            continue
+        }
+        // Numbers
+        if is_digit(ch) {
+            let s = i
+            while i < n && (is_digit(buf.at(i)) || buf.at(i) == 46 || buf.at(i) == 120 || buf.at(i) == 95) {
+                i = i + 1
+            }
+            out.push(Token { kind: "number", text: sub(src, s, i), start: s, end: i })
+            continue
+        }
+        // Identifiers / Keywords
+        if is_alpha(ch) {
+            let s = i
+            while i < n && is_alnum(buf.at(i)) { i = i + 1 }
+            let word = sub(src, s, i)
+            let kind = if is_keyword(lang, word) { "keyword" } else { "ident" }
+            out.push(Token { kind: kind, text: word, start: s, end: i })
+            continue
+        }
+        out.push(Token { kind: "punct", text: sub(src, i, i + 1), start: i, end: i + 1 })
+        i = i + 1
+    }
+    return out
 }

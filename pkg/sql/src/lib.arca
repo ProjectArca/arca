@@ -1,5 +1,81 @@
-/// Unified sans-I/O SQL query builder (`caps = []`).
+/// Pure sans-I/O SQL query builder & literal escaper (`caps = []`).
+
+import { List } from "std/list"
+import { len, replace } from "std/string"
 
 export fn select_all(table: string) -> string {
     return `SELECT * FROM ${table}`
+}
+
+export fn quote_str(val: string) -> string {
+    let esc = replace(val, "'", "''")
+    return `'${esc}'`
+}
+
+export fn quote_ident(name: string) -> string {
+    let esc = replace(name, "\"", "\"\"")
+    return `"${esc}"`
+}
+
+export fn select_query(
+    table: string,
+    columns: List<string>,
+    where_clause: string,
+    order_by: string,
+    limit: i64,
+    offset: i64
+) -> string {
+    let mut cols = "*"
+    if columns.len() > 0 {
+        cols = ""
+        let mut i = 0
+        while i < columns.len() {
+            if i > 0 { cols = cols + ", " }
+            cols = cols + columns.get(i)
+            i = i + 1
+        }
+    }
+    let mut q = `SELECT ${cols} FROM ${table}`
+    if len(where_clause) > 0 { q = q + ` WHERE ${where_clause}` }
+    if len(order_by) > 0 { q = q + ` ORDER BY ${order_by}` }
+    if limit > 0 { q = q + ` LIMIT ${limit}` }
+    if offset > 0 { q = q + ` OFFSET ${offset}` }
+    return q
+}
+
+export fn insert_query(table: string, cols: List<string>, vals: List<string>) -> string {
+    let mut c_str = ""
+    let mut v_str = ""
+    let n = if cols.len() < vals.len() { cols.len() } else { vals.len() }
+    let mut i = 0
+    while i < n {
+        if i > 0 {
+            c_str = c_str + ", "
+            v_str = v_str + ", "
+        }
+        c_str = c_str + cols.get(i)
+        v_str = v_str + vals.get(i)
+        i = i + 1
+    }
+    return `INSERT INTO ${table} (${c_str}) VALUES (${v_str})`
+}
+
+export fn update_query(table: string, cols: List<string>, vals: List<string>, where_clause: string) -> string {
+    let mut sets = ""
+    let n = if cols.len() < vals.len() { cols.len() } else { vals.len() }
+    let mut i = 0
+    while i < n {
+        if i > 0 { sets = sets + ", " }
+        sets = sets + `${cols.get(i)} = ${vals.get(i)}`
+        i = i + 1
+    }
+    let mut q = `UPDATE ${table} SET ${sets}`
+    if len(where_clause) > 0 { q = q + ` WHERE ${where_clause}` }
+    return q
+}
+
+export fn delete_query(table: string, where_clause: string) -> string {
+    let mut q = `DELETE FROM ${table}`
+    if len(where_clause) > 0 { q = q + ` WHERE ${where_clause}` }
+    return q
 }

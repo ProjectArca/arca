@@ -1,5 +1,97 @@
-/// Pure sans-I/O SQLite 3 page/record format core (`caps = []`).
+/// Pure sans-I/O SQLite 3 header parser, slotted B-tree page & varint codec (`caps = []`).
+
+import { ByteBuf } from "std/bytes"
 
 export fn page_offset(page_no: i64, page_size: i64) -> i64 {
     return (page_no - 1) * page_size
+}
+
+export fn is_sqlite_header(buf: ByteBuf) -> bool {
+    if buf.len() < 16 { return false }
+    return buf.slice(0, 15).to_str() == "SQLite format 3" && buf.at(15) == 0
+}
+
+export fn read_page_size(buf: ByteBuf) -> i64 {
+    if !is_sqlite_header(buf) || buf.len() < 18 { return 0 }
+    let raw = ((buf.at(16)) << 8) | (buf.at(17))
+    if raw == 1 { return 65536 }
+    return raw
+}
+
+export fn read_db_page_count(buf: ByteBuf) -> i64 {
+    if !is_sqlite_header(buf) || buf.len() < 32 { return 0 }
+    return ((buf.at(28)) << 24)
+        | ((buf.at(29)) << 16)
+        | ((buf.at(30)) << 8)
+        | (buf.at(31))
+}
+
+/// Build a canonical 100-byte SQLite 3 database file header.
+export fn build_header(page_size: i64, page_count: i64) -> ByteBuf {
+    let hdr = ByteBuf.alloc_zero(100)
+    let magic = ByteBuf.from_str("SQLite format 3")
+    let mut i = 0
+    while i < 15 {
+        hdr.set_u8(i, magic.at(i))
+        i = i + 1
+    }
+    hdr.set_u8(15, 0)
+    let ps_raw = if page_size == 65536 { 1 } else { page_size }
+    hdr.set_u8(16, ((ps_raw >> 8) & 255))
+    hdr.set_u8(17, (ps_raw & 255))
+    hdr.set_u8(18, 1) // write version
+    hdr.set_u8(19, 1) // read version
+    hdr.set_u8(21, 64) // max embedded payload fraction
+    hdr.set_u8(22, 32) // min embedded payload fraction
+    hdr.set_u8(23, 32) // leaf payload fraction
+    hdr.set_u8(28, ((page_count >> 24) & 255))
+    hdr.set_u8(29, ((page_count >> 16) & 255))
+    hdr.set_u8(30, ((page_count >> 8) & 255))
+    hdr.set_u8(31, (page_count & 255))
+    hdr.set_u8(59, 1) // UTF-8 text encoding
+    return hdr
+}
+
+/// Encode a SQLite big-endian 7-bit varint (up to 8 bytes).
+export fn write_varint(out: ByteBuf, val: i64) {
+    if val < 128 {
+        out.write_u8(val)
+        return
+    }
+    let tmp = ByteBuf.new()
+    let mut v = val
+    tmp.write_u8((v & 127))
+    v = v >> 7
+    while v > 0 {
+        tmp.write_u8(((v & 127) | 128))
+        v = v >> 7
+    }
+    let mut i = tmp.len() - 1
+    while i >= 0 {
+        out.write_u8(tmp.at(i))
+        i = i - 1
+    }
+}
+
+export fn read_varint(buf: ByteBuf, start: i64) -> i64 {
+    let mut res = 0
+    let mut i = start
+    let mut steps = 0
+    while i < buf.len() && steps < 8 {
+        let b = buf.at(i)
+        res = (res << 7) | (b & 127)
+        if (b & 128) == 0 { return res }
+        i = i + 1
+        steps = steps + 1
+    }
+    return res
+}
+
+/// Create a new leaf table B-tree page (type 0x0D) of size `page_size`.
+export fn new_leaf_table_page(page_size: i64) -> ByteBuf {
+    let pg = ByteBuf.alloc_zero(page_size)
+    pg.set_u8(0, 13) // 0x0D = leaf table b-tree page
+    pg.set_u8(5, ((page_size >> 8) & 255))
+    pg.set_u8(6, (page_size & 255))
+    return pg
 }

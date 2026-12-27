@@ -1,6 +1,8 @@
 /// Pseudo-terminal (PTY) process runner adapter (`caps = ["Process", "Tty"]`).
 
-struct PtySize {
+import { output, run } from "std/process"
+
+export struct PtySize {
     cols: i64,
     rows: i64
 }
@@ -8,4 +10,23 @@ struct PtySize {
 /// Format a PTY resize command descriptor.
 export fn describe_resize(cols: i64, rows: i64) -> string needs { Tty } {
     return `pty.resize(${cols}x${rows})`
+}
+
+export fn pty_size(cols: i64, rows: i64) -> PtySize {
+    return PtySize { cols: if cols < 1 { 80 } else { cols }, rows: if rows < 1 { 24 } else { rows } }
+}
+
+/// Execute a command and capture its stdout output.
+export fn exec_capture(cmd: string) -> string needs { Process } {
+    return output(cmd)
+}
+
+/// Execute a command and return its exit status code.
+export fn exec_status(cmd: string) -> i32 needs { Process } {
+    return run(cmd)
+}
+
+/// Apply terminal resize dimensions via `stty` when attached to a TTY.
+export fn apply_resize(cols: i64, rows: i64) -> i32 needs { Process, Tty } {
+    return run(`stty cols ${cols} rows ${rows}`)
 }

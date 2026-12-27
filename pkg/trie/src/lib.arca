@@ -1,5 +1,181 @@
-/// Pure sans-I/O radix trie helpers (`caps = []`).
+/// Pure sans-I/O prefix trie (`caps = []`).
+/// Supports insert, exact lookup, prefix check, prefix counting, removal, and longest prefix.
+
+import { List } from "std/list"
+import { Dict } from "std/dict"
+import { len, sub } from "std/string"
+
+export struct TrieNode {
+    is_end: bool,
+    val: string,
+    pass_count: i64,
+    children: Dict<i64>
+}
+
+export struct Trie {
+    nodes: List<TrieNode>,
+    word_count: i64
+}
 
 export fn prefix_depth(depth: i64) -> i64 {
     return depth + 1
+}
+
+export fn trie_new() -> Trie {
+    let nodes = List<TrieNode>.new()
+    nodes.push(TrieNode {
+        is_end: false,
+        val: "",
+        pass_count: 0,
+        children: Dict<i64>.new()
+    })
+    return Trie { nodes: nodes, word_count: 0 }
+}
+
+export fn trie_insert(t: Trie, key: string, val: string) -> bool {
+    let klen = len(key)
+    let mut cur = 0
+    let mut i = 0
+    while i < klen {
+        let ch = sub(key, i, i + 1)
+        let node = t.nodes.get(cur)
+        let mut next_id = -1
+        if node.children.has(ch) {
+            next_id = node.children.get(ch)
+        } else {
+            next_id = t.nodes.len()
+            t.nodes.push(TrieNode {
+                is_end: false,
+                val: "",
+                pass_count: 0,
+                children: Dict<i64>.new()
+            })
+            node.children.set(ch, next_id)
+        }
+        let nxt = t.nodes.get(next_id)
+        t.nodes.set(next_id, TrieNode {
+            is_end: nxt.is_end,
+            val: nxt.val,
+            pass_count: nxt.pass_count + 1,
+            children: nxt.children
+        })
+        cur = next_id
+        i = i + 1
+    }
+    let leaf = t.nodes.get(cur)
+    let is_new = !leaf.is_end
+    t.nodes.set(cur, TrieNode {
+        is_end: true,
+        val: val,
+        pass_count: leaf.pass_count,
+        children: leaf.children
+    })
+    if is_new {
+        t.word_count = t.word_count + 1
+    }
+    return is_new
+}
+
+fn trie_find_node(t: Trie, key: string) -> i64 {
+    let klen = len(key)
+    let mut cur = 0
+    let mut i = 0
+    while i < klen {
+        let ch = sub(key, i, i + 1)
+        let node = t.nodes.get(cur)
+        if !node.children.has(ch) {
+            return -1
+        }
+        cur = node.children.get(ch)
+        i = i + 1
+    }
+    return cur
+}
+
+export fn trie_contains(t: Trie, key: string) -> bool {
+    let nid = trie_find_node(t, key)
+    if nid < 0 { return false }
+    return t.nodes.get(nid).is_end
+}
+
+export fn trie_get(t: Trie, key: string) -> string {
+    let nid = trie_find_node(t, key)
+    if nid < 0 { return "" }
+    let node = t.nodes.get(nid)
+    if !node.is_end { return "" }
+    return node.val
+}
+
+export fn trie_starts_with(t: Trie, prefix: string) -> bool {
+    let nid = trie_find_node(t, prefix)
+    if nid < 0 { return false }
+    return t.nodes.get(nid).pass_count > 0
+}
+
+export fn trie_count_prefix(t: Trie, prefix: string) -> i64 {
+    if len(prefix) == 0 {
+        return t.word_count
+    }
+    let nid = trie_find_node(t, prefix)
+    if nid < 0 { return 0 }
+    return t.nodes.get(nid).pass_count
+}
+
+export fn trie_longest_prefix(t: Trie, text: string) -> string {
+    let tlen = len(text)
+    let mut cur = 0
+    let mut best_end = -1
+    let mut i = 0
+    if t.nodes.get(0).is_end {
+        best_end = 0
+    }
+    while i < tlen {
+        let ch = sub(text, i, i + 1)
+        let node = t.nodes.get(cur)
+        if !node.children.has(ch) {
+            break
+        }
+        cur = node.children.get(ch)
+        if t.nodes.get(cur).is_end {
+            best_end = i + 1
+        }
+        i = i + 1
+    }
+    if best_end < 0 { return "" }
+    return sub(text, 0, best_end)
+}
+
+export fn trie_remove(t: Trie, key: string) -> bool {
+    if !trie_contains(t, key) {
+        return false
+    }
+    let klen = len(key)
+    let mut cur = 0
+    let mut i = 0
+    while i < klen {
+        let ch = sub(key, i, i + 1)
+        cur = t.nodes.get(cur).children.get(ch)
+        let node = t.nodes.get(cur)
+        let np = if node.pass_count > 0 { node.pass_count - 1 } else { 0 }
+        t.nodes.set(cur, TrieNode {
+            is_end: node.is_end,
+            val: node.val,
+            pass_count: np,
+            children: node.children
+        })
+        i = i + 1
+    }
+    let leaf = t.nodes.get(cur)
+    t.nodes.set(cur, TrieNode {
+        is_end: false,
+        val: "",
+        pass_count: leaf.pass_count,
+        children: leaf.children
+    })
+    t.word_count = t.word_count - 1
+    return true
+}
+
+export fn trie_len(t: Trie) -> i64 {
+    return t.word_count
 }

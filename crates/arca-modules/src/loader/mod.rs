@@ -270,12 +270,19 @@ impl ModuleLoader {
 
         for ns in &namespaced {
             if !seen_namespaces.insert((ns.target.clone(), ns.namespace.clone())) { continue; }
-            let module = &modules[by_path[&ns.target]];
+            let target_idx = by_path[&ns.target];
+            let module = &modules[target_idx];
             let mut copy = Lowerer::new().lower_program_raw(&module.program);
             let names: HashSet<String> = copy.functions.keys()
                 .chain(copy.structs.keys()).chain(copy.enums.keys()).cloned().collect();
             let prefix = format!("{}.", ns.namespace);
-            copy.rename_symbols(&|n: &str| names.contains(n).then(|| format!("{}{}", prefix, n)));
+            let b_map = &brought[target_idx];
+            copy.rename_symbols(&|n: &str| {
+                if names.contains(n) {
+                    return Some(format!("{}{}", prefix, n));
+                }
+                b_map.get(n).map(|(from, _, original)| format!("{}{}", prefix_of(*from), original))
+            });
             let label = format!("{} (as `{}`)", display(&ns.target), ns.namespace);
             merge(&mut merged, copy, &label, &mut origin, &mut errors, &module.path);
         }

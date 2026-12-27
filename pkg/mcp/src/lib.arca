@@ -1,5 +1,14 @@
-/// Pure sans-I/O Model Context Protocol (MCP) server core.
-/// Layered on `pkg/jsonrpc` with `caps = []`.
+/// Pure sans-I/O Model Context Protocol (MCP) server/client message builders & dispatcher (`caps = []`).
+
+import { List } from "std/list"
+import { get, escape } from "std/json"
+import { len, parse_i64 } from "std/string"
+
+export struct McpToolDef {
+    name: string,
+    description: string,
+    schema_json: string
+}
 
 /// Return the MCP protocol version supported by this core.
 export fn protocol_version() -> string {
@@ -8,5 +17,48 @@ export fn protocol_version() -> string {
 
 /// Build an MCP `initialize` result payload for a server name and version.
 export fn initialize_result(server_name: string, server_version: string) -> string {
-    return `{"protocolVersion":"2025-03-26","capabilities":{"tools":{}},"serverInfo":{"name":"${server_name}","version":"${server_version}"}}`
+    return `{"protocolVersion":"2025-03-26","capabilities":{"tools":{},"resources":{}},"serverInfo":{"name":"${escape(server_name)}","version":"${escape(server_version)}"}}`
+}
+
+export fn tools_list_result(tools: List<McpToolDef>) -> string {
+    let mut arr = "["
+    let mut i = 0
+    while i < tools.len() {
+        if i > 0 { arr = arr + "," }
+        let t = tools.get(i)
+        let schema = if len(t.schema_json) > 0 { t.schema_json } else { `{"type":"object"}` }
+        arr = arr + `{"name":"${escape(t.name)}","description":"${escape(t.description)}","inputSchema":${schema}}`
+        i = i + 1
+    }
+    return `{"tools":${arr}]}`
+}
+
+export fn tool_text_result(text: string, is_error: bool) -> string {
+    let err_s = if is_error { "true" } else { "false" }
+    return `{"content":[{"type":"text","text":"${escape(text)}"}],"isError":${err_s}}`
+}
+
+export fn tools_call_request(id: i64, tool_name: string, args_json: string) -> string {
+    let args = if len(args_json) > 0 { args_json } else { "{}" }
+    return `{"jsonrpc":"2.0","id":${id},"method":"tools/call","params":{"name":"${escape(tool_name)}","arguments":${args}}}`
+}
+
+export fn extract_call_tool_name(payload: string) -> string {
+    let params = get(payload, "params")
+    return get(params, "name")
+}
+
+export fn dispatch_builtin(payload: string, server_name: string, server_version: string, tools: List<McpToolDef>) -> string {
+    let id = parse_i64(get(payload, "id"))
+    let method = get(payload, "method")
+    if method == "initialize" {
+        return `{"jsonrpc":"2.0","id":${id},"result":${initialize_result(server_name, server_version)}}`
+    }
+    if method == "ping" {
+        return `{"jsonrpc":"2.0","id":${id},"result":{}}`
+    }
+    if method == "tools/list" {
+        return `{"jsonrpc":"2.0","id":${id},"result":${tools_list_result(tools)}}`
+    }
+    return `{"jsonrpc":"2.0","id":${id},"error":{"code":-32601,"message":"method not found: ${escape(method)}"}}`
 }

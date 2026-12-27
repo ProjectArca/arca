@@ -1,5 +1,9 @@
 /// First-party desktop app bundling & shipping tooling (`caps = ["Fs", "Process"]`).
-/// Generates macOS .app Info.plist, codesign/DMG commands, Linux .desktop & Windows manifests.
+/// Generates and writes macOS `.app` bundles, `Info.plist`, codesign/DMG runners, Linux `.desktop` & Windows manifests.
+
+import { mkdir_all, write, copy } from "std/fs"
+import { run } from "std/process"
+import { join } from "std/path"
 
 /// Generate a macOS `.app/Contents/Info.plist` XML string.
 export fn macos_info_plist(app_name: string, bundle_id: string, version: string, exec_name: string) -> string {
@@ -19,4 +23,30 @@ export fn macos_dmg_cmd(vol_name: string, src_dir: string, out_dmg: string) -> s
 /// Generate a Linux Freedesktop `.desktop` entry.
 export fn linux_desktop_entry(app_name: string, exec_path: string, categories: string) -> string {
     return `[Desktop Entry]\nType=Application\nName=${app_name}\nExec=${exec_path}\nCategories=${categories}\n`
+}
+
+/// Assemble a complete macOS `.app` directory bundle on disk.
+export fn bundle_macos_app(out_app_dir: string, bin_path: string, app_name: string, bundle_id: string, version: string, exec_name: string) -> i32 needs { Fs, Process } {
+    let contents = join(out_app_dir, "Contents")
+    let macos_dir = join(contents, "MacOS")
+    let res_dir = join(contents, "Resources")
+    if mkdir_all(macos_dir) != 0 { return -1 }
+    if mkdir_all(res_dir) != 0 { return -1 }
+    let plist = macos_info_plist(app_name, bundle_id, version, exec_name)
+    if write(join(contents, "Info.plist"), plist) != 0 { return -1 }
+    let dst_bin = join(macos_dir, exec_name)
+    if copy(bin_path, dst_bin) != 0 { return -1 }
+    return run(`chmod +x "${dst_bin}"`)
+}
+
+export fn sign_macos_app(identity: string, app_path: string) -> i32 needs { Process } {
+    return run(macos_codesign_cmd(identity, app_path))
+}
+
+export fn create_macos_dmg(vol_name: string, src_dir: string, out_dmg: string) -> i32 needs { Process } {
+    return run(macos_dmg_cmd(vol_name, src_dir, out_dmg))
+}
+
+export fn write_linux_desktop(out_path: string, app_name: string, exec_path: string, categories: string) -> i32 needs { Fs } {
+    return write(out_path, linux_desktop_entry(app_name, exec_path, categories))
 }

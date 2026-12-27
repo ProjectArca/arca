@@ -1,5 +1,125 @@
-/// Pure sans-I/O ZIP archive signature helpers (`caps = []`).
+/// Pure sans-I/O ZIP (STORE method) archive builder, CRC32 & parser (`caps = []`).
+
+import { ByteBuf, crc32 } from "std/bytes"
+import { len } from "std/string"
 
 export fn local_file_sig() -> i64 {
     return 67324752
+}
+
+export fn central_dir_sig() -> i64 {
+    return 33639248
+}
+
+export fn eocd_sig() -> i64 {
+    return 101010256
+}
+
+fn write_u32_le(buf: ByteBuf, v: i64) {
+    buf.write_u8(v & 255)
+    buf.write_u8((v >> 8) & 255)
+    buf.write_u8((v >> 16) & 255)
+    buf.write_u8((v >> 24) & 255)
+}
+
+fn crc32_i64(buf: ByteBuf) -> i64 {
+    let c = crc32(buf)
+    return c & 4294967295
+}
+
+fn read_u32_le(buf: ByteBuf, off: i64) -> i64 {
+    let b0 = buf.at(off)
+    let b1 = buf.at(off + 1)
+    let b2 = buf.at(off + 2)
+    let b3 = buf.at(off + 3)
+    return b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
+}
+
+fn read_u16_le(buf: ByteBuf, off: i64) -> i64 {
+    let b0 = buf.at(off)
+    let b1 = buf.at(off + 1)
+    return b0 | (b1 << 8)
+}
+
+/// Build a valid single-entry ZIP archive (method 0 = STORE) with IEEE CRC32.
+export fn build_single_zip(filename: string, content: string) -> ByteBuf {
+    let data = ByteBuf.from_str(content)
+    let crc = crc32_i64(data)
+    let dlen = data.len()
+    let nlen = len(filename)
+    let out = ByteBuf.new()
+
+    // Local File Header (30 bytes + filename + data)
+    write_u32_le(out, local_file_sig())
+    out.write_u16_le(20) // version needed
+    out.write_u16_le(0)  // flags
+    out.write_u16_le(0)  // method = STORE
+    out.write_u16_le(0)  // mod time
+    out.write_u16_le(0)  // mod date
+    write_u32_le(out, crc)
+    write_u32_le(out, dlen)
+    write_u32_le(out, dlen)
+    out.write_u16_le(nlen)
+    out.write_u16_le(0)  // extra len
+    out.write_str(filename)
+    out.append(data)
+
+    let cd_offset = out.len()
+    // Central Directory Header (46 bytes + filename)
+    write_u32_le(out, central_dir_sig())
+    out.write_u16_le(20) // version made by
+    out.write_u16_le(20) // version needed
+    out.write_u16_le(0)  // flags
+    out.write_u16_le(0)  // method
+    out.write_u16_le(0)  // mod time
+    out.write_u16_le(0)  // mod date
+    write_u32_le(out, crc)
+    write_u32_le(out, dlen)
+    write_u32_le(out, dlen)
+    out.write_u16_le(nlen)
+    out.write_u16_le(0)  // extra len
+    out.write_u16_le(0)  // comment len
+    out.write_u16_le(0)  // disk start
+    out.write_u16_le(0)  // internal attr
+    write_u32_le(out, 0) // external attr
+    write_u32_le(out, 0) // local header offset
+    out.write_str(filename)
+
+    let cd_size = out.len() - cd_offset
+    // End of Central Directory (22 bytes)
+    write_u32_le(out, eocd_sig())
+    out.write_u16_le(0)
+    out.write_u16_le(0)
+    out.write_u16_le(1)
+    out.write_u16_le(1)
+    write_u32_le(out, cd_size)
+    write_u32_le(out, cd_offset)
+    out.write_u16_le(0)
+    return out
+}
+
+export fn is_zip_header(buf: ByteBuf) -> bool {
+    if buf.len() < 4 { return false }
+    return read_u32_le(buf, 0) == local_file_sig()
+}
+
+/// Extract the first entry's filename from a ZIP buffer.
+export fn first_entry_name(buf: ByteBuf) -> string {
+    if !is_zip_header(buf) || buf.len() < 30 { return "" }
+    let nlen = read_u16_le(buf, 26)
+    if 30 + nlen > buf.len() { return "" }
+    return buf.slice(30, 30 + nlen).to_str()
+}
+
+/// Extract the first entry's payload bytes as a string (STORE method only).
+export fn first_entry_data(buf: ByteBuf) -> string {
+    if !is_zip_header(buf) || buf.len() < 30 { return "" }
+    let method = read_u16_le(buf, 8)
+    if method != 0 { return "" }
+    let dlen = read_u32_le(buf, 18)
+    let nlen = read_u16_le(buf, 26)
+    let elen = read_u16_le(buf, 28)
+    let start = 30 + nlen + elen
+    if start + dlen > buf.len() { return "" }
+    return buf.slice(start, start + dlen).to_str()
 }

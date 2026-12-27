@@ -1,5 +1,80 @@
-/// Pure sans-I/O GGUF model header helpers (`caps = []`).
+/// Pure sans-I/O GGUF v3 header builder, parser & quantized tensor size calculator (`caps = []`).
+
+import { ByteBuf } from "std/bytes"
+import { upper } from "std/string"
 
 export fn gguf_magic() -> string {
     return "GGUF"
+}
+
+fn write_u32_le(buf: ByteBuf, v: i64) {
+    buf.write_u8((v & 255))
+    buf.write_u8(((v >> 8) & 255))
+    buf.write_u8(((v >> 16) & 255))
+    buf.write_u8(((v >> 24) & 255))
+}
+
+fn write_u64_le(buf: ByteBuf, v: i64) {
+    let mut i = 0
+    while i < 8 {
+        buf.write_u8(((v >> (i * 8)) & 255))
+        i = i + 1
+    }
+}
+
+fn read_u32_le(buf: ByteBuf, off: i64) -> i64 {
+    return (buf.at(off))
+        | ((buf.at(off + 1)) << 8)
+        | ((buf.at(off + 2)) << 16)
+        | ((buf.at(off + 3)) << 24)
+}
+
+fn read_u64_le(buf: ByteBuf, off: i64) -> i64 {
+    let mut v = 0
+    let mut i = 0
+    while i < 8 {
+        v = v | ((buf.at(off + i)) << (i * 8))
+        i = i + 1
+    }
+    return v
+}
+
+export struct GgufHeader {
+    valid: bool,
+    version: i64,
+    tensor_count: i64,
+    kv_count: i64
+}
+
+export fn build_header(version: i64, tensor_count: i64, kv_count: i64) -> ByteBuf {
+    let out = ByteBuf.new()
+    out.write_str("GGUF")
+    write_u32_le(out, version)
+    write_u64_le(out, tensor_count)
+    write_u64_le(out, kv_count)
+    return out
+}
+
+export fn parse_header(buf: ByteBuf) -> GgufHeader {
+    if buf.len() < 24 || buf.slice(0, 4).to_str() != "GGUF" {
+        return GgufHeader { valid: false, version: 0, tensor_count: 0, kv_count: 0 }
+    }
+    return GgufHeader {
+        valid: true,
+        version: read_u32_le(buf, 4),
+        tensor_count: read_u64_le(buf, 8),
+        kv_count: read_u64_le(buf, 16)
+    }
+}
+
+/// Compute exact byte footprint for `elem_count` tensor elements in common GGUF quant formats.
+export fn tensor_bytes(elem_count: i64, quant: string) -> i64 {
+    let q = upper(quant)
+    if q == "F32" { return elem_count * 4 }
+    if q == "F16" || q == "BF16" { return elem_count * 2 }
+    if q == "Q8_0" { return ((elem_count + 31) / 32) * 34 }
+    if q == "Q4_0" { return ((elem_count + 31) / 32) * 18 }
+    if q == "Q4_K" { return ((elem_count + 255) / 256) * 144 }
+    if q == "Q6_K" { return ((elem_count + 255) / 256) * 210 }
+    return elem_count * 4
 }

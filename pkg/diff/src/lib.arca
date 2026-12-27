@@ -1,4 +1,13 @@
-/// Pure sans-I/O unified diff formatting helpers (`caps = []`).
+/// Pure sans-I/O LCS line diff engine & unified diff formatter (`caps = []`).
+
+import { List } from "std/list"
+import { split, split_count, len } from "std/string"
+
+export struct DiffStats {
+    added: i64,
+    removed: i64,
+    unchanged: i64
+}
 
 /// Format an added line (`+line`).
 export fn added_line(line: string) -> string {
@@ -13,4 +22,108 @@ export fn removed_line(line: string) -> string {
 /// Format a unified diff hunk header.
 export fn hunk_header(old_start: i64, old_len: i64, new_start: i64, new_len: i64) -> string {
     return `@@ -${old_start},${old_len} +${new_start},${new_len} @@`
+}
+
+fn split_lines(text: string) -> List<string> {
+    let out = List<string>.new()
+    if len(text) == 0 { return out }
+    let n = split_count(text, "\n")
+    let mut i = 0
+    while i < n {
+        out.push(split(text, "\n", i))
+        i = i + 1
+    }
+    return out
+}
+
+/// Compute unified diff lines using exact LCS dynamic programming.
+export fn unified_diff(old_text: string, new_text: string) -> string {
+    let a = split_lines(old_text)
+    let b = split_lines(new_text)
+    let m = a.len()
+    let n = b.len()
+    let cols = n + 1
+    let dp = List<i64>.new()
+    let mut k = 0
+    while k < (m + 1) * cols {
+        dp.push(0)
+        k = k + 1
+    }
+    let mut i = m - 1
+    while i >= 0 {
+        let mut j = n - 1
+        while j >= 0 {
+            let idx = i * cols + j
+            if a.get(i) == b.get(j) {
+                dp.set(idx, dp.get((i + 1) * cols + (j + 1)) + 1)
+            } else {
+                let d1 = dp.get((i + 1) * cols + j)
+                let d2 = dp.get(i * cols + (j + 1))
+                dp.set(idx, if d1 >= d2 { d1 } else { d2 })
+            }
+            j = j - 1
+        }
+        i = i - 1
+    }
+
+    let mut out = hunk_header(if m > 0 { 1 } else { 0 }, m, if n > 0 { 1 } else { 0 }, n) + "\n"
+    i = 0
+    let mut j = 0
+    while i < m && j < n {
+        if a.get(i) == b.get(j) {
+            out = out + " " + a.get(i) + "\n"
+            i = i + 1
+            j = j + 1
+        } else if dp.get((i + 1) * cols + j) >= dp.get(i * cols + (j + 1)) {
+            out = out + removed_line(a.get(i)) + "\n"
+            i = i + 1
+        } else {
+            out = out + added_line(b.get(j)) + "\n"
+            j = j + 1
+        }
+    }
+    while i < m {
+        out = out + removed_line(a.get(i)) + "\n"
+        i = i + 1
+    }
+    while j < n {
+        out = out + added_line(b.get(j)) + "\n"
+        j = j + 1
+    }
+    return out
+}
+
+export fn diff_stats(old_text: string, new_text: string) -> DiffStats {
+    let a = split_lines(old_text)
+    let b = split_lines(new_text)
+    let m = a.len()
+    let n = b.len()
+    let cols = n + 1
+    let dp = List<i64>.new()
+    let mut k = 0
+    while k < (m + 1) * cols {
+        dp.push(0)
+        k = k + 1
+    }
+    let mut i = m - 1
+    while i >= 0 {
+        let mut j = n - 1
+        while j >= 0 {
+            if a.get(i) == b.get(j) {
+                dp.set(i * cols + j, dp.get((i + 1) * cols + (j + 1)) + 1)
+            } else {
+                let d1 = dp.get((i + 1) * cols + j)
+                let d2 = dp.get(i * cols + (j + 1))
+                dp.set(i * cols + j, if d1 >= d2 { d1 } else { d2 })
+            }
+            j = j - 1
+        }
+        i = i - 1
+    }
+    let same = dp.get(0)
+    return DiffStats {
+        added: n - same,
+        removed: m - same,
+        unchanged: same
+    }
 }

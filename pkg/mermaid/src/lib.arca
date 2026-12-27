@@ -1,5 +1,121 @@
-/// Pure sans-I/O Mermaid flowchart builder (`caps = []`).
+/// Pure sans-I/O Mermaid flowchart parser, builder & SVG renderer (`caps = []`).
 
-export fn edge(from: string, to: string) -> string {
-    return `${from} --> ${to}`
+import { List } from "std/list"
+import { len, sub, find, split, split_count, trim, starts_with, replace } from "std/string"
+
+export struct FlowEdge {
+    from_id: string,
+    to_id: string,
+    label: string
+}
+
+export fn edge(from_id: string, to_id: string) -> string {
+    return `${from_id} --> ${to_id}`
+}
+
+export fn edge_labeled(from_id: string, label: string, to_id: string) -> string {
+    return `${from_id} -->|${label}| ${to_id}`
+}
+
+export fn flowchart(direction: string, edges: List<FlowEdge>) -> string {
+    let mut out = `flowchart ${direction}\n`
+    let n = edges.len()
+    let mut i = 0
+    while i < n {
+        let e = edges.get(i)
+        if len(e.label) > 0 {
+            out = out + "    " + edge_labeled(e.from_id, e.label, e.to_id) + "\n"
+        } else {
+            out = out + "    " + edge(e.from_id, e.to_id) + "\n"
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn clean_node_id(raw: string) -> string {
+    let mut t = trim(raw)
+    let b = find(t, "[")
+    if b > 0 { t = trim(sub(t, 0, b)) }
+    let p = find(t, "(")
+    if p > 0 { t = trim(sub(t, 0, p)) }
+    let c = find(t, "{")
+    if c > 0 { t = trim(sub(t, 0, c)) }
+    return t
+}
+
+/// Parse edges (`A --> B` or `A -->|lbl| B`) from a Mermaid flowchart string.
+export fn parse_edges(src: string) -> List<FlowEdge> {
+    let out = List<FlowEdge>.new()
+    let n = split_count(src, "\n")
+    let mut i = 0
+    while i < n {
+        let line = trim(split(src, "\n", i))
+        if len(line) == 0 || starts_with(line, "flowchart") || starts_with(line, "graph") || starts_with(line, "%%") {
+            i = i + 1
+            continue
+        }
+        let arrow = find(line, "-->")
+        if arrow > 0 {
+            let lhs = clean_node_id(sub(line, 0, arrow))
+            let mut rhs = trim(sub(line, arrow + 3, len(line)))
+            let mut lbl = ""
+            if starts_with(rhs, "|") {
+                let end_pipe = find(sub(rhs, 1, len(rhs)), "|")
+                if end_pipe >= 0 {
+                    lbl = trim(sub(rhs, 1, end_pipe + 1))
+                    rhs = trim(sub(rhs, end_pipe + 2, len(rhs)))
+                }
+            }
+            let target = clean_node_id(rhs)
+            if len(lhs) > 0 && len(target) > 0 {
+                out.push(FlowEdge { from_id: lhs, to_id: target, label: lbl })
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn xml_esc(s: string) -> string {
+    return replace(replace(replace(s, "&", "&amp;"), "<", "&lt;"), ">", "&gt;")
+}
+
+/// Render a parsed Mermaid flowchart into clean standalone SVG.
+export fn to_svg(src: string) -> string {
+    let edges = parse_edges(src)
+    let nodes = List<string>.new()
+    let mut i = 0
+    while i < edges.len() {
+        let e = edges.get(i)
+        let mut has_f = false
+        let mut has_t = false
+        let mut j = 0
+        while j < nodes.len() {
+            let nd = nodes.get(j)
+            if nd == e.from_id { has_f = true }
+            if nd == e.to_id { has_t = true }
+            j = j + 1
+        }
+        if !has_f { nodes.push(e.from_id) }
+        if !has_t { nodes.push(e.to_id) }
+        i = i + 1
+    }
+    let w = if nodes.len() > 0 { nodes.len() * 160 + 40 } else { 200 }
+    let mut svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="120" viewBox="0 0 ${w} 120">`
+    svg = svg + `<rect width="${w}" height="120" fill="#18181b"/>`
+    i = 0
+    while i < nodes.len() {
+        let x = 24 + i * 160
+        svg = svg + `<rect x="${x}" y="38" width="112" height="44" rx="8" fill="#27272a" stroke="#52525b"/>`
+        svg = svg + `<text x="${x + 56}" y="65" fill="#f4f4f5" font-size="13" text-anchor="middle">${xml_esc(nodes.get(i))}</text>`
+        if i + 1 < nodes.len() {
+            let x1 = x + 112
+            let x2 = x + 160
+            svg = svg + `<line x1="${x1}" y1="60" x2="${x2}" y2="60" stroke="#a1a1aa" stroke-width="2"/>`
+        }
+        i = i + 1
+    }
+    svg = svg + "</svg>"
+    return svg
 }

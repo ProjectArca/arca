@@ -1,4 +1,8 @@
-/// Pure sans-I/O regular expression engine primitives (`caps = []`).
+/// Pure sans-I/O regular expression matcher (`caps = []`).
+/// Supports literals, `.`, `^`, `$`, `*`, `+`, `?`, `\d`, `\w`, `\s`, character classes `[a-z]`/`[^...]`, and escapes.
+
+import { ByteBuf } from "std/bytes"
+import { len, sub } from "std/string"
 
 /// Wrap a pattern with start/end anchors (`^pat$`).
 export fn anchored(pat: string) -> string {
@@ -14,4 +18,143 @@ export fn byte_matches(pat_ch: i64, text_ch: i64) -> bool {
 /// Returns true if byte is a regex quantifier (`*` = 42, `+` = 43, `?` = 63).
 export fn is_quantifier(ch: i64) -> bool {
     return ch == 42 || ch == 43 || ch == 63
+}
+
+fn is_digit(c: i64) -> bool { return c >= 48 && c <= 57 }
+fn is_alpha(c: i64) -> bool { return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) }
+fn is_word(c: i64) -> bool { return is_alpha(c) || is_digit(c) || c == 95 }
+fn is_space(c: i64) -> bool { return c == 32 || c == 9 || c == 10 || c == 13 }
+
+fn atom_end(pat: ByteBuf, p: i64, plen: i64) -> i64 {
+    let ch = pat.at(p)
+    if ch == 92 && p + 1 < plen {
+        return p + 2
+    }
+    if ch == 91 {
+        let mut i = p + 1
+        if i < plen && pat.at(i) == 94 { i = i + 1 }
+        if i < plen && pat.at(i) == 93 { i = i + 1 }
+        while i < plen && pat.at(i) != 93 {
+            i = i + 1
+        }
+        if i < plen { return i + 1 }
+    }
+    return p + 1
+}
+
+fn match_atom(pat: ByteBuf, p: i64, aend: i64, ch: i64) -> bool {
+    let first = pat.at(p)
+    if first == 46 { return ch != 10 }
+    if first == 92 && p + 1 < aend {
+        let esc = pat.at(p + 1)
+        if esc == 100 { return is_digit(ch) }
+        if esc == 119 { return is_word(ch) }
+        if esc == 115 { return is_space(ch) }
+        if esc == 68 { return !is_digit(ch) }
+        if esc == 87 { return !is_word(ch) }
+        if esc == 83 { return !is_space(ch) }
+        return ch == esc
+    }
+    if first == 91 {
+        let mut i = p + 1
+        let mut neg = false
+        if i < aend && pat.at(i) == 94 {
+            neg = true
+            i = i + 1
+        }
+        let mut hit = false
+        let limit = aend - 1
+        while i < limit {
+            let c1 = pat.at(i)
+            if i + 2 < limit && pat.at(i + 1) == 45 {
+                let c2 = pat.at(i + 2)
+                if ch >= c1 && ch <= c2 { hit = true }
+                i = i + 3
+            } else {
+                if ch == c1 { hit = true }
+                i = i + 1
+            }
+        }
+        return if neg { !hit } else { hit }
+    }
+    return ch == first
+}
+
+fn match_here(pat: ByteBuf, p: i64, plen: i64, txt: ByteBuf, t: i64, tlen: i64) -> i64 {
+    if p >= plen { return t }
+    if pat.at(p) == 36 && p + 1 == plen {
+        if t == tlen { return t }
+        return -1
+    }
+    let aend = atom_end(pat, p, plen)
+    if aend < plen {
+        let q = pat.at(aend)
+        if q == 42 || q == 43 || q == 63 {
+            let min_rep = if q == 43 { 1 } else { 0 }
+            let max_rep = if q == 63 { 1 } else { tlen - t }
+            let mut count = 0
+            while count < max_rep && t + count < tlen && match_atom(pat, p, aend, txt.at(t + count)) {
+                count = count + 1
+            }
+            while count >= min_rep {
+                let r = match_here(pat, aend + 1, plen, txt, t + count, tlen)
+                if r >= 0 { return r }
+                count = count - 1
+            }
+            return -1
+        }
+    }
+    if t < tlen && match_atom(pat, p, aend, txt.at(t)) {
+        return match_here(pat, aend, plen, txt, t + 1, tlen)
+    }
+    return -1
+}
+
+/// Returns true when `pattern` matches anywhere in `text`.
+export fn is_match(pattern: string, text: string) -> bool {
+    return find_start(pattern, text) >= 0
+}
+
+/// Returns byte start index of the first match, or `-1`.
+export fn find_start(pattern: string, text: string) -> i64 {
+    let pat = ByteBuf.from_str(pattern)
+    let txt = ByteBuf.from_str(text)
+    let plen = pat.len()
+    let tlen = txt.len()
+    if plen == 0 { return 0 }
+    if pat.at(0) == 94 {
+        if match_here(pat, 1, plen, txt, 0, tlen) >= 0 { return 0 }
+        return -1
+    }
+    let mut i = 0
+    while i <= tlen {
+        if match_here(pat, 0, plen, txt, i, tlen) >= 0 {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+/// Extract the first matching substring, or `""` when not found.
+export fn find(pattern: string, text: string) -> string {
+    let pat = ByteBuf.from_str(pattern)
+    let txt = ByteBuf.from_str(text)
+    let plen = pat.len()
+    let tlen = txt.len()
+    if plen == 0 { return "" }
+    if pat.at(0) == 94 {
+        let end = match_here(pat, 1, plen, txt, 0, tlen)
+        if end >= 0 { return sub(text, 0, end) }
+        return ""
+    }
+    let mut i = 0
+    while i <= tlen {
+        let end = match_here(pat, 0, plen, txt, i, tlen)
+        if end >= 0 {
+            return sub(text, i, end)
+        }
+        i = i + 1
+    }
+    return ""
 }

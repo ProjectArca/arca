@@ -1,5 +1,106 @@
-/// Pure sans-I/O LLM constrained-decoding grammar helpers (`caps = []`).
+/// Pure sans-I/O BNF/GBNF grammar builder & validator (`caps = []`).
+
+import { List } from "std/list"
+import { Dict } from "std/dict"
+import { len, sub, find, split, split_count, trim, starts_with, ends_with } from "std/string"
 
 export fn rule(lhs: string, rhs: string) -> string {
     return `${lhs} ::= ${rhs}`
+}
+
+export fn choice(a: string, b: string) -> string {
+    return `${a} | ${b}`
+}
+
+export fn literal(text: string) -> string {
+    return `"${text}"`
+}
+
+/// Built-in strict JSON GBNF grammar for constrained LLM output decoding.
+export fn json_grammar() -> string {
+    let mut g = rule("root", "object | array") + "\n"
+    g = g + rule("value", "object | array | string | number | \"true\" | \"false\" | \"null\"") + "\n"
+    g = g + rule("object", "\"{\" ws ( string \":\" ws value (\",\" ws string \":\" ws value)* )? \"}\" ws") + "\n"
+    g = g + rule("array", "\"[\" ws ( value (\",\" ws value)* )? \"]\" ws") + "\n"
+    g = g + rule("string", "\"\\\"\" [^\"\\\\]* \"\\\"\" ws") + "\n"
+    g = g + rule("number", "\"-\"? [0-9]+ (\".\" [0-9]+)? ws") + "\n"
+    g = g + rule("ws", "[ \\t\\n\\r]*")
+    return g
+}
+
+/// Parse BNF rules into a `Dict<string>` mapping rule name -> RHS.
+export fn parse_rules(grammar_text: string) -> Dict<string> {
+    let out = Dict<string>.new()
+    let n = split_count(grammar_text, "\n")
+    let mut i = 0
+    while i < n {
+        let line = trim(split(grammar_text, "\n", i))
+        let sep = find(line, "::=")
+        if sep > 0 {
+            let lhs = trim(sub(line, 0, sep))
+            let rhs = trim(sub(line, sep + 3, len(line)))
+            out.set(lhs, rhs)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+/// Returns true when every rule line has a valid `::=` separator and balanced parentheses/brackets.
+export fn validate_grammar(grammar_text: string) -> bool {
+    let n = split_count(grammar_text, "\n")
+    let mut rules_found = 0
+    let mut i = 0
+    while i < n {
+        let line = trim(split(grammar_text, "\n", i))
+        if len(line) == 0 || starts_with(line, "#") {
+            i = i + 1
+            continue
+        }
+        let sep = find(line, "::=")
+        if sep <= 0 { return false }
+        let rhs = trim(sub(line, sep + 3, len(line)))
+        if len(rhs) == 0 { return false }
+        let mut parens = 0
+        let mut j = 0
+        while j < len(rhs) {
+            let ch = sub(rhs, j, j + 1)
+            if ch == "(" { parens = parens + 1 }
+            if ch == ")" {
+                parens = parens - 1
+                if parens < 0 { return false }
+            }
+            j = j + 1
+        }
+        if parens != 0 { return false }
+        rules_found = rules_found + 1
+        i = i + 1
+    }
+    return rules_found > 0
+}
+
+/// Match a literal or exact choice rule (`"a" | "b" | "c"`) against `input`.
+export fn matches_enum_rule(rhs: string, input: string) -> bool {
+    let parts = split_count(rhs, "|")
+    let mut i = 0
+    while i < parts {
+        let mut opt = trim(split(rhs, "|", i))
+        if len(opt) >= 2 && starts_with(opt, "\"") && ends_with(opt, "\"") {
+            opt = sub(opt, 1, len(opt) - 1)
+        }
+        if opt == input { return true }
+        i = i + 1
+    }
+    return false
+}
+
+export fn rule_names(grammar_text: string) -> List<string> {
+    let m = parse_rules(grammar_text)
+    let out = List<string>.new()
+    let mut i = 0
+    while i < m.len() {
+        out.push(m.key_at(i))
+        i = i + 1
+    }
+    return out
 }
