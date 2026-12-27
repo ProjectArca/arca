@@ -52,7 +52,7 @@ fn is_table_sep(t: string) -> bool {
     return str_len(stripped) == 0
 }
 
-/// Strip markdown bold/italic markers (`**`, `__`) while keeping clean readable text.
+/// Keep inline markdown spans (`**bold**`, `*italic*`, `` `code` ``, `[label](url)`) intact for rich renderers.
 export fn md_clean_inline(s: string) -> string {
     return str_replace(str_replace(s, "**", ""), "__", "")
 }
@@ -113,36 +113,44 @@ export fn parse_markdown(src: string) -> MdDoc {
             continue
         }
 
-        if starts_with(t, "### ") {
+        if starts_with(t, "###### ") {
             if str_len(para_buf) > 0 { kinds.push(0); langs.push(""); texts.push(para_buf); para_buf = "" }
-            kinds.push(3); langs.push(""); texts.push(md_clean_inline(str_slice(t, 4)))
+            kinds.push(3); langs.push(""); texts.push(str_slice(t, 7))
+        } else if starts_with(t, "##### ") {
+            if str_len(para_buf) > 0 { kinds.push(0); langs.push(""); texts.push(para_buf); para_buf = "" }
+            kinds.push(3); langs.push(""); texts.push(str_slice(t, 6))
+        } else if starts_with(t, "#### ") {
+            if str_len(para_buf) > 0 { kinds.push(0); langs.push(""); texts.push(para_buf); para_buf = "" }
+            kinds.push(3); langs.push(""); texts.push(str_slice(t, 5))
+        } else if starts_with(t, "### ") {
+            if str_len(para_buf) > 0 { kinds.push(0); langs.push(""); texts.push(para_buf); para_buf = "" }
+            kinds.push(3); langs.push(""); texts.push(str_slice(t, 4))
         } else if starts_with(t, "## ") {
             if str_len(para_buf) > 0 { kinds.push(0); langs.push(""); texts.push(para_buf); para_buf = "" }
-            kinds.push(2); langs.push(""); texts.push(md_clean_inline(str_slice(t, 3)))
+            kinds.push(2); langs.push(""); texts.push(str_slice(t, 3))
         } else if starts_with(t, "# ") {
             if str_len(para_buf) > 0 { kinds.push(0); langs.push(""); texts.push(para_buf); para_buf = "" }
-            kinds.push(1); langs.push(""); texts.push(md_clean_inline(str_slice(t, 2)))
+            kinds.push(1); langs.push(""); texts.push(str_slice(t, 2))
         } else if is_hr_line(t) {
             if str_len(para_buf) > 0 { kinds.push(0); langs.push(""); texts.push(para_buf); para_buf = "" }
             kinds.push(8); langs.push(""); texts.push("")
         } else if starts_with(t, "> ") {
             if str_len(para_buf) > 0 { kinds.push(0); langs.push(""); texts.push(para_buf); para_buf = "" }
-            kinds.push(7); langs.push(""); texts.push(md_clean_inline(str_slice(t, 2)))
+            kinds.push(7); langs.push(""); texts.push(str_slice(t, 2))
         } else if starts_with(t, "- ") || starts_with(t, "* ") {
             if str_len(para_buf) > 0 { kinds.push(0); langs.push(""); texts.push(para_buf); para_buf = "" }
-            kinds.push(5); langs.push(""); texts.push(md_clean_inline(str_slice(t, 2)))
+            kinds.push(5); langs.push(""); texts.push(str_slice(t, 2))
         } else if is_numbered_prefix(t) {
             if str_len(para_buf) > 0 { kinds.push(0); langs.push(""); texts.push(para_buf); para_buf = "" }
-            kinds.push(6); langs.push(""); texts.push(md_clean_inline(t))
+            kinds.push(6); langs.push(""); texts.push(t)
         } else if starts_with(t, "|") {
             if str_len(para_buf) > 0 { kinds.push(0); langs.push(""); texts.push(para_buf); para_buf = "" }
             if !is_table_sep(t) {
-                kinds.push(9); langs.push(""); texts.push(md_clean_inline(t))
+                kinds.push(9); langs.push(""); texts.push(t)
             }
         } else {
-            let cleaned = md_clean_inline(raw_line)
-            if str_len(para_buf) > 0 { para_buf = para_buf + "\n" + cleaned }
-            else { para_buf = cleaned }
+            if str_len(para_buf) > 0 { para_buf = para_buf + "\n" + raw_line }
+            else { para_buf = raw_line }
         }
         i = i + 1
     }
