@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 impl ModuleLoader {
     /// The file an import path refers to.
     pub(crate) fn resolve(&mut self, source: &str, importer: &Path) -> Result<PathBuf, String> {
-        if let Some(rest) = source.strip_prefix("./").or_else(|| source.strip_prefix("../")) {
-            let base = importer.parent().unwrap_or(Path::new(".")).join(rest);
+        if source.starts_with("./") || source.starts_with("../") {
+            let base = importer.parent().unwrap_or(Path::new(".")).join(source);
             return module_file(&base)
                 .ok_or_else(|| format!("no module '{}' next to {}", source, display(importer)));
         }
