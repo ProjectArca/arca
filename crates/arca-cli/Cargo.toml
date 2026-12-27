@@ -19,6 +19,7 @@ arca-borrowck = { path = "../arca-borrowck" }
 arca-ffi = { path = "../arca-ffi" }
 arca-rt = { path = "../arca-rt" }
 arca-fmt = { path = "../arca-fmt" }
+arca-lint = { path = "../arca-lint" }
 arca-lsp = { path = "../arca-lsp" }
 arca-backend = { path = "../arca-backend" }
 serde = { version = "1.0", features = ["derive"] }

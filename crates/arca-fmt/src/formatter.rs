@@ -18,7 +18,15 @@ impl ArcaFormatter {
     }
 
     pub fn format_source<S: AsRef<str>>(&self, source: S) -> String {
+        self.format_source_for_path(source, false)
+    }
+
+    /// Format `.arca` or `.arcax` (JSX-preserving) source code idempotently.
+    pub fn format_source_for_path<S: AsRef<str>>(&self, source: S, is_arcax: bool) -> String {
         let src = source.as_ref();
+        if is_arcax {
+            return self.format_arcax_source(src);
+        }
         let tokens: Vec<Token> = Lexer::new(src)
             .tokenize_all()
             .into_iter()
@@ -230,6 +238,188 @@ impl ArcaFormatter {
         }
         true
     }
+
+    /// JSX-aware idempotent formatter for `.arcax` files:
+    /// - Splits multi-statement `;` lines outside strings/templates/JSX
+    /// - Indents `{ ... }`, `( ... )`, and JSX `<Tag> ... </Tag>` / `<> ... </>` by 4 spaces
+    /// - Preserves JSX attributes, text nodes, `className="..."`, and comments verbatim
+    /// - Strips trailing whitespace and collapses consecutive blank lines
+    fn format_arcax_source(&self, src: &str) -> String {
+        let mut expanded_lines: Vec<String> = Vec::new();
+        for raw in src.lines() {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                expanded_lines.push(String::new());
+                continue;
+            }
+            if !trimmed.starts_with("//") && !trimmed.starts_with("for ") && !trimmed.starts_with('<') {
+                let parts = split_top_level_semis(trimmed);
+                if parts.len() > 1 {
+                    for p in parts {
+                        let pt = p.trim();
+                        if !pt.is_empty() {
+                            expanded_lines.push(pt.to_string());
+                        }
+                    }
+                    continue;
+                }
+            }
+            expanded_lines.push(trimmed.to_string());
+        }
+
+        let mut out = String::new();
+        let mut indent: usize = 0;
+        let mut prev_blank = false;
+
+        for line in expanded_lines {
+            if line.is_empty() {
+                if !out.is_empty() && !prev_blank {
+                    out.push('\n');
+                    prev_blank = true;
+                }
+                continue;
+            }
+            prev_blank = false;
+
+            let leading_dedent = count_leading_dedents(&line);
+            let line_indent = indent.saturating_sub(leading_dedent);
+            out.push_str(&" ".repeat(line_indent * self.indent_size));
+            out.push_str(&line);
+            out.push('\n');
+
+            let (opens, closes) = count_arcax_delims(&line);
+            indent = indent.saturating_add(opens).saturating_sub(closes);
+        }
+
+        while out.ends_with("\n\n") {
+            out.pop();
+        }
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out
+    }
+}
+
+fn split_top_level_semis(line: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut cur = String::new();
+    let mut in_str = false;
+    let mut in_tpl = false;
+    let mut esc = false;
+    let mut depth = 0i32;
+    let chars: Vec<char> = line.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let ch = chars[i];
+        if esc {
+            cur.push(ch);
+            esc = false;
+            i += 1;
+            continue;
+        }
+        if !in_str && !in_tpl && ch == '/' && i + 1 < chars.len() && chars[i + 1] == '/' {
+            for &rest in &chars[i..] {
+                cur.push(rest);
+            }
+            break;
+        }
+        if ch == '\\' && (in_str || in_tpl) {
+            cur.push(ch);
+            esc = true;
+            i += 1;
+            continue;
+        }
+        if ch == '"' && !in_tpl {
+            in_str = !in_str;
+            cur.push(ch);
+        } else if ch == '`' && !in_str {
+            in_tpl = !in_tpl;
+            cur.push(ch);
+        } else if !in_str && !in_tpl {
+            match ch {
+                '(' | '{' | '[' => { depth += 1; cur.push(ch); }
+                ')' | '}' | ']' => { depth -= 1; cur.push(ch); }
+                ';' if depth == 0 => {
+                    parts.push(std::mem::take(&mut cur));
+                }
+                _ => cur.push(ch),
+            }
+        } else {
+            cur.push(ch);
+        }
+        i += 1;
+    }
+    if !cur.trim().is_empty() {
+        parts.push(cur);
+    }
+    parts
+}
+
+fn count_leading_dedents(line: &str) -> usize {
+    if line.starts_with("</") || line.starts_with("/>") || line == ">" {
+        return 1;
+    }
+    let mut n = 0usize;
+    for ch in line.chars() {
+        if matches!(ch, '}' | ')' | ']') {
+            n += 1;
+        } else {
+            break;
+        }
+    }
+    n
+}
+
+fn count_arcax_delims(line: &str) -> (usize, usize) {
+    if line.starts_with("//") {
+        return (0, 0);
+    }
+    let mut opens = 0usize;
+    let mut closes = 0usize;
+    let mut in_str = false;
+    let mut in_tpl = false;
+    let mut esc = false;
+    let chars: Vec<char> = line.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let ch = chars[i];
+        if esc { esc = false; i += 1; continue; }
+        if !in_str && !in_tpl && ch == '/' && i + 1 < chars.len() && chars[i + 1] == '/' {
+            break;
+        }
+        if ch == '\\' && (in_str || in_tpl) { esc = true; i += 1; continue; }
+        if ch == '"' && !in_tpl { in_str = !in_str; i += 1; continue; }
+        if ch == '`' && !in_str { in_tpl = !in_tpl; i += 1; continue; }
+        if !in_str && !in_tpl {
+            match ch {
+                '{' | '(' | '[' => opens += 1,
+                '}' | ')' | ']' => closes += 1,
+                '<' => {
+                    if i + 1 < chars.len() && chars[i + 1] == '/' {
+                        closes += 1;
+                        i += 2;
+                        continue;
+                    }
+                    // JSX opening tag `<Tag` or fragment `<>` (not `<=` or `< ` comparison)
+                    let is_jsx_open = (i + 1 < chars.len() && chars[i + 1] == '>')
+                        || (i + 1 < chars.len() && chars[i + 1].is_ascii_alphabetic()
+                            && (i == 0 || matches!(chars[i - 1], ' ' | '(' | '{' | '>' | ',' | ':' | '=' | '?')));
+                    if is_jsx_open {
+                        opens += 1;
+                    }
+                }
+                '/' if i + 1 < chars.len() && chars[i + 1] == '>' => {
+                    closes += 1;
+                    i += 2;
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    (opens, closes)
 }
 
 fn is_expandable_inline_block(tokens: &[&Token]) -> bool {

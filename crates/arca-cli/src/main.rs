@@ -129,9 +129,16 @@ fn main() {
             }
             test_runner::handle_test(&target, &filter, color, watch, coverage, &junit);
         }
-        "fmt" => project::handle_fmt(first_positional(&args).unwrap_or(".")),
+        "fmt" => {
+            let check_only = args.iter().any(|a| a == "--check");
+            project::handle_fmt(first_positional(&args).unwrap_or("."), check_only);
+        }
         "lsp" => project::handle_lsp(),
-        "lint" => project::handle_lint(first_positional(&args).unwrap_or(".")),
+        "lint" => {
+            let json_out = args.iter().any(|a| a == "--json");
+            let deny_warn = args.iter().any(|a| a == "--deny-warnings");
+            project::handle_lint(first_positional(&args).unwrap_or("."), json_out, deny_warn);
+        }
         "doc" => project::handle_doc(first_positional(&args).unwrap_or(".")),
         "bench" => bench::handle_bench(first_positional(&args).unwrap_or(".")),
         "workspace" => project::handle_workspace(first_positional(&args).unwrap_or(".")),

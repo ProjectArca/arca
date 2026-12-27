@@ -98,44 +98,42 @@ pub fn handle_lsp() {
     }
 }
 
-pub fn handle_lint(target: &str) {
-    println!("[arcalint] Running semantic linter pass on '{}'...", target);
-    let mut warnings = 0u32;
-    let errors = 0u32;
-
-    let lint_dir = Path::new(target);
-    if lint_dir.exists() {
-        let Ok(entries) = fs::read_dir(lint_dir) else { return };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().map_or(false, |e| e == "arca") {
-                if let Ok(source) = fs::read_to_string(&path) {
-                    let file_name = path.file_name().unwrap_or_default().to_string_lossy();
-                    if source.contains("let _") {
-                        warnings += 1;
-                        println!("  \x1b[33m warning: {}: unused variable with _ prefix", file_name);
-                    }
-                    if source.contains("println(") && !file_name.contains("test") {
-                        warnings += 1;
-                        println!("  \x1b[33m warning: {}: println used in non-test code", file_name);
-                    }
-                    if source.contains("fn ") && source.lines().count() > 200 {
-                        warnings += 1;
-                        println!(
-                            "  \x1b[33m warning: {}: file is long ({} lines)",
-                            file_name,
-                            source.lines().count()
-                        );
-                    }
-                }
-            }
-        }
+pub fn handle_lint(target: &str, json_output: bool, deny_warnings: bool) {
+    let path = Path::new(target);
+    if !path.exists() {
+        eprintln!("[arca-lint] Target path '{}' does not exist.", target);
+        process::exit(1);
     }
 
-    println!("\n[arcalint] Results:");
-    println!("  Warnings: \x1b[33m{}\x1b[0m", warnings);
-    println!("  Errors:   \x1b[31m{}\x1b[0m", errors);
-    println!("[arcalint] Lint pass completed: {} warnings, {} errors", warnings, errors);
+    let findings = arca_lint::lint_path(path);
+    let errors = findings.iter().filter(|f| f.severity == arca_lint::Severity::Error).count();
+    let warnings = findings.iter().filter(|f| f.severity == arca_lint::Severity::Warning).count();
+
+    if json_output {
+        println!("{}", serde_json::to_string_pretty(&findings).unwrap_or_else(|_| "[]".into()));
+    } else {
+        for f in &findings {
+            let (tag, color) = match f.severity {
+                arca_lint::Severity::Error => ("error", "\x1b[31m"),
+                arca_lint::Severity::Warning => ("warning", "\x1b[33m"),
+            };
+            println!(
+                "{}{}[{}]\x1b[0m {}:{}:{}: {}",
+                color, tag, f.code, f.file, f.line, f.column, f.message
+            );
+            if let Some(hint) = &f.hint {
+                println!("  \x1b[36mhint:\x1b[0m {}", hint);
+            }
+        }
+        println!(
+            "[arca-lint] Completed '{}': {} error(s), {} warning(s)",
+            target, errors, warnings
+        );
+    }
+
+    if errors > 0 || (deny_warnings && warnings > 0) {
+        process::exit(1);
+    }
 }
 
 pub fn handle_doc(target: &str) {
@@ -143,53 +141,44 @@ pub fn handle_doc(target: &str) {
     println!("[arcadoc] Documentation generated under ./docs");
 }
 
-pub fn handle_fmt(target: &str) {
+pub fn handle_fmt(target: &str, check_only: bool) {
     let path = Path::new(target);
     let formatter = arca_fmt::ArcaFormatter::new();
 
-    if path.is_file() {
-        format_file(&formatter, path);
-        println!("[arca] Formatted {}", target);
-    } else if path.is_dir() {
-        let mut count = 0usize;
-        format_dir_recursive(&formatter, path, &mut count);
-        println!("[arca] Formatted {} source file(s) under: {}", count, target);
-    } else {
+    if !path.exists() {
         eprintln!("[arca] Target path '{}' does not exist.", target);
         process::exit(1);
     }
-}
 
-fn format_file(formatter: &arca_fmt::ArcaFormatter, path: &Path) {
-    match fs::read_to_string(path) {
-        Ok(source) => {
-            let formatted = formatter.format_source(source);
-            if let Err(err) = fs::write(path, formatted) {
-                eprintln!("[arca] Error formatting '{}': {}", path.display(), err);
+    let mut files = Vec::new();
+    arca_lint::collect_source_files(path, &mut files);
+    let mut changed = 0usize;
+
+    for f in &files {
+        let is_arcax = f.extension().and_then(|e| e.to_str()) == Some("arcax");
+        let Ok(source) = fs::read_to_string(f) else {
+            eprintln!("[arca] Error reading '{}'", f.display());
+            process::exit(1);
+        };
+        let formatted = formatter.format_source_for_path(&source, is_arcax);
+        if formatted != source {
+            changed += 1;
+            if check_only {
+                println!("[arca-fmt] Needs formatting: {}", f.display());
+            } else if let Err(err) = fs::write(f, formatted) {
+                eprintln!("[arca] Error writing '{}': {}", f.display(), err);
                 process::exit(1);
             }
         }
-        Err(err) => {
-            eprintln!("[arca] Error reading '{}': {}", path.display(), err);
+    }
+
+    if check_only {
+        if changed > 0 {
+            eprintln!("[arca-fmt] {} of {} file(s) need formatting. Run `arca fmt {}`.", changed, files.len(), target);
             process::exit(1);
         }
-    }
-}
-
-fn format_dir_recursive(formatter: &arca_fmt::ArcaFormatter, dir: &Path, count: &mut usize) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
-    let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
-    paths.sort();
-    for path in paths {
-        let fname = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        if fname.starts_with('.') || fname == "target" || fname == "build" || fname == "vendor" {
-            continue;
-        }
-        if path.is_dir() {
-            format_dir_recursive(formatter, &path, count);
-        } else if path.extension().map_or(false, |e| e == "arca") {
-            format_file(formatter, &path);
-            *count += 1;
-        }
+        println!("[arca-fmt] All {} file(s) properly formatted.", files.len());
+    } else {
+        println!("[arca] Formatted {} source file(s) ({} updated) under: {}", files.len(), changed, target);
     }
 }
