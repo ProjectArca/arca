@@ -161,6 +161,99 @@ export fn run_ui_test() {
 }
 
 #[test]
+fn wave4_dynamic_el_list_children_and_tw_runtime_parse() {
+    let dir = temp_dir("ellist_tw");
+    let react_path = repo_root().join("pkg/react");
+    let ui_path = repo_root().join("pkg/ui");
+    fs::write(
+        dir.join("arca.toml"),
+        format!(
+            "[package]\nname = \"w4_ellist_tw\"\nversion = \"0.1.0\"\ncaps = []\n\n[dependencies]\nreact = {{ path = \"{}\" }}\nui = {{ path = \"{}\" }}\n",
+            react_path.display(),
+            ui_path.display()
+        ),
+    )
+    .unwrap();
+    fs::create_dir_all(dir.join("src")).unwrap();
+
+    fs::write(
+        dir.join("src/TestElList.arcax"),
+        r#"
+import { Element, el_arena_reset, el_list_new, el_list_push, el_get } from "react"
+import { Col, Row, Text, cn, tw_parse_cached, react_layout_tree } from "ui"
+
+fn build_sub_items() -> i64 {
+    let ch = el_list_new()
+    el_list_push(ch, <Text>Alpha</Text>)
+    el_list_push(ch, <Text>Beta</Text>)
+    return ch
+}
+
+export fn run_check() {
+    el_arena_reset()
+    let items = el_list_new()
+    el_list_push(items, <Text>TabOne</Text>)
+    el_list_push(items, <Text>TabTwo</Text>)
+    let sub = build_sub_items()
+    let dyn_cls = cn("w-9 h-[34px] rounded-lg cursor-pointer", "bg-active border border-accent text-cyan-400")
+    let tw = tw_parse_cached(dyn_cls)
+    let tree = (
+        <Col className="w-full h-full">
+            <Row className={dyn_cls}>{items}</Row>
+            <Col>{sub}</Col>
+        </Col>
+    )
+    let boxes = react_layout_tree(tree, 600.0, 400.0)
+    let mut found = ""
+    let mut i = 0
+    while i < boxes.len() {
+        let node = el_get(boxes.get(i).el_id)
+        if node.tag == "Text" {
+            found = found + node.text + "|"
+        }
+        i = i + 1
+    }
+    println(`TEXTS=${found} W=${tw.w} H=${tw.h} BG=${tw.bg} BDR=${tw.border_color} BW=${tw.border_w} TC=${tw.text_color}`)
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("src/main.arca"),
+        "import { run_check } from \"./TestElList\"\nfn main() { run_check() }\n",
+    )
+    .unwrap();
+
+    let out = Command::new(arca_bin())
+        .current_dir(&dir)
+        .env("ARCA_STD_DIR", repo_root().join("library/std"))
+        .args(["run", "src/main.arca"])
+        .output()
+        .expect("failed to run arca-cli");
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success(),
+        "arca run failed:\nSTDOUT:\n{}\nSTDERR:\n{}",
+        stdout,
+        stderr
+    );
+    assert!(
+        stdout.contains("TEXTS=TabOne|TabTwo|Alpha|Beta|")
+            && stdout.contains("W=36")
+            && stdout.contains("H=34")
+            && stdout.contains("BG=-8")
+            && stdout.contains("BDR=-12")
+            && stdout.contains("BW=1"),
+        "unexpected output:\nSTDOUT:\n{}\nSTDERR:\n{}",
+        stdout,
+        stderr
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn wave4_pkg_native_react_mount_typechecks_cleanly() {
     let dir = temp_dir("native_mount");
     let react_path = repo_root().join("pkg/react");

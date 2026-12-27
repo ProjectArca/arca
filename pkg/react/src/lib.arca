@@ -23,6 +23,7 @@ export {
     el_list_new,
     el_list_push,
     el_list_extend,
+    el_list_extend_handle,
     el_children_len,
     el_children_get,
     el_arena_reset,

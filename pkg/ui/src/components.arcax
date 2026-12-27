@@ -397,6 +397,7 @@ export fn IconButton(
     let mut base = tw_empty()
     base.w = size + 14.0
     base.h = size + 14.0
+    base.font_size = size
     base.radius = 6.0
     base.hover_bg = -7
     base.text_color = -16

@@ -125,6 +125,23 @@ export fn el_list_extend(list_h: i64, other: List<Element>) {
     }
 }
 
+export fn el_list_extend_handle(list_h: i64, other_h: i64) {
+    if list_h == 0 || other_h == 0 {
+        return
+    }
+    let dst = HeapList<i64>.from_handle(list_h)
+    let src = HeapList<i64>.from_handle(other_h)
+    let n = src.len()
+    let mut i = 0
+    while i < n {
+        let id = src.get(i)
+        if id >= 0 {
+            dst.push(id)
+        }
+        i = i + 1
+    }
+}
+
 export fn el_children_len(list_h: i64) -> i64 {
     if list_h == 0 {
         return 0

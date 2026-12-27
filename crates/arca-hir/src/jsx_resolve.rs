@@ -9,7 +9,7 @@
 
 use crate::tw_compile::compile_tw_classes;
 use crate::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Default)]
 pub(crate) struct ReactRuntimeSyms {
@@ -18,6 +18,7 @@ pub(crate) struct ReactRuntimeSyms {
     pub(crate) el_list_new: Option<String>,
     pub(crate) el_list_push: Option<String>,
     pub(crate) el_list_extend: Option<String>,
+    pub(crate) el_list_extend_handle: Option<String>,
     pub(crate) tw_struct: Option<String>,
     pub(crate) fragment_fn: Option<String>,
 }
@@ -43,6 +44,7 @@ pub(crate) fn discover_react_syms(hir: &HirProgram) -> ReactRuntimeSyms {
         el_list_new: find_symbol(hir.functions.keys(), "el_list_new"),
         el_list_push: find_symbol(hir.functions.keys(), "el_list_push"),
         el_list_extend: find_symbol(hir.functions.keys(), "el_list_extend"),
+        el_list_extend_handle: find_symbol(hir.functions.keys(), "el_list_extend_handle"),
         tw_struct: find_symbol(hir.structs.keys(), "TwStyle"),
         fragment_fn: find_symbol(hir.functions.keys(), "Fragment"),
     }
@@ -96,9 +98,67 @@ pub(crate) fn collect_jsx_targets(hir: &HirProgram) -> HashMap<String, JsxCallTa
     map
 }
 
+fn collect_el_list_fns(hir: &HirProgram) -> HashSet<String> {
+    let mut fns = HashSet::new();
+    for (name, f) in &hir.functions {
+        if name == "el_list_new" || name.ends_with("_el_list_new") {
+            fns.insert(name.clone());
+            continue;
+        }
+        let returns_i64 = matches!(
+            &f.return_type,
+            Some(TypeAnnotation::Named(tn)) if tn == "i64"
+        );
+        if !returns_i64 {
+            continue;
+        }
+        let mut local_lists = HashSet::new();
+        for p in &f.params {
+            if p.name == "children" {
+                local_lists.insert(p.name.clone());
+            }
+        }
+        for stmt in &f.body.statements {
+            if let HirStmt::VarDecl { name: vn, init: Some(HirExpr::Call { callee, .. }), .. } = stmt {
+                if let HirExpr::VarRef(cn) = callee.as_ref() {
+                    if cn == "el_list_new" || cn.ends_with("_el_list_new") {
+                        local_lists.insert(vn.clone());
+                    }
+                }
+            }
+        }
+        let returns_local = |e: &HirExpr| -> bool {
+            match e {
+                HirExpr::VarRef(vn) => local_lists.contains(vn),
+                HirExpr::Call { callee, .. } => matches!(
+                    callee.as_ref(),
+                    HirExpr::VarRef(cn) if cn == "el_list_new" || cn.ends_with("_el_list_new")
+                ),
+                _ => false,
+            }
+        };
+        let mut is_list_fn = f.body.final_expr.as_deref().map_or(false, returns_local);
+        if !is_list_fn {
+            for stmt in &f.body.statements {
+                if let HirStmt::Return(Some(re)) = stmt {
+                    if returns_local(re) {
+                        is_list_fn = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if is_list_fn {
+            fns.insert(name.clone());
+        }
+    }
+    fns
+}
+
 pub(crate) fn resolve_jsx_in_program(hir: &mut HirProgram) {
     let syms = discover_react_syms(hir);
     let targets = collect_jsx_targets(hir);
+    let el_list_fns = collect_el_list_fns(hir);
     let struct_defs: HashMap<String, Vec<(String, TypeAnnotation)>> = hir
         .structs
         .iter()
@@ -113,19 +173,27 @@ pub(crate) fn resolve_jsx_in_program(hir: &mut HirProgram) {
     let mut counter = 0usize;
     for f in hir.functions.values_mut() {
         let mut var_types: HashMap<String, TypeAnnotation> = HashMap::new();
+        let mut el_list_vars: HashSet<String> = HashSet::new();
         for p in &f.params {
+            if p.name == "children" && matches!(&p.type_ann, TypeAnnotation::Named(tn) if tn == "i64") {
+                el_list_vars.insert(p.name.clone());
+            }
             var_types.insert(p.name.clone(), p.type_ann.clone());
         }
-        jsx_block(&mut f.body, &syms, &targets, &struct_defs, &fn_ret_types, &mut var_types, &mut counter);
+        jsx_block(&mut f.body, &syms, &targets, &struct_defs, &fn_ret_types, &el_list_fns, &mut var_types, &mut el_list_vars, &mut counter);
     }
     for (sname, s) in hir.structs.iter_mut() {
         for m in s.methods.values_mut() {
             let mut var_types: HashMap<String, TypeAnnotation> = HashMap::new();
+            let mut el_list_vars: HashSet<String> = HashSet::new();
             var_types.insert("self".into(), TypeAnnotation::Named(sname.clone()));
             for p in &m.params {
+                if p.name == "children" && matches!(&p.type_ann, TypeAnnotation::Named(tn) if tn == "i64") {
+                    el_list_vars.insert(p.name.clone());
+                }
                 var_types.insert(p.name.clone(), p.type_ann.clone());
             }
-            jsx_block(&mut m.body, &syms, &targets, &struct_defs, &fn_ret_types, &mut var_types, &mut counter);
+            jsx_block(&mut m.body, &syms, &targets, &struct_defs, &fn_ret_types, &el_list_fns, &mut var_types, &mut el_list_vars, &mut counter);
         }
     }
 }
@@ -136,14 +204,19 @@ fn jsx_block(
     targets: &HashMap<String, JsxCallTarget>,
     struct_defs: &HashMap<String, Vec<(String, TypeAnnotation)>>,
     fn_ret_types: &HashMap<String, Option<TypeAnnotation>>,
+    el_list_fns: &HashSet<String>,
     var_types: &mut HashMap<String, TypeAnnotation>,
+    el_list_vars: &mut HashSet<String>,
     counter: &mut usize,
 ) {
     for stmt in &mut b.statements {
         match stmt {
             HirStmt::VarDecl { name, type_ann, init, .. } => {
                 if let Some(e) = init {
-                    jsx_expr(e, syms, targets, struct_defs, fn_ret_types, var_types, counter);
+                    jsx_expr(e, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
+                    if is_el_list_handle_expr(e, el_list_vars, el_list_fns) {
+                        el_list_vars.insert(name.clone());
+                    }
                 }
                 if let Some(ta) = type_ann {
                     var_types.insert(name.clone(), ta.clone());
@@ -152,16 +225,16 @@ fn jsx_block(
             HirStmt::Destructure { init, .. }
             | HirStmt::ArrayDestructure { init, .. }
             | HirStmt::Assign { value: init, .. } => {
-                jsx_expr(init, syms, targets, struct_defs, fn_ret_types, var_types, counter);
+                jsx_expr(init, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
             }
             HirStmt::Return(Some(e)) | HirStmt::Defer(e) | HirStmt::Expr(e) => {
-                jsx_expr(e, syms, targets, struct_defs, fn_ret_types, var_types, counter);
+                jsx_expr(e, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
             }
             _ => {}
         }
     }
     if let Some(fe) = &mut b.final_expr {
-        jsx_expr(fe, syms, targets, struct_defs, fn_ret_types, var_types, counter);
+        jsx_expr(fe, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
     }
 }
 
@@ -171,7 +244,9 @@ fn jsx_expr(
     targets: &HashMap<String, JsxCallTarget>,
     struct_defs: &HashMap<String, Vec<(String, TypeAnnotation)>>,
     fn_ret_types: &HashMap<String, Option<TypeAnnotation>>,
+    el_list_fns: &HashSet<String>,
     var_types: &mut HashMap<String, TypeAnnotation>,
+    el_list_vars: &mut HashSet<String>,
     counter: &mut usize,
 ) {
     match expr {
@@ -194,9 +269,9 @@ fn jsx_expr(
             }
 
             // Recurse into callee & args first
-            jsx_expr(callee, syms, targets, struct_defs, fn_ret_types, var_types, counter);
+            jsx_expr(callee, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
             for a in args.iter_mut() {
-                jsx_expr(a, syms, targets, struct_defs, fn_ret_types, var_types, counter);
+                jsx_expr(a, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
             }
 
             // Determine target signature
@@ -262,7 +337,11 @@ fn jsx_expr(
                     }
                     None => (true, false, false),
                 };
-                let all_text_like = child_exprs.iter().all(|c| !is_element_expr(c, fn_ret_types));
+                let all_text_like = child_exprs.iter().all(|c| {
+                    !is_element_expr(c, fn_ret_types)
+                        && !is_list_expr(c)
+                        && !is_el_list_handle_expr(c, el_list_vars, el_list_fns)
+                });
                 let has_explicit_text = arg_names.iter().any(|n| n.as_deref() == Some("text"));
                 let has_explicit_label = arg_names.iter().any(|n| n.as_deref() == Some("label"));
 
@@ -273,7 +352,7 @@ fn jsx_expr(
                     args.push(children_to_string_expr(child_exprs));
                     arg_names.push(Some("label".to_string()));
                 } else if has_children {
-                    let mut ch_expr = children_to_list_expr(child_exprs, syms, fn_ret_types, counter);
+                    let mut ch_expr = children_to_list_expr(child_exprs, syms, fn_ret_types, el_list_vars, el_list_fns, counter);
                     // For `<Ctx.Provider value={v}>children</Ctx.Provider>`, push `value` onto `Ctx`'s
                     // context stack BEFORE evaluating `children` and pop right after so `useContext(Ctx)`
                     // inside children observes the provided value!
@@ -372,48 +451,48 @@ fn jsx_expr(
             }
         }
         HirExpr::Binary { left, right, .. } => {
-            jsx_expr(left, syms, targets, struct_defs, fn_ret_types, var_types, counter);
-            jsx_expr(right, syms, targets, struct_defs, fn_ret_types, var_types, counter);
+            jsx_expr(left, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
+            jsx_expr(right, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
         }
         HirExpr::Unary { expr: e, .. }
         | HirExpr::Borrow(e)
         | HirExpr::Move(e)
         | HirExpr::TryPropagate(e)
-        | HirExpr::Throw(e) => jsx_expr(e, syms, targets, struct_defs, fn_ret_types, var_types, counter),
+        | HirExpr::Throw(e) => jsx_expr(e, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter),
         HirExpr::Member { object, .. } => {
-            jsx_expr(object, syms, targets, struct_defs, fn_ret_types, var_types, counter);
+            jsx_expr(object, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
         }
         HirExpr::StructInit { fields, .. } => {
             for (_, f) in fields {
-                jsx_expr(f, syms, targets, struct_defs, fn_ret_types, var_types, counter);
+                jsx_expr(f, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
             }
         }
         HirExpr::Array(es) => {
             for e in es {
-                jsx_expr(e, syms, targets, struct_defs, fn_ret_types, var_types, counter);
+                jsx_expr(e, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
             }
         }
         HirExpr::Template(parts) => {
             for p in parts {
                 if let HirTemplatePart::Expr(e) = p {
-                    jsx_expr(e, syms, targets, struct_defs, fn_ret_types, var_types, counter);
+                    jsx_expr(e, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
                 }
             }
         }
         HirExpr::If { cond, then_branch, else_branch } => {
-            jsx_expr(cond, syms, targets, struct_defs, fn_ret_types, var_types, counter);
-            jsx_block(then_branch, syms, targets, struct_defs, fn_ret_types, var_types, counter);
+            jsx_expr(cond, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
+            jsx_block(then_branch, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
             if let Some(eb) = else_branch {
-                jsx_expr(eb, syms, targets, struct_defs, fn_ret_types, var_types, counter);
+                jsx_expr(eb, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
             }
         }
         HirExpr::Match { value, arms } => {
-            jsx_expr(value, syms, targets, struct_defs, fn_ret_types, var_types, counter);
+            jsx_expr(value, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
             for arm in arms {
                 if let Some(g) = &mut arm.guard {
-                    jsx_expr(g, syms, targets, struct_defs, fn_ret_types, var_types, counter);
+                    jsx_expr(g, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
                 }
-                jsx_expr(&mut arm.body, syms, targets, struct_defs, fn_ret_types, var_types, counter);
+                jsx_expr(&mut arm.body, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
             }
         }
         HirExpr::Block(b)
@@ -421,41 +500,58 @@ fn jsx_expr(
         | HirExpr::Comptime(b)
         | HirExpr::GroupBlock(b)
         | HirExpr::Provide { body: b, .. }
-        | HirExpr::Spawn(b) => jsx_block(b, syms, targets, struct_defs, fn_ret_types, var_types, counter),
+        | HirExpr::Spawn(b) => jsx_block(b, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter),
         HirExpr::TryBlock { body, catch_body, .. } => {
-            jsx_block(body, syms, targets, struct_defs, fn_ret_types, var_types, counter);
+            jsx_block(body, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
             if let Some(cb) = catch_body {
-                jsx_block(cb, syms, targets, struct_defs, fn_ret_types, var_types, counter);
+                jsx_block(cb, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
             }
         }
         HirExpr::Closure { body, .. } => {
-            jsx_expr(body, syms, targets, struct_defs, fn_ret_types, var_types, counter);
+            jsx_expr(body, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
         }
         HirExpr::ForLoop { init, cond, update, body } => {
             if let Some(s) = init {
                 let mut tmp = HirBlock { statements: vec![(**s).clone()], final_expr: None };
-                jsx_block(&mut tmp, syms, targets, struct_defs, fn_ret_types, var_types, counter);
+                jsx_block(&mut tmp, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
                 if let Some(ns) = tmp.statements.into_iter().next() {
                     **s = ns;
                 }
             }
             if let Some(c) = cond {
-                jsx_expr(c, syms, targets, struct_defs, fn_ret_types, var_types, counter);
+                jsx_expr(c, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
             }
             if let Some(u) = update {
                 let mut tmp = HirBlock { statements: vec![(**u).clone()], final_expr: None };
-                jsx_block(&mut tmp, syms, targets, struct_defs, fn_ret_types, var_types, counter);
+                jsx_block(&mut tmp, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
                 if let Some(ns) = tmp.statements.into_iter().next() {
                     **u = ns;
                 }
             }
-            jsx_block(body, syms, targets, struct_defs, fn_ret_types, var_types, counter);
+            jsx_block(body, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
         }
         HirExpr::ForIn { iterable, body, .. } => {
-            jsx_expr(iterable, syms, targets, struct_defs, fn_ret_types, var_types, counter);
-            jsx_block(body, syms, targets, struct_defs, fn_ret_types, var_types, counter);
+            jsx_expr(iterable, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
+            jsx_block(body, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
         }
         HirExpr::Literal(_) | HirExpr::VarRef(_) => {}
+    }
+}
+
+fn is_el_list_handle_expr(
+    e: &HirExpr,
+    el_list_vars: &HashSet<String>,
+    el_list_fns: &HashSet<String>,
+) -> bool {
+    match e {
+        HirExpr::VarRef(n) => el_list_vars.contains(n),
+        HirExpr::Call { callee, .. } => match callee.as_ref() {
+            HirExpr::VarRef(n) => {
+                n == "el_list_new" || n.ends_with("_el_list_new") || el_list_fns.contains(n)
+            }
+            _ => false,
+        },
+        _ => false,
     }
 }
 
@@ -514,6 +610,8 @@ fn children_to_list_expr(
     children: Vec<HirExpr>,
     syms: &ReactRuntimeSyms,
     fn_ret_types: &HashMap<String, Option<TypeAnnotation>>,
+    el_list_vars: &HashSet<String>,
+    el_list_fns: &HashSet<String>,
     counter: &mut usize,
 ) -> HirExpr {
     let Some(list_new) = &syms.el_list_new else {
@@ -521,6 +619,7 @@ fn children_to_list_expr(
     };
     let list_push = syms.el_list_push.clone().unwrap_or_else(|| "el_list_push".into());
     let list_extend = syms.el_list_extend.clone().unwrap_or_else(|| "el_list_extend".into());
+    let list_extend_handle = syms.el_list_extend_handle.clone().unwrap_or_else(|| "el_list_extend_handle".into());
     let el_text = syms.el_text.clone().unwrap_or_else(|| "el_text".into());
 
     let var_name = format!("__jsx_ch_{}", *counter);
@@ -569,6 +668,14 @@ fn children_to_list_expr(
                     callee: Box::new(HirExpr::VarRef(list_push.clone())),
                     type_args: Vec::new(),
                     args: vec![HirExpr::VarRef(var_name.clone()), text_el],
+                    arg_names: Vec::new(),
+                }));
+            }
+            other if is_el_list_handle_expr(&other, el_list_vars, el_list_fns) => {
+                stmts.push(HirStmt::Expr(HirExpr::Call {
+                    callee: Box::new(HirExpr::VarRef(list_extend_handle.clone())),
+                    type_args: Vec::new(),
+                    args: vec![HirExpr::VarRef(var_name.clone()), other],
                     arg_names: Vec::new(),
                 }));
             }

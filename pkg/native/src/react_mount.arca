@@ -170,7 +170,11 @@ fn paint_boxes(
             let iid = node.icon_id >= 0 ? node.icon_id : (str_len(node.icon) > 0 ? icon_lookup(node.icon) : -1)
             if iid >= 0 {
                 let isz = b.w < b.h ? b.w : b.h
-                let draw_sz = str_eq(node.tag, "IconButton") ? (isz - 12.0) : isz
+                let req_sz = str_eq(node.tag, "IconButton")
+                    ? (tw.font_size > 0.0 ? tw.font_size : (isz - 12.0))
+                    : isz
+                let max_sz = isz - 4.0
+                let draw_sz = req_sz > max_sz && max_sz > 6.0 ? max_sz : req_sz
                 let ix = b.x + (b.w - draw_sz) * 0.5
                 let iy = b.y + (b.h - draw_sz) * 0.5
                 draw_icon(win, iid, ix, iy, draw_sz, txt_rgba)
@@ -197,9 +201,11 @@ fn paint_boxes(
                 tx = tx + isz + 6.0
             }
             if str_len(node.text) > 0 {
-                let ty = (str_eq(node.tag, "Button") || str_eq(node.tag, "Badge") || str_eq(node.tag, "Select") || str_eq(node.tag, "Avatar"))
-                    ? (b.y + (b.h - fs) * 0.5 - 1.0)
-                    : (b.y + pt)
+                let pb = tw.pb >= 0.0 ? tw.pb : 0.0
+                let inner_h = b.h - pt - pb
+                let ty = (str_eq(node.tag, "Markdown") || str_eq(node.tag, "CodeBlock"))
+                    ? (b.y + pt)
+                    : (b.y + pt + (inner_h - fs) * 0.5 - 1.0)
                 if str_eq(node.tag, "Markdown") || str_eq(node.tag, "CodeBlock") {
                     let _ = draw_text_wrapped(win, node.text, tx, ty, b.w - pl * 2.0, fs, face, fs * 1.45, txt_rgba)
                 } else {

@@ -186,16 +186,33 @@ fn parse_tw_color_name(base: string) -> i64 {
     if str_eq(base, "zinc-900") { return 0x18181BFF }
     if str_eq(base, "zinc-800") { return 0x27272AFF }
     if str_eq(base, "zinc-700") { return 0x3F3F46FF }
+    if str_eq(base, "zinc-600") { return 0x52525BFF }
     if str_eq(base, "zinc-500") { return 0x71717AFF }
     if str_eq(base, "zinc-400") { return 0xA1A1AAFF }
+    if str_eq(base, "zinc-300") { return 0xD4D4D8FF }
     if str_eq(base, "zinc-200") { return 0xE4E4E7FF }
     if str_eq(base, "zinc-100") { return 0xF4F4F5FF }
+    if str_eq(base, "blue-400") { return 0x60A5FAFF }
     if str_eq(base, "blue-500") { return 0x3B82F6FF }
     if str_eq(base, "blue-600") { return 0x2563EBFF }
+    if str_eq(base, "indigo-400") { return 0x818CF8FF }
+    if str_eq(base, "indigo-500") { return 0x6366F1FF }
+    if str_eq(base, "indigo-600") { return 0x4F46E5FF }
+    if str_eq(base, "cyan-400") { return 0x22D3EEFF }
+    if str_eq(base, "cyan-500") { return 0x06B6D4FF }
+    if str_eq(base, "sky-400") { return 0x38BDF8FF }
+    if str_eq(base, "emerald-400") || str_eq(base, "green-400") { return 0x4ADE80FF }
     if str_eq(base, "emerald-500") || str_eq(base, "green-500") { return 0x22C55EFF }
+    if str_eq(base, "amber-400") { return 0xFBBF24FF }
     if str_eq(base, "amber-500") { return 0xF59E0BFF }
+    if str_eq(base, "orange-400") { return 0xFB923CFF }
+    if str_eq(base, "orange-500") { return 0xF97316FF }
+    if str_eq(base, "red-400") { return 0xF87171FF }
     if str_eq(base, "red-500") { return 0xEF4444FF }
-    if str_eq(base, "violet-500") { return 0x8B5CF6FF }
+    if str_eq(base, "red-600") { return 0xDC2626FF }
+    if str_eq(base, "rose-400") { return 0xFB7185FF }
+    if str_eq(base, "violet-400") || str_eq(base, "purple-400") { return 0xA78BFAFF }
+    if str_eq(base, "violet-500") || str_eq(base, "purple-500") { return 0x8B5CF6FF }
     return 0
 }
 
@@ -225,16 +242,24 @@ fn parse_tw_scale(s: string) -> f64 {
     if str_eq(s, "16") { return 64.0 }
     if str_eq(s, "20") { return 80.0 }
     if str_eq(s, "24") { return 96.0 }
+    if str_eq(s, "28") { return 112.0 }
     if str_eq(s, "32") { return 128.0 }
+    if str_eq(s, "40") { return 160.0 }
     if str_eq(s, "48") { return 192.0 }
+    if str_eq(s, "56") { return 224.0 }
     if str_eq(s, "64") { return 256.0 }
     if str_eq(s, "72") { return 288.0 }
     if str_eq(s, "80") { return 320.0 }
+    if str_eq(s, "sm") { return 384.0 }
+    if str_eq(s, "md") { return 448.0 }
+    if str_eq(s, "lg") { return 512.0 }
+    if str_eq(s, "xl") { return 576.0 }
+    if str_eq(s, "2xl") { return 672.0 }
     let slen = str_len(s)
-    if slen >= 3 && str_eq(str_sub(s, 0, 1), "[") && str_eq(str_sub(s, slen - 1, 1), "]") {
-        let mut inner = str_sub(s, 1, slen - 2)
+    if slen >= 3 && str_eq(str_sub(s, 0, 1), "[") && str_eq(str_sub(s, slen - 1, slen), "]") {
+        let mut inner = str_sub(s, 1, slen - 1)
         let ilen = str_len(inner)
-        if ilen >= 2 && str_eq(str_sub(inner, ilen - 2, 2), "px") {
+        if ilen >= 2 && str_eq(str_sub(inner, ilen - 2, ilen), "px") {
             inner = str_sub(inner, 0, ilen - 2)
         }
         return parse_f64(inner)
@@ -252,16 +277,32 @@ fn apply_tw_token(tw: TwStyle, tok: string) -> TwStyle {
     if tlen == 0 { return out }
 
     if tlen > 6 && str_eq(str_sub(tok, 0, 6), "hover:") {
-        let rest = str_sub(tok, 6, tlen - 6)
+        let rest = str_sub(tok, 6, tlen)
         let rlen = str_len(rest)
         if rlen > 3 && str_eq(str_sub(rest, 0, 3), "bg-") {
-            out.hover_bg = parse_tw_color_name(str_sub(rest, 3, rlen - 3))
+            out.hover_bg = parse_tw_color_name(str_sub(rest, 3, rlen))
         } else if rlen > 5 && str_eq(str_sub(rest, 0, 5), "text-") {
-            out.hover_text_color = parse_tw_color_name(str_sub(rest, 5, rlen - 5))
+            out.hover_text_color = parse_tw_color_name(str_sub(rest, 5, rlen))
         } else if rlen > 7 && str_eq(str_sub(rest, 0, 7), "border-") {
-            out.hover_border_color = parse_tw_color_name(str_sub(rest, 7, rlen - 7))
+            out.hover_border_color = parse_tw_color_name(str_sub(rest, 7, rlen))
         } else if str_eq(rest, "underline") {
             out.hover_underline = true
+        }
+        return out
+    }
+    if tlen > 7 && str_eq(str_sub(tok, 0, 7), "active:") {
+        let rest = str_sub(tok, 7, tlen)
+        let rlen = str_len(rest)
+        if rlen > 3 && str_eq(str_sub(rest, 0, 3), "bg-") {
+            out.active_bg = parse_tw_color_name(str_sub(rest, 3, rlen))
+        }
+        return out
+    }
+    if tlen > 6 && str_eq(str_sub(tok, 0, 6), "focus:") {
+        let rest = str_sub(tok, 6, tlen)
+        let rlen = str_len(rest)
+        if rlen > 7 && str_eq(str_sub(rest, 0, 7), "border-") {
+            out.focus_border_color = parse_tw_color_name(str_sub(rest, 7, rlen))
         }
         return out
     }
@@ -300,6 +341,10 @@ fn apply_tw_token(tw: TwStyle, tok: string) -> TwStyle {
     if str_eq(tok, "rounded-xl") { out.radius = 12.0; return out }
     if str_eq(tok, "rounded-2xl") { out.radius = 16.0; return out }
     if str_eq(tok, "rounded-full") { out.radius = 9999.0; return out }
+    if str_eq(tok, "shadow-sm") { out.shadow = 1; return out }
+    if str_eq(tok, "shadow") || str_eq(tok, "shadow-md") { out.shadow = 2; return out }
+    if str_eq(tok, "shadow-lg") { out.shadow = 3; return out }
+    if str_eq(tok, "shadow-xl") || str_eq(tok, "shadow-2xl") { out.shadow = 4; return out }
     if str_eq(tok, "text-2xs") { out.font_size = 10.0; return out }
     if str_eq(tok, "text-xs") { out.font_size = 11.5; return out }
     if str_eq(tok, "text-sm") { out.font_size = 13.0; return out }
@@ -318,45 +363,81 @@ fn apply_tw_token(tw: TwStyle, tok: string) -> TwStyle {
     if str_eq(tok, "cursor-text") { out.cursor = 2; return out }
 
     if tlen > 2 && str_eq(str_sub(tok, 0, 2), "p-") {
-        let v = parse_tw_scale(str_sub(tok, 2, tlen - 2))
+        let v = parse_tw_scale(str_sub(tok, 2, tlen))
         if v >= 0.0 { out.pt = v; out.pr = v; out.pb = v; out.pl = v }
         return out
     }
     if tlen > 3 && str_eq(str_sub(tok, 0, 3), "px-") {
-        let v = parse_tw_scale(str_sub(tok, 3, tlen - 3))
+        let v = parse_tw_scale(str_sub(tok, 3, tlen))
         if v >= 0.0 { out.pl = v; out.pr = v }
         return out
     }
     if tlen > 3 && str_eq(str_sub(tok, 0, 3), "py-") {
-        let v = parse_tw_scale(str_sub(tok, 3, tlen - 3))
+        let v = parse_tw_scale(str_sub(tok, 3, tlen))
         if v >= 0.0 { out.pt = v; out.pb = v }
         return out
     }
+    if tlen > 3 && str_eq(str_sub(tok, 0, 3), "pt-") {
+        let v = parse_tw_scale(str_sub(tok, 3, tlen))
+        if v >= 0.0 { out.pt = v }
+        return out
+    }
+    if tlen > 3 && str_eq(str_sub(tok, 0, 3), "pr-") {
+        let v = parse_tw_scale(str_sub(tok, 3, tlen))
+        if v >= 0.0 { out.pr = v }
+        return out
+    }
+    if tlen > 3 && str_eq(str_sub(tok, 0, 3), "pb-") {
+        let v = parse_tw_scale(str_sub(tok, 3, tlen))
+        if v >= 0.0 { out.pb = v }
+        return out
+    }
+    if tlen > 3 && str_eq(str_sub(tok, 0, 3), "pl-") {
+        let v = parse_tw_scale(str_sub(tok, 3, tlen))
+        if v >= 0.0 { out.pl = v }
+        return out
+    }
     if tlen > 4 && str_eq(str_sub(tok, 0, 4), "gap-") {
-        let v = parse_tw_scale(str_sub(tok, 4, tlen - 4))
+        let v = parse_tw_scale(str_sub(tok, 4, tlen))
         if v >= 0.0 { out.gap = v }
         return out
     }
+    if tlen > 6 && str_eq(str_sub(tok, 0, 6), "min-w-") {
+        out.min_w = parse_tw_scale(str_sub(tok, 6, tlen))
+        return out
+    }
+    if tlen > 6 && str_eq(str_sub(tok, 0, 6), "max-w-") {
+        out.max_w = parse_tw_scale(str_sub(tok, 6, tlen))
+        return out
+    }
+    if tlen > 6 && str_eq(str_sub(tok, 0, 6), "min-h-") {
+        out.min_h = parse_tw_scale(str_sub(tok, 6, tlen))
+        return out
+    }
+    if tlen > 6 && str_eq(str_sub(tok, 0, 6), "max-h-") {
+        out.max_h = parse_tw_scale(str_sub(tok, 6, tlen))
+        return out
+    }
     if tlen > 2 && str_eq(str_sub(tok, 0, 2), "w-") {
-        out.w = parse_tw_scale(str_sub(tok, 2, tlen - 2))
+        out.w = parse_tw_scale(str_sub(tok, 2, tlen))
         return out
     }
     if tlen > 2 && str_eq(str_sub(tok, 0, 2), "h-") {
-        out.h = parse_tw_scale(str_sub(tok, 2, tlen - 2))
+        out.h = parse_tw_scale(str_sub(tok, 2, tlen))
         return out
     }
     if tlen > 3 && str_eq(str_sub(tok, 0, 3), "bg-") {
-        let c = parse_tw_color_name(str_sub(tok, 3, tlen - 3))
+        let c = parse_tw_color_name(str_sub(tok, 3, tlen))
         if c != 0 { out.bg = c }
         return out
     }
     if tlen > 5 && str_eq(str_sub(tok, 0, 5), "text-") {
-        let c = parse_tw_color_name(str_sub(tok, 5, tlen - 5))
+        let c = parse_tw_color_name(str_sub(tok, 5, tlen))
         if c != 0 { out.text_color = c }
         return out
     }
     if tlen > 7 && str_eq(str_sub(tok, 0, 7), "border-") {
-        let c = parse_tw_color_name(str_sub(tok, 7, tlen - 7))
+        let c = parse_tw_color_name(str_sub(tok, 7, tlen))
         if c != 0 { out.border_color = c }
         return out
     }
@@ -376,7 +457,7 @@ export fn tw_parse_cached(raw: string) -> TwStyle {
     let total = str_len(raw)
     let mut start = 0
     while start < total {
-        let rest = str_sub(raw, start, total - start)
+        let rest = str_sub(raw, start, total)
         let sp = str_find(rest, " ")
         if sp < 0 {
             tw = apply_tw_token(tw, rest)
