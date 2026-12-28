@@ -50,6 +50,10 @@ static MeasureCacheEntry g_measure_cache[MEASURE_CACHE_SLOTS];
 static TextCacheEntry g_text_cache[TEXT_CACHE_SLOTS];
 static uint64_t g_lru_clock = 1;
 
+const char *arca_raster_backend_info(void) {
+    return "ARM64 NEON + CoreText + ImageIO";
+}
+
 static uint64_t fnv1a_str(uint64_t h, const char *s) {
     if (!s) return h;
     while (*s) {

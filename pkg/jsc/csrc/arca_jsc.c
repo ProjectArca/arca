@@ -23,6 +23,10 @@ typedef struct {
 
 static ArcaJscSlot g_jsc_slots[ARCA_JSC_MAX_CTX];
 
+const char *arca_jsc_backend_info(void) {
+    return "JavaScriptCore.framework";
+}
+
 static void jsc_store_buf(char **buf, size_t *cap, const char *s, size_t n) {
     if (n + 1 > *cap) {
         size_t nc = (n + 1) < 1024 ? 1024 : (n + 1) * 2;

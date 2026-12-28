@@ -1,7 +1,7 @@
 [package]
 name = "raster"
-version = "0.2027.01"
-arca = "0.2027.01"
+version = "0.2.0"
+arca = "0.2.0"
 edition = "2026"
 caps = ["Fs", "Process", "Stdio", "Clock"]
 test_caps = []
@@ -10,6 +10,6 @@ allow_ffi = true
 [c_sources]
 files_macos = ["csrc/arca_raster.c", "csrc/arca_font_headless.m", "csrc/arca_media_io.c"]
 flags_macos = ["-fobjc-arc", "-O3", "-framework", "CoreText", "-framework", "CoreGraphics", "-framework", "CoreFoundation", "-framework", "ImageIO", "-framework", "Foundation", "-lm"]
-files_linux = ["csrc/arca_raster.c", "csrc/arca_font_stub.c", "csrc/arca_media_io.c"]
+files_linux = ["csrc/arca_raster.c", "csrc/arca_font_linux.c", "csrc/arca_media_io.c"]
 flags_linux = ["-O3", "-lm"]
 files_windows = ["csrc/arca_raster.c", "csrc/arca_font_stub.c", "csrc/arca_media_io.c"]

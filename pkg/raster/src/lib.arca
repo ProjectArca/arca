@@ -56,6 +56,7 @@ extern fn arca_font_measure(text: string, family: string, size: f64, weight: i64
 extern fn arca_font_draw(buf_h: i64, text: string, x: f64, y: f64, family: string, size: f64, weight: i64, rgba: i64, letter_spacing: f64, max_w: f64, align: i64)
 extern fn arca_raster_load_image(path: string) -> i64
 extern fn arca_raster_save_png(buf_h: i64, path: string) -> i64
+extern fn arca_raster_backend_info() -> string
 
 extern fn arca_media_pipe_open(cmd: string) -> i64
 extern fn arca_media_pipe_write_rgba(pipe_h: i64, buf_h: i64) -> i64
@@ -142,6 +143,7 @@ export fn font_measure(text: string, family: string, size: f64, weight: i64, let
 export fn font_draw(buf_h: i64, text: string, x: f64, y: f64, family: string, size: f64, weight: i64, rgba: i64, letter_spacing: f64, max_w: f64, align: i64) needs { Stdio } { arca_font_draw(buf_h, text, x, y, family, size, weight, rgba, letter_spacing, max_w, align) }
 export fn load_image(path: string) -> i64 needs { Fs, Stdio } { return arca_raster_load_image(path) }
 export fn save_png(buf_h: i64, path: string) -> bool needs { Fs, Stdio } { return arca_raster_save_png(buf_h, path) == 1 }
+export fn raster_backend_info() -> string needs { Stdio } { return arca_raster_backend_info() }
 
 export fn pipe_open(cmd: string) -> i64 needs { Process } { return arca_media_pipe_open(cmd) }
 export fn pipe_write_rgba(pipe_h: i64, buf_h: i64) -> bool needs { Process } { return arca_media_pipe_write_rgba(pipe_h, buf_h) == 1 }

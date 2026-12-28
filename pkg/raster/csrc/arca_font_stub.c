@@ -2,6 +2,8 @@
 #include <stdint.h>
 #include <string.h>
 
+const char *arca_raster_backend_info(void) { return "stub (unsupported platform)"; }
+
 int64_t arca_font_register(const char *path, const char *family_alias, int64_t weight) {
     (void)path; (void)family_alias; (void)weight; return 0;
 }

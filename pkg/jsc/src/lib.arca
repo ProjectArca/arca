@@ -8,6 +8,7 @@ extern fn arca_jsc_eval_ok(h: i64, code: string, filename: string) -> i64
 extern fn arca_jsc_last_error(h: i64) -> string
 extern fn arca_jsc_call_seek(h: i64, time_sec: f64) -> string
 extern fn arca_jsc_destroy(h: i64)
+extern fn arca_jsc_backend_info() -> string
 
 export struct JsVm {
     handle: i64
@@ -39,4 +40,8 @@ export fn jsc_call_seek(vm: JsVm, time_sec: f64) -> string needs { Fs, Stdio } {
 
 export fn jsc_destroy(vm: JsVm) needs { Stdio } {
     arca_jsc_destroy(vm.handle)
+}
+
+export fn jsc_backend_info() -> string needs { Stdio } {
+    return arca_jsc_backend_info()
 }

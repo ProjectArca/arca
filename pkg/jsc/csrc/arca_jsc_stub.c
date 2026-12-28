@@ -1,5 +1,7 @@
 #include <stdint.h>
 
+const char *arca_jsc_backend_info(void) { return "stub (unavailable)"; }
+
 int64_t arca_jsc_create(void) { return 0; }
 void arca_jsc_set_base_dir(int64_t h, const char *dir) { (void)h; (void)dir; }
 const char *arca_jsc_eval(int64_t h, const char *code, const char *filename) {

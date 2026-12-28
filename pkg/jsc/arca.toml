@@ -1,7 +1,7 @@
 [package]
 name = "jsc"
-version = "0.2027.01"
-arca = "0.2027.01"
+version = "0.2.0"
+arca = "0.2.0"
 edition = "2026"
 caps = ["Fs", "Stdio"]
 test_caps = []
@@ -10,5 +10,6 @@ allow_ffi = true
 [c_sources]
 files_macos = ["csrc/arca_jsc.c"]
 flags_macos = ["-O3", "-framework", "JavaScriptCore"]
-files_linux = ["csrc/arca_jsc_stub.c"]
+files_linux = ["csrc/arca_jsc_quickjs.c", "csrc/quickjs/quickjs.c", "csrc/quickjs/dtoa.c", "csrc/quickjs/libregexp.c", "csrc/quickjs/libunicode.c"]
+flags_linux = ["-O3", "-D_GNU_SOURCE", "-lm", "-lpthread"]
 files_windows = ["csrc/arca_jsc_stub.c"]

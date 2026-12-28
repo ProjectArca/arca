@@ -131,7 +131,7 @@ fn parse_string_array(raw: &str) -> Vec<String> {
 impl PackageManifest {
     pub fn parse<S: AsRef<str>>(content: S) -> Result<Self, String> {
         let mut name = String::new();
-        let mut version = "0.2027.01".to_string();
+        let mut version = "0.2.0".to_string();
         let mut arca: Option<String> = None;
         let mut edition = "2026".to_string();
         let mut entry: Option<String> = None;
