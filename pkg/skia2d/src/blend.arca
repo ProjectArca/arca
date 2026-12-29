@@ -1,0 +1,181 @@
+/// Pure sans-I/O premultiplied RGBA8 Porter-Duff & CSS blend mode compositor (`caps = []`).
+
+import { unpack_r, unpack_g, unpack_b, unpack_a } from "color"
+import { clamp_byte_i, clamp_i } from "./geom"
+import { Pixmap, Mask, mask_at } from "./pixmap"
+import { Shader, shader_sample } from "./shader"
+
+// Porter-Duff & CSS BlendMode constants (compatible with ArcaMotion & Skia)
+export fn blend_src_over() -> i64 { return 0 }
+export fn blend_multiply() -> i64 { return 1 }
+export fn blend_screen() -> i64 { return 2 }
+export fn blend_overlay() -> i64 { return 3 }
+export fn blend_darken() -> i64 { return 4 }
+export fn blend_lighten() -> i64 { return 5 }
+export fn blend_plus() -> i64 { return 6 }
+export fn blend_difference() -> i64 { return 7 }
+export fn blend_clear() -> i64 { return 8 }
+export fn blend_src() -> i64 { return 9 }
+export fn blend_dst() -> i64 { return 10 }
+export fn blend_dst_over() -> i64 { return 11 }
+export fn blend_src_in() -> i64 { return 12 }
+export fn blend_dst_in() -> i64 { return 13 }
+export fn blend_src_out() -> i64 { return 14 }
+export fn blend_dst_out() -> i64 { return 15 }
+export fn blend_src_atop() -> i64 { return 16 }
+export fn blend_dst_atop() -> i64 { return 17 }
+export fn blend_xor() -> i64 { return 18 }
+export fn blend_exclusion() -> i64 { return 19 }
+export fn blend_hard_light() -> i64 { return 20 }
+
+fn blend_sep_ch(d: i64, s: i64, mode: i64) -> i64 {
+    if mode == 1 { return (d * s + 127) / 255 } // Multiply
+    if mode == 2 { return 255 - ((255 - d) * (255 - s) + 127) / 255 } // Screen
+    if mode == 3 { // Overlay
+        if d < 128 { return (2 * d * s + 127) / 255 }
+        return 255 - (2 * (255 - d) * (255 - s) + 127) / 255
+    }
+    if mode == 4 { if d < s { return d } return s } // Darken
+    if mode == 5 { if d > s { return d } return s } // Lighten
+    if mode == 7 { // Difference
+        let diff = d - s
+        if diff < 0 { return -diff }
+        return diff
+    }
+    if mode == 19 { // Exclusion
+        return clamp_byte_i(d + s - (2 * d * s + 127) / 255)
+    }
+    if mode == 20 { // HardLight
+        if s < 128 { return (2 * d * s + 127) / 255 }
+        return 255 - (2 * (255 - d) * (255 - s) + 127) / 255
+    }
+    return s
+}
+
+/// Blends one premultiplied source pixel `(sr, sg, sb, sa)` onto `(pm, x, y)`.
+export fn blend_premul_px(pm: Pixmap, x: i64, y: i64, sr_in: i64, sg_in: i64, sb_in: i64, sa_in: i64, mode: i64) {
+    if x < 0 || y < 0 || x >= pm.width || y >= pm.height { return }
+    let off = (y * pm.width + x) * 4
+    let sa = clamp_i(sa_in, 0, 255)
+    if sa == 0 && mode != 8 && mode != 9 && mode != 12 && mode != 13 && mode != 15 && mode != 16 {
+        return
+    }
+    if mode == 10 { return } // Dst
+    if mode == 8 { // Clear
+        pm.data.set_u8(off, 0); pm.data.set_u8(off + 1, 0); pm.data.set_u8(off + 2, 0); pm.data.set_u8(off + 3, 0)
+        return
+    }
+    if mode == 9 || (mode == 0 && sa == 255) { // Src or opaque SrcOver
+        pm.data.set_u8(off, clamp_byte_i(sr_in))
+        pm.data.set_u8(off + 1, clamp_byte_i(sg_in))
+        pm.data.set_u8(off + 2, clamp_byte_i(sb_in))
+        pm.data.set_u8(off + 3, sa)
+        return
+    }
+
+    let dr = pm.data.at(off)
+    let dg = pm.data.at(off + 1)
+    let db = pm.data.at(off + 2)
+    let da = pm.data.at(off + 3)
+    let sr = clamp_byte_i(sr_in)
+    let sg = clamp_byte_i(sg_in)
+    let sb = clamp_byte_i(sb_in)
+    let inv_sa = 255 - sa
+    let inv_da = 255 - da
+
+    let mut out_r = dr
+    let mut out_g = dg
+    let mut out_b = db
+    let mut out_a = da
+
+    if mode == 0 { // SrcOver
+        out_r = sr + (dr * inv_sa + 127) / 255
+        out_g = sg + (dg * inv_sa + 127) / 255
+        out_b = sb + (db * inv_sa + 127) / 255
+        out_a = sa + (da * inv_sa + 127) / 255
+    } else if mode == 6 { // Plus / Additive
+        out_r = clamp_byte_i(sr + dr)
+        out_g = clamp_byte_i(sg + dg)
+        out_b = clamp_byte_i(sb + db)
+        out_a = clamp_byte_i(sa + da)
+    } else if mode == 11 { // DstOver
+        out_r = dr + (sr * inv_da + 127) / 255
+        out_g = dg + (sg * inv_da + 127) / 255
+        out_b = db + (sb * inv_da + 127) / 255
+        out_a = da + (sa * inv_da + 127) / 255
+    } else if mode == 12 { // SrcIn
+        out_r = (sr * da + 127) / 255
+        out_g = (sg * da + 127) / 255
+        out_b = (sb * da + 127) / 255
+        out_a = (sa * da + 127) / 255
+    } else if mode == 13 { // DstIn
+        out_r = (dr * sa + 127) / 255
+        out_g = (dg * sa + 127) / 255
+        out_b = (db * sa + 127) / 255
+        out_a = (da * sa + 127) / 255
+    } else if mode == 14 { // SrcOut
+        out_r = (sr * inv_da + 127) / 255
+        out_g = (sg * inv_da + 127) / 255
+        out_b = (sb * inv_da + 127) / 255
+        out_a = (sa * inv_da + 127) / 255
+    } else if mode == 15 { // DstOut
+        out_r = (dr * inv_sa + 127) / 255
+        out_g = (dg * inv_sa + 127) / 255
+        out_b = (db * inv_sa + 127) / 255
+        out_a = (da * inv_sa + 127) / 255
+    } else if mode == 16 { // SrcAtop
+        out_r = (sr * da + dr * inv_sa + 127) / 255
+        out_g = (sg * da + dg * inv_sa + 127) / 255
+        out_b = (sb * da + db * inv_sa + 127) / 255
+        out_a = da
+    } else if mode == 17 { // DstAtop
+        out_r = (dr * sa + sr * inv_da + 127) / 255
+        out_g = (dg * sa + sg * inv_da + 127) / 255
+        out_b = (db * sa + sb * inv_da + 127) / 255
+        out_a = sa
+    } else if mode == 18 { // Xor
+        out_r = (sr * inv_da + dr * inv_sa + 127) / 255
+        out_g = (sg * inv_da + dg * inv_sa + 127) / 255
+        out_b = (sb * inv_da + db * inv_sa + 127) / 255
+        out_a = (sa * inv_da + da * inv_sa + 127) / 255
+    } else {
+        // W3C separable blend over premultiplied pixels
+        let us_r = if sa > 0 { clamp_byte_i((sr * 255) / sa) } else { 0 }
+        let us_g = if sa > 0 { clamp_byte_i((sg * 255) / sa) } else { 0 }
+        let us_b = if sa > 0 { clamp_byte_i((sb * 255) / sa) } else { 0 }
+        let ud_r = if da > 0 { clamp_byte_i((dr * 255) / da) } else { 0 }
+        let ud_g = if da > 0 { clamp_byte_i((dg * 255) / da) } else { 0 }
+        let ud_b = if da > 0 { clamp_byte_i((db * 255) / da) } else { 0 }
+        let br = blend_sep_ch(ud_r, us_r, mode)
+        let bg = blend_sep_ch(ud_g, us_g, mode)
+        let bb = blend_sep_ch(ud_b, us_b, mode)
+        // Result = (1 - da)*Cs + (1 - sa)*Cd + da*sa*B(Cd, Cs)
+        out_r = (sr * inv_da + dr * inv_sa + ((da * sa + 127) / 255) * br + 127) / 255
+        out_g = (sg * inv_da + dg * inv_sa + ((da * sa + 127) / 255) * bg + 127) / 255
+        out_b = (sb * inv_da + db * inv_sa + ((da * sa + 127) / 255) * bb + 127) / 255
+        out_a = sa + (da * inv_sa + 127) / 255
+    }
+
+    pm.data.set_u8(off, clamp_byte_i(out_r))
+    pm.data.set_u8(off + 1, clamp_byte_i(out_g))
+    pm.data.set_u8(off + 2, clamp_byte_i(out_b))
+    pm.data.set_u8(off + 3, clamp_byte_i(out_a))
+}
+
+/// Shaded pixel emit with optional paint alpha (0..255), AA coverage (0..255), and clip `Mask`.
+export fn blend_shader_px(pm: Pixmap, x: i64, y: i64, sh: Shader, paint_alpha_u8: i64, cov_u8: i64, mode: i64, has_clip: bool, clip_mask: Mask) {
+    if cov_u8 <= 0 || paint_alpha_u8 <= 0 { return }
+    let mut eff = (paint_alpha_u8 * cov_u8 + 127) / 255
+    if has_clip {
+        let mc = mask_at(clip_mask, x, y)
+        if mc <= 0 { return }
+        eff = (eff * mc + 127) / 255
+    }
+    if eff <= 0 { return }
+    let sp = shader_sample(sh, to_f64(x) + 0.5, to_f64(y) + 0.5)
+    let sr = (unpack_r(sp) * eff + 127) / 255
+    let sg = (unpack_g(sp) * eff + 127) / 255
+    let sb = (unpack_b(sp) * eff + 127) / 255
+    let sa = (unpack_a(sp) * eff + 127) / 255
+    blend_premul_px(pm, x, y, sr, sg, sb, sa, mode)
+}

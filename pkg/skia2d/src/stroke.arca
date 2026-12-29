@@ -1,0 +1,313 @@
+/// Pure sans-I/O vector stroke-to-fill outline expander (`caps = []`).
+/// Supports `Butt`/`Round`/`Square` caps, `Miter`/`Round`/`Bevel` joins with miter limit,
+/// and arbitrary dash pattern arrays with phase offset (matching `tiny-skia` & Skia semantics).
+
+import { List } from "std/list"
+import { Point2D, pi } from "./geom"
+import { Path, FlatSubPath, path_new, path_move_to, path_line_to, path_close, path_flatten } from "./path"
+
+// LineCap enum
+export fn cap_butt() -> i64 { return 0 }
+export fn cap_round() -> i64 { return 1 }
+export fn cap_square() -> i64 { return 2 }
+
+// LineJoin enum
+export fn join_miter() -> i64 { return 0 }
+export fn join_round() -> i64 { return 1 }
+export fn join_bevel() -> i64 { return 2 }
+
+export struct Stroke {
+    width: f64,
+    miter_limit: f64,
+    line_cap: i64,
+    line_join: i64,
+    dash: List<f64>,
+    dash_phase: f64
+}
+
+export fn stroke_default(width: f64) -> Stroke {
+    return Stroke {
+        width: width,
+        miter_limit: 4.0,
+        line_cap: 0,
+        line_join: 0,
+        dash: List<f64>.new(),
+        dash_phase: 0.0
+    }
+}
+
+export fn stroke_ex(width: f64, cap: i64, join: i64, miter_limit: f64) -> Stroke {
+    return Stroke {
+        width: width,
+        miter_limit: if miter_limit >= 1.0 { miter_limit } else { 4.0 },
+        line_cap: cap,
+        line_join: join,
+        dash: List<f64>.new(),
+        dash_phase: 0.0
+    }
+}
+
+export fn stroke_set_dash(s: Stroke, intervals: List<f64>, phase: f64) {
+    s.dash.clear()
+    let n = intervals.len()
+    let mut i: i64 = 0
+    while i < n {
+        s.dash.push(intervals.get(i))
+        i = i + 1
+    }
+    // Odd dash arrays are duplicated per SVG/Canvas2D spec
+    if n % 2 == 1 {
+        let mut j: i64 = 0
+        while j < n {
+            s.dash.push(intervals.get(j))
+            j = j + 1
+        }
+    }
+    s.dash_phase = phase
+}
+
+fn seg_unit_normal(ax: f64, ay: f64, bx: f64, by: f64) -> Point2D {
+    let dx = bx - ax
+    let dy = by - ay
+    let len = f_sqrt(dx * dx + dy * dy)
+    if len < 0.00000001 { return Point2D { x: 0.0, y: 0.0 } }
+    return Point2D { x: -dy / len, y: dx / len }
+}
+
+fn push_arc_pts(out: Path, cx: f64, cy: f64, r: f64, a0: f64, a1: f64, steps: i64) {
+    let mut k: i64 = 1
+    while k <= steps {
+        let t = to_f64(k) / to_f64(steps)
+        let ang = a0 + (a1 - a0) * t
+        path_line_to(out, cx + f_cos(ang) * r, cy + f_sin(ang) * r)
+        k = k + 1
+    }
+}
+
+/// Expands a single open or closed polyline segment `[a -> b]` into a stroked filled contour.
+fn emit_segment_quad(out: Path, ax: f64, ay: f64, bx: f64, by: f64, hw: f64, cap: i64) {
+    let dx = bx - ax
+    let dy = by - ay
+    let len = f_sqrt(dx * dx + dy * dy)
+    if len < 0.00000001 { return }
+    let tx = dx / len
+    let ty = dy / len
+    let nx = -ty
+    let ny = tx
+
+    let mut sax = ax
+    let mut say = ay
+    let mut sbx = bx
+    let mut sby = by
+    if cap == 2 { // Square cap extends both ends by half-width
+        sax = ax - tx * hw
+        say = ay - ty * hw
+        sbx = bx + tx * hw
+        sby = by + ty * hw
+    }
+
+    path_move_to(out, sax + nx * hw, say + ny * hw)
+    path_line_to(out, sbx + nx * hw, sby + ny * hw)
+    if cap == 1 { // Round cap at end
+        let a_end = f_atan2(ny, nx)
+        push_arc_pts(out, sbx, sby, hw, a_end, a_end - pi(), 8)
+    } else {
+        path_line_to(out, sbx - nx * hw, sby - ny * hw)
+    }
+    path_line_to(out, sax - nx * hw, say - ny * hw)
+    if cap == 1 { // Round cap at start
+        let a_start = f_atan2(-ny, -nx)
+        push_arc_pts(out, sax, say, hw, a_start, a_start - pi(), 8)
+    }
+    path_close(out)
+}
+
+/// Emits a clean join patch between incoming normal `n0` and outgoing normal `n1` at vertex `(vx, vy)`.
+fn emit_join_patch(out: Path, vx: f64, vy: f64, n0: Point2D, n1: Point2D, hw: f64, join: i64, miter_limit: f64) {
+    let cross = n0.x * n1.y - n0.y * n1.x
+    if f_abs(cross) < 0.000001 { return }
+    let sgn = if cross > 0.0 { -1.0 } else { 1.0 }
+    let p0x = vx + n0.x * hw * sgn
+    let p0y = vy + n0.y * hw * sgn
+    let p1x = vx + n1.x * hw * sgn
+    let p1y = vy + n1.y * hw * sgn
+
+    if join == 1 { // Round join
+        let a0 = f_atan2(p0y - vy, p0x - vx)
+        let mut a1 = f_atan2(p1y - vy, p1x - vx)
+        let mut da = a1 - a0
+        while da > pi() { da = da - 2.0 * pi() }
+        while da < -pi() { da = da + 2.0 * pi() }
+        path_move_to(out, vx, vy)
+        path_line_to(out, p0x, p0y)
+        push_arc_pts(out, vx, vy, hw, a0, a0 + da, 8)
+        path_close(out)
+        return
+    }
+    if join == 0 { // Miter join with limit fallback to bevel
+        let mx = (n0.x + n1.x) * sgn
+        let my = (n0.y + n1.y) * sgn
+        let mlen2 = mx * mx + my * my
+        if mlen2 > 0.000001 {
+            let dot = n0.x * n1.x + n0.y * n1.y
+            let cos_half = f_sqrt(if (1.0 + dot) * 0.5 > 0.0 { (1.0 + dot) * 0.5 } else { 0.0 })
+            if cos_half > 0.00001 {
+                let ratio = 1.0 / cos_half
+                if ratio <= miter_limit {
+                    let mlen = f_sqrt(mlen2)
+                    let tipx = vx + (mx / mlen) * hw * ratio
+                    let tipy = vy + (my / mlen) * hw * ratio
+                    path_move_to(out, vx, vy)
+                    path_line_to(out, p0x, p0y)
+                    path_line_to(out, tipx, tipy)
+                    path_line_to(out, p1x, p1y)
+                    path_close(out)
+                    return
+                }
+            }
+        }
+    }
+    // Bevel join (and miter-limit fallback)
+    path_move_to(out, vx, vy)
+    path_line_to(out, p0x, p0y)
+    path_line_to(out, p1x, p1y)
+    path_close(out)
+}
+
+/// Apply dash intervals to a flattened subpath, returning visible polylines.
+fn dash_subpath(sub: FlatSubPath, dash: List<f64>, phase: f64) -> List<FlatSubPath> {
+    let out = List<FlatSubPath>.new()
+    let nd = dash.len()
+    if nd < 2 || sub.pts.len() < 2 {
+        out.push(sub)
+        return out
+    }
+    let mut period = 0.0
+    let mut di: i64 = 0
+    while di < nd {
+        period = period + (if dash.get(di) > 0.0 { dash.get(di) } else { 0.0 })
+        di = di + 1
+    }
+    if period < 0.00001 {
+        out.push(sub)
+        return out
+    }
+
+    let mut off = phase
+    while off < 0.0 { off = off + period }
+    while off >= period { off = off - period }
+
+    let mut idx: i64 = 0
+    let mut rem = dash.get(0)
+    while off >= rem && idx < nd {
+        off = off - rem
+        idx = (idx + 1) % nd
+        rem = dash.get(idx)
+    }
+    rem = rem - off
+    let mut draw_on = (idx % 2) == 0
+
+    let mut cur_line = List<Point2D>.new()
+    let npts = sub.pts.len()
+    let seg_count = if sub.closed { npts } else { npts - 1 }
+    let mut si: i64 = 0
+    while si < seg_count {
+        let a = sub.pts.get(si)
+        let b = sub.pts.get((si + 1) % npts)
+        let dx = b.x - a.x
+        let dy = b.y - a.y
+        let seg_len = f_sqrt(dx * dx + dy * dy)
+        if seg_len > 0.000001 {
+            let mut pos = 0.0
+            while pos < seg_len - 0.000001 {
+                let left = seg_len - pos
+                let step = if rem < left { rem } else { left }
+                let t0 = pos / seg_len
+                let t1 = (pos + step) / seg_len
+                let sx = a.x + dx * t0
+                let sy = a.y + dy * t0
+                let ex = a.x + dx * t1
+                let ey = a.y + dy * t1
+                if draw_on {
+                    if cur_line.len() == 0 {
+                        cur_line.push(Point2D { x: sx, y: sy })
+                    }
+                    cur_line.push(Point2D { x: ex, y: ey })
+                }
+                pos = pos + step
+                rem = rem - step
+                if rem <= 0.000001 {
+                    if draw_on && cur_line.len() >= 2 {
+                        out.push(FlatSubPath { pts: cur_line, closed: false })
+                        cur_line = List<Point2D>.new()
+                    }
+                    idx = (idx + 1) % nd
+                    rem = dash.get(idx)
+                    draw_on = (idx % 2) == 0
+                }
+            }
+        }
+        si = si + 1
+    }
+    if draw_on && cur_line.len() >= 2 {
+        out.push(FlatSubPath { pts: cur_line, closed: false })
+    }
+    return out
+}
+
+fn wrap_single_sub(sub: FlatSubPath) -> List<FlatSubPath> {
+    let one = List<FlatSubPath>.new()
+    one.push(sub)
+    return one
+}
+
+/// Convert any `Path` + `Stroke` (with optional dash pattern) into a closed fillable outline `Path`.
+export fn stroke_to_path(p: Path, st: Stroke) -> Path {
+    let out = path_new()
+    if st.width <= 0.0 || p.segs.len() == 0 { return out }
+    let hw = st.width * 0.5
+    let subs = path_flatten(p, 0.25)
+    let mut si: i64 = 0
+    while si < subs.len() {
+        let base_sub = subs.get(si)
+        let expanded = if st.dash.len() >= 2 {
+            dash_subpath(base_sub, st.dash, st.dash_phase)
+        } else {
+            wrap_single_sub(base_sub)
+        }
+        let mut ei: i64 = 0
+        while ei < expanded.len() {
+            let sub = expanded.get(ei)
+            let np = sub.pts.len()
+            if np >= 2 {
+                let seg_cnt = if sub.closed { np } else { np - 1 }
+                let normals = List<Point2D>.new()
+                let mut k: i64 = 0
+                while k < seg_cnt {
+                    let a = sub.pts.get(k)
+                    let b = sub.pts.get((k + 1) % np)
+                    let is_first = !sub.closed && k == 0
+                    let is_last = !sub.closed && k == seg_cnt - 1
+                    let seg_cap = if is_first || is_last { st.line_cap } else { 0 }
+                    emit_segment_quad(out, a.x, a.y, b.x, b.y, hw, seg_cap)
+                    normals.push(seg_unit_normal(a.x, a.y, b.x, b.y))
+                    k = k + 1
+                }
+                // Interior & closing joins
+                let mut j: i64 = 1
+                while j < seg_cnt {
+                    let v = sub.pts.get(j)
+                    emit_join_patch(out, v.x, v.y, normals.get(j - 1), normals.get(j), hw, st.line_join, st.miter_limit)
+                    j = j + 1
+                }
+                if sub.closed && seg_cnt >= 2 {
+                    let v0 = sub.pts.get(0)
+                    emit_join_patch(out, v0.x, v0.y, normals.get(seg_cnt - 1), normals.get(0), hw, st.line_join, st.miter_limit)
+                }
+            }
+            ei = ei + 1
+        }
+        si = si + 1
+    }
+    return out
+}

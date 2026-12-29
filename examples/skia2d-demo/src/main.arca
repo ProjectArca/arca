@@ -1,0 +1,162 @@
+/// Pure-Arca `pkg/skia2d` Animated Video Demo (640x360 @30fps, 4s = 120 frames).
+/// Demonstrates:
+/// - `SweepGradient` (conic) glowing halo + `LinearGradient` background
+/// - Rotating dashed `Stroke` rings (`cap_round`, `join_round`, `stroke_set_dash`)
+/// - `EvenOdd` hollow star path + `Winding` inner polygon
+/// - Arbitrary rounded `clip_path` masking a moving animated ribbon
+/// - Outer cutout `box_shadow` card + additive (`blend_plus`) revolving nodes
+
+import { List } from "std/list"
+import { pack_rgba } from "color"
+import {
+    pi, two_pi,
+    pixmap_to_straight_rgba, pixmap_free,
+    Path, path_new, path_move_to, path_line_to, path_close, path_push_rrect, path_push_circle,
+    cap_round, join_round, stroke_ex, stroke_set_dash,
+    grad_stop, GradStop, shader_linear_gradient, shader_sweep_gradient, tile_clamp,
+    blend_src_over, blend_plus,
+    fill_winding, fill_even_odd,
+    draw_box_shadow_rrect,
+    paint_color, paint_shader,
+    canvas_new, canvas_save, canvas_restore,
+    canvas_translate, canvas_rotate, canvas_clip_path,
+    canvas_fill_rect, canvas_fill_rrect, canvas_fill_circle,
+    canvas_fill_path, canvas_stroke_path
+} from "skia2d"
+
+extern fn skia2d_demo_write_stdout(ptr: i64, len: i64)
+
+fn make_star(cx: f64, cy: f64, outer_r: f64, inner_r: f64, points: i64) -> Path {
+    let p = path_new()
+    let total = points * 2
+    let mut i: i64 = 0
+    while i < total {
+        let ang = (to_f64(i) * pi()) / to_f64(points)
+        let r = if (i % 2) == 0 { outer_r } else { inner_r }
+        let x = cx + f_cos(ang) * r
+        let y = cy + f_sin(ang) * r
+        if i == 0 { path_move_to(p, x, y) } else { path_line_to(p, x, y) }
+        i = i + 1
+    }
+    path_close(p)
+    return p
+}
+
+fn main() -> i64 needs { Stdio } {
+    let w: i64 = 640
+    let h: i64 = 360
+    let fps: i64 = 30
+    let frames: i64 = 120 // 4.0 seconds
+
+    let bg_stops = List<GradStop>.new()
+    bg_stops.push(grad_stop(0.0, pack_rgba(7, 11, 20, 255)))
+    bg_stops.push(grad_stop(1.0, pack_rgba(22, 38, 71, 255)))
+    let bg_paint = paint_shader(shader_linear_gradient(0.0, 0.0, 640.0, 360.0, bg_stops, tile_clamp()), 1.0, blend_src_over())
+
+    let sw_stops = List<GradStop>.new()
+    sw_stops.push(grad_stop(0.0, pack_rgba(56, 189, 248, 255)))
+    sw_stops.push(grad_stop(0.35, pack_rgba(168, 85, 247, 255)))
+    sw_stops.push(grad_stop(0.70, pack_rgba(244, 63, 94, 255)))
+    sw_stops.push(grad_stop(1.0, pack_rgba(56, 189, 248, 255)))
+
+    let st_outer = stroke_ex(5.0, cap_round(), join_round(), 4.0)
+    let d1 = List<f64>.new()
+    d1.push(28.0); d1.push(16.0)
+    stroke_set_dash(st_outer, d1, 0.0)
+
+    let st_inner = stroke_ex(4.0, cap_round(), join_round(), 4.0)
+    let d2 = List<f64>.new()
+    d2.push(12.0); d2.push(10.0)
+    stroke_set_dash(st_inner, d2, 0.0)
+
+    let st_solid = stroke_ex(3.5, cap_round(), join_round(), 4.0)
+
+    let orbit_a = path_new()
+    path_push_circle(orbit_a, 0.0, 0.0, 140.0)
+    let orbit_b = path_new()
+    path_push_circle(orbit_b, 0.0, 0.0, 118.0)
+
+    let star_outer = make_star(0.0, 0.0, 62.0, 28.0, 6)
+    let star_hole = make_star(0.0, 0.0, 32.0, 14.0, 6)
+    let donut_star = path_new()
+    let mut si: i64 = 0
+    while si < star_outer.segs.len() { donut_star.segs.push(star_outer.segs.get(si)); si = si + 1 }
+    si = 0
+    while si < star_hole.segs.len() { donut_star.segs.push(star_hole.segs.get(si)); si = si + 1 }
+
+    let mut fi: i64 = 0
+    while fi < frames {
+        let t = to_f64(fi) / to_f64(fps)
+        let mut c = canvas_new(w, h)
+
+        canvas_fill_rect(c, 0.0, 0.0, 640.0, 360.0, bg_paint)
+
+        // Outer cutout shadow card
+        draw_box_shadow_rrect(c.pm, 28.0, 108.0, 210.0, 144.0, 18.0, 0.0, 10.0, 26.0, 0.0, pack_rgba(0, 0, 0, 165))
+        canvas_fill_rrect(c, 28.0, 108.0, 210.0, 144.0, 18.0, paint_color(pack_rgba(15, 23, 42, 225)))
+
+        // Arbitrary clip_path moving bar inside card
+        canvas_save(c)
+        let card_clip = path_new()
+        path_push_rrect(card_clip, 28.0, 108.0, 210.0, 144.0, 18.0)
+        c = canvas_clip_path(c, card_clip, fill_winding())
+        let band_x = 30.0 + f_sin(t * 2.4) * 75.0
+        canvas_fill_rect(c, band_x, 128.0, 96.0, 12.0, paint_color(pack_rgba(56, 189, 248, 255)))
+        canvas_fill_rect(c, 38.0, 162.0, 150.0, 10.0, paint_color(pack_rgba(148, 163, 184, 170)))
+        canvas_fill_rect(c, 38.0, 186.0, 120.0, 10.0, paint_color(pack_rgba(148, 163, 184, 120)))
+        canvas_fill_rect(c, 38.0, 214.0, 74.0 + f_cos(t * 3.0) * 26.0, 16.0, paint_color(pack_rgba(244, 114, 182, 230)))
+        c = canvas_restore(c)
+
+        // SweepGradient (conic) halo + cutout center
+        let cx = 445.0
+        let cy = 180.0
+        let sweep_paint = paint_shader(shader_sweep_gradient(cx, cy, t * 90.0, sw_stops, tile_clamp()), 0.95, blend_src_over())
+        canvas_fill_circle(c, cx, cy, 94.0, sweep_paint)
+        canvas_fill_circle(c, cx, cy, 68.0, paint_color(pack_rgba(7, 11, 20, 245)))
+
+        // Rotating dashed orbits
+        canvas_save(c)
+        c = canvas_translate(c, cx, cy)
+        c = canvas_rotate(c, t * 0.75)
+        canvas_stroke_path(c, orbit_a, st_outer, paint_color(pack_rgba(56, 189, 248, 230)))
+        c = canvas_restore(c)
+
+        canvas_save(c)
+        c = canvas_translate(c, cx, cy)
+        c = canvas_rotate(c, -t * 1.15)
+        canvas_stroke_path(c, orbit_b, st_inner, paint_color(pack_rgba(244, 114, 182, 225)))
+        c = canvas_restore(c)
+
+        // Counter-rotating EvenOdd hollow star
+        canvas_save(c)
+        c = canvas_translate(c, cx, cy)
+        c = canvas_rotate(c, t * 0.95)
+        canvas_fill_path(c, donut_star, fill_even_odd(), paint_color(pack_rgba(125, 211, 252, 235)))
+        canvas_stroke_path(c, star_outer, st_solid, paint_color(pack_rgba(255, 255, 255, 240)))
+        c = canvas_restore(c)
+
+        // Revolving additive nodes
+        let mut ni: i64 = 0
+        while ni < 4 {
+            let ang = t * 1.6 + to_f64(ni) * (two_pi() / 4.0)
+            let nx = cx + f_cos(ang) * 140.0
+            let ny = cy + f_sin(ang) * 140.0
+            let nc = if (ni % 2) == 0 { pack_rgba(56, 189, 248, 255) } else { pack_rgba(244, 63, 94, 255) }
+            canvas_fill_circle(c, nx, ny, 7.0, paint_shader(shader_linear_gradient(nx - 7.0, ny - 7.0, nx + 7.0, ny + 7.0, sw_stops, tile_clamp()), 1.0, blend_plus()))
+            canvas_fill_circle(c, nx, ny, 4.0, paint_color(nc))
+            ni = ni + 1
+        }
+
+        // Bottom progress bar
+        let pw = (to_f64(fi + 1) / to_f64(frames)) * 584.0
+        canvas_fill_rrect(c, 28.0, 328.0, 584.0, 6.0, 3.0, paint_color(pack_rgba(148, 163, 184, 55)))
+        canvas_fill_rrect(c, 28.0, 328.0, pw, 6.0, 3.0, paint_shader(shader_linear_gradient(28.0, 0.0, 612.0, 0.0, sw_stops, tile_clamp()), 1.0, blend_src_over()))
+
+        let straight = pixmap_to_straight_rgba(c.pm)
+        skia2d_demo_write_stdout(straight.raw_ptr(), straight.len())
+        straight.free()
+        pixmap_free(c.pm)
+        fi = fi + 1
+    }
+    return 0
+}

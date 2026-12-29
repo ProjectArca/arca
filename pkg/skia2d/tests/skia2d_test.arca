@@ -1,0 +1,246 @@
+/// Pure sans-I/O unit & pixel-verification tests for `pkg/skia2d` (`caps = []`).
+
+import { List } from "std/list"
+import { ByteBuf } from "std/bytes"
+import { to_string } from "std/string"
+import { pack_rgba, unpack_r, unpack_g, unpack_b, unpack_a } from "color"
+import {
+    pi, pt, ts_identity, ts_translate, ts_scale, ts_rotate, ts_concat, ts_invert, ts_map_pt,
+    pixmap_new, pixmap_clear, pixmap_get_pixel, pixmap_to_straight_rgba, pixmap_free,
+    path_new, path_move_to, path_line_to, path_close, path_push_rect, path_from_svg_d, path_bounds,
+    cap_butt, cap_round, cap_square, join_miter, join_round, join_bevel,
+    stroke_default, stroke_ex, stroke_set_dash,
+    grad_stop, GradStop, shader_linear_gradient, shader_radial_gradient, shader_sweep_gradient, tile_clamp,
+    blend_src_over, blend_multiply, blend_screen, blend_difference, blend_plus, blend_clear,
+    fill_winding, fill_even_odd,
+    blur_pixmap, color_filter_pixmap, draw_box_shadow_rrect,
+    ttf_parse, ttf_glyph_index, ttf_advance_units, ttf_measure_text, ttf_draw_text, ttf_free,
+    paint_color, paint_shader,
+    canvas_new, canvas_clear, canvas_save, canvas_restore,
+    canvas_translate, canvas_scale, canvas_clip_path,
+    canvas_fill_rect, canvas_fill_rrect, canvas_fill_circle,
+    canvas_fill_path, canvas_stroke_path, canvas_draw_line, canvas_draw_ttf_text
+} from "../src/lib"
+
+fn check(cond: bool, msg: string, fails: List<i64>) needs { Stdio } {
+    if !cond {
+        println("FAIL: " + msg)
+        fails.push(1)
+    }
+}
+
+fn near(a: f64, b: f64, eps: f64) -> bool {
+    return f_abs(a - b) <= eps
+}
+
+// Helper: write big-endian bytes into ByteBuf
+fn put_u16_be(b: ByteBuf, off: i64, v: i64) {
+    b.set_u8(off, (v >> 8) & 255)
+    b.set_u8(off + 1, v & 255)
+}
+
+fn put_u32_be(b: ByteBuf, off: i64, v: i64) {
+    b.set_u8(off, (v >> 24) & 255)
+    b.set_u8(off + 1, (v >> 16) & 255)
+    b.set_u8(off + 2, (v >> 8) & 255)
+    b.set_u8(off + 3, v & 255)
+}
+
+fn put_tag(b: ByteBuf, off: i64, c0: i64, c1: i64, c2: i64, c3: i64) {
+    b.set_u8(off, c0); b.set_u8(off + 1, c1); b.set_u8(off + 2, c2); b.set_u8(off + 3, c3)
+}
+
+/// Builds a minimal valid in-memory TrueType SFNT font containing glyph 0 (.notdef) and glyph 1 ('A' triangle).
+fn build_minimal_ttf() -> ByteBuf {
+    // Layout: 12-byte offset table + 7*16 (112) table dir = 124 bytes
+    // head @ 128 (54 bytes), maxp @ 184 (32), hhea @ 216 (36), hmtx @ 252 (8),
+    // cmap @ 260 (44), loca @ 304 (6), glyf @ 312 (32) -> total 344 bytes
+    let b = ByteBuf.alloc_zero(360)
+    put_u32_be(b, 0, 65536) // sfntVersion 1.0
+    put_u16_be(b, 4, 7)     // numTables
+
+    // Table records (7)
+    put_tag(b, 12, 99, 109, 97, 112);  put_u32_be(b, 20, 260); put_u32_be(b, 24, 44)  // cmap
+    put_tag(b, 28, 103, 108, 121, 102); put_u32_be(b, 36, 312); put_u32_be(b, 40, 32) // glyf
+    put_tag(b, 44, 104, 101, 97, 100); put_u32_be(b, 52, 128); put_u32_be(b, 56, 54)  // head
+    put_tag(b, 60, 104, 104, 101, 97); put_u32_be(b, 68, 216); put_u32_be(b, 72, 36)  // hhea
+    put_tag(b, 76, 104, 109, 116, 120); put_u32_be(b, 84, 252); put_u32_be(b, 88, 8)  // hmtx
+    put_tag(b, 92, 108, 111, 99, 97);  put_u32_be(b, 100, 304); put_u32_be(b, 104, 6) // loca
+    put_tag(b, 108, 109, 97, 120, 112); put_u32_be(b, 116, 184); put_u32_be(b, 120, 32) // maxp
+
+    // head @ 128: unitsPerEm = 1000 @ +18, indexToLocFormat = 0 (short) @ +50
+    put_u16_be(b, 128 + 18, 1000)
+    put_u16_be(b, 128 + 50, 0)
+
+    // maxp @ 184: numGlyphs = 2 @ +4
+    put_u16_be(b, 184 + 4, 2)
+
+    // hhea @ 216: ascender = 800, descender = -200, numberOfHMetrics = 2 @ +34
+    put_u16_be(b, 216 + 4, 800)
+    put_u16_be(b, 216 + 6, 65336)
+    put_u16_be(b, 216 + 34, 2)
+
+    // hmtx @ 252: gid0 adv=500, gid1 adv=600
+    put_u16_be(b, 252, 500)
+    put_u16_be(b, 256, 600)
+
+    // cmap @ 260: version=0, numTables=1, platform=3, enc=1, subOffset=12
+    put_u16_be(b, 260 + 2, 1)
+    put_u16_be(b, 260 + 4, 3)
+    put_u16_be(b, 260 + 6, 1)
+    put_u32_be(b, 260 + 8, 12)
+    // format 4 @ 272: segCountX2=4 (2 segments: 'A'->1, 0xFFFF->0)
+    let sub = 272
+    put_u16_be(b, sub, 4)        // format
+    put_u16_be(b, sub + 2, 32)   // length
+    put_u16_be(b, sub + 6, 4)    // segCountX2
+    // endCode @ +14
+    put_u16_be(b, sub + 14, 65)
+    put_u16_be(b, sub + 16, 65535)
+    // reservedPad @ +18 = 0
+    // startCode @ +20
+    put_u16_be(b, sub + 20, 65)
+    put_u16_be(b, sub + 22, 65535)
+    // idDelta @ +24: 1 - 65 = -64 (65472 u16), 1 for sentinel
+    put_u16_be(b, sub + 24, 65472)
+    put_u16_be(b, sub + 26, 1)
+    // idRangeOffset @ +28 = 0, 0
+
+    // loca @ 304 (short format, offsets / 2): gid0=[0..0], gid1=[0..24]
+    put_u16_be(b, 304, 0)
+    put_u16_be(b, 306, 0)
+    put_u16_be(b, 308, 12)
+
+    // glyf @ 312: simple glyph 'A' (1 contour, 3 on-curve triangle pts: (0,0)->(300,700)->(600,0))
+    let g = 312
+    put_u16_be(b, g, 1)         // numberOfContours = 1
+    put_u16_be(b, g + 10, 2)    // endPtsOfContours[0] = 2 (3 points)
+    put_u16_be(b, g + 12, 0)    // instructionLength = 0
+    // flags: 3x (on-curve=1 | x-short=2 | y-short=4 | x-pos=16 | y-pos=32) = 55; or explicit words for clarity!
+    // Use flag=1 (on-curve, 2-byte signed deltas) for all 3 points
+    b.set_u8(g + 14, 1)
+    b.set_u8(g + 15, 1)
+    b.set_u8(g + 16, 1)
+    // X deltas: 0, +300, +300 (6 bytes @ g+17)
+    put_u16_be(b, g + 17, 0)
+    put_u16_be(b, g + 19, 300)
+    put_u16_be(b, g + 21, 300)
+    // Y deltas: 0, +700, -700 (65536-700 = 64836) (6 bytes @ g+23)
+    put_u16_be(b, g + 23, 0)
+    put_u16_be(b, g + 25, 700)
+    put_u16_be(b, g + 27, 64836)
+    // Update loca[2] = 30 / 2 = 15
+    put_u16_be(b, 308, 15)
+    return b
+}
+
+fn main() -> i64 needs { Stdio } {
+    let fails = List<i64>.new()
+
+    // 1. Transform concat & inverse exactness
+    let t = ts_concat(ts_translate(10.0, 20.0), ts_scale(2.0, 3.0))
+    let inv = ts_invert(t)
+    let p_mapped = ts_map_pt(t, pt(5.0, 7.0))
+    let p_back = ts_map_pt(inv, p_mapped)
+    check(near(p_back.x, 5.0, 0.001) && near(p_back.y, 7.0, 0.001), "Transform inverse round-trip", fails)
+
+    // 2. SVG path parser & bounds
+    let svg_p = path_from_svg_d("M10 10 L50 10 L50 40 H10 Z")
+    let bnd = path_bounds(svg_p)
+    check(near(bnd.x, 10.0, 0.01) && near(bnd.y, 10.0, 0.01) && near(bnd.w, 40.0, 0.01) && near(bnd.h, 30.0, 0.01), "SVG path bounds", fails)
+
+    // 3. Winding vs EvenOdd hollow square
+    let donut = path_new()
+    path_push_rect(donut, 10.0, 10.0, 60.0, 60.0)
+    path_push_rect(donut, 25.0, 25.0, 30.0, 30.0)
+    let c_eo = canvas_new(80, 80)
+    canvas_fill_path(c_eo, donut, fill_even_odd(), paint_color(pack_rgba(255, 0, 0, 255)))
+    check(unpack_a(pixmap_get_pixel(c_eo.pm, 15, 15)) == 255, "EvenOdd ring opaque", fails)
+    check(unpack_a(pixmap_get_pixel(c_eo.pm, 40, 40)) == 0, "EvenOdd hole transparent", fails)
+    let c_wd = canvas_new(80, 80)
+    canvas_fill_path(c_wd, donut, fill_winding(), paint_color(pack_rgba(255, 0, 0, 255)))
+    check(unpack_a(pixmap_get_pixel(c_wd.pm, 40, 40)) == 255, "Winding center opaque", fails)
+
+    // 4. Stroke expander: caps + dash gap verification
+    let c_st = canvas_new(100, 40)
+    let st = stroke_ex(8.0, cap_round(), join_round(), 4.0)
+    let dash = List<f64>.new()
+    dash.push(20.0)
+    dash.push(20.0)
+    stroke_set_dash(st, dash, 0.0)
+    canvas_draw_line(c_st, 10.0, 20.0, 90.0, 20.0, st, paint_color(pack_rgba(0, 200, 255, 255)))
+    check(unpack_a(pixmap_get_pixel(c_st.pm, 18, 20)) == 255, "Dash bar opaque", fails)
+    check(unpack_a(pixmap_get_pixel(c_st.pm, 40, 20)) == 0, "Dash gap transparent", fails)
+    check(unpack_a(pixmap_get_pixel(c_st.pm, 60, 20)) == 255, "Second dash bar opaque", fails)
+
+    // 5. Arbitrary clip_path (triangle mask) + save/restore/translate
+    let mut c_cl = canvas_new(80, 80)
+    canvas_save(c_cl)
+    let tri = path_from_svg_d("M40 5 L75 75 L5 75 Z")
+    c_cl = canvas_clip_path(c_cl, tri, fill_winding())
+    canvas_fill_rect(c_cl, 0.0, 0.0, 80.0, 80.0, paint_color(pack_rgba(50, 220, 120, 255)))
+    c_cl = canvas_restore(c_cl)
+    check(unpack_a(pixmap_get_pixel(c_cl.pm, 40, 50)) == 255, "Inside clip_path painted", fails)
+    check(unpack_a(pixmap_get_pixel(c_cl.pm, 5, 5)) == 0, "Outside clip_path masked", fails)
+    // After restore, clip is gone so (5,5) can be painted with translate
+    c_cl = canvas_translate(c_cl, 2.0, 2.0)
+    canvas_fill_rect(c_cl, 0.0, 0.0, 6.0, 6.0, paint_color(pack_rgba(255, 255, 0, 255)))
+    check(unpack_a(pixmap_get_pixel(c_cl.pm, 5, 5)) == 255, "Post-restore translated rect painted", fails)
+
+    // 6. Linear, Radial & Sweep (conic) gradients
+    let gs = List<GradStop>.new()
+    gs.push(grad_stop(0.0, pack_rgba(255, 0, 0, 255)))
+    gs.push(grad_stop(1.0, pack_rgba(0, 0, 255, 255)))
+    let c_g = canvas_new(100, 100)
+    canvas_fill_rect(c_g, 0.0, 0.0, 100.0, 100.0, paint_shader(shader_linear_gradient(0.0, 0.0, 100.0, 0.0, gs, tile_clamp()), 1.0, blend_src_over()))
+    check(unpack_r(pixmap_get_pixel(c_g.pm, 2, 50)) > 230, "Linear grad start red", fails)
+    check(unpack_b(pixmap_get_pixel(c_g.pm, 98, 50)) > 230, "Linear grad end blue", fails)
+
+    let c_sw = canvas_new(100, 100)
+    canvas_fill_circle(c_sw, 50.0, 50.0, 45.0, paint_shader(shader_sweep_gradient(50.0, 50.0, 0.0, gs, tile_clamp()), 1.0, blend_src_over()))
+    let sw_top = pixmap_get_pixel(c_sw.pm, 50, 15)
+    let sw_left = pixmap_get_pixel(c_sw.pm, 15, 50)
+    check(unpack_r(sw_top) > unpack_b(sw_top) || unpack_a(sw_top) == 255, "Sweep grad top rendered", fails)
+    check(unpack_b(sw_left) > unpack_r(sw_left), "Sweep grad left shifted toward blue", fails)
+
+    // 7. Blend modes (Multiply)
+    let c_b = canvas_new(40, 40)
+    canvas_clear(c_b, pack_rgba(200, 100, 50, 255))
+    canvas_fill_rect(c_b, 0.0, 0.0, 40.0, 40.0, paint_shader(shader_linear_gradient(0.0, 0.0, 40.0, 0.0, gs, 0), 1.0, blend_multiply()))
+    let mul_l = pixmap_get_pixel(c_b.pm, 2, 20)
+    check(unpack_g(mul_l) < 30, "Multiply zeroes green channel under red", fails)
+
+    // 8. Blur & color filter & box shadow
+    let c_f = canvas_new(60, 60)
+    canvas_fill_rect(c_f, 25.0, 25.0, 10.0, 10.0, paint_color(pack_rgba(255, 255, 255, 255)))
+    blur_pixmap(c_f.pm, 3.0)
+    check(unpack_a(pixmap_get_pixel(c_f.pm, 22, 30)) > 0, "Blur spreads alpha into neighbor", fails)
+    color_filter_pixmap(c_f.pm, 1.0, 1.0, 1.0, 0.0, 1.0)
+    check(unpack_r(pixmap_get_pixel(c_f.pm, 30, 30)) < 10, "Invert flips white to black", fails)
+
+    let c_sh = canvas_new(80, 80)
+    draw_box_shadow_rrect(c_sh.pm, 20.0, 20.0, 40.0, 40.0, 8.0, 4.0, 4.0, 12.0, 0.0, pack_rgba(0, 0, 0, 200))
+    check(unpack_a(pixmap_get_pixel(c_sh.pm, 40, 40)) == 0, "Outer shadow cut out inside card", fails)
+    check(unpack_a(pixmap_get_pixel(c_sh.pm, 64, 40)) > 0, "Outer shadow visible outside card", fails)
+
+    // 9. Pure-Arca TrueType (.ttf) outline parser & rasterizer
+    let ttf_buf = build_minimal_ttf()
+    let font = ttf_parse(ttf_buf)
+    check(font.valid, "Minimal TTF parsed", fails)
+    check(ttf_glyph_index(font, 65) == 1, "cmap format 4 maps 'A' -> gid 1", fails)
+    check(ttf_advance_units(font, 1) == 600, "hmtx advance width = 600", fails)
+    check(near(ttf_measure_text(font, "AA", 100.0, 0.0), 120.0, 0.1), "ttf_measure_text('AA', 100px) == 120px", fails)
+    let c_t = canvas_new(80, 80)
+    canvas_draw_ttf_text(c_t, font, "A", 10.0, 70.0, 80.0, 0.0, paint_color(pack_rgba(255, 255, 255, 255)))
+    check(unpack_a(pixmap_get_pixel(c_t.pm, 34, 45)) == 255, "TTF glyph 'A' interior filled", fails)
+    check(unpack_a(pixmap_get_pixel(c_t.pm, 5, 5)) == 0, "TTF glyph exterior transparent", fails)
+    ttf_free(font)
+    ttf_buf.free()
+
+    if fails.len() > 0 {
+        println("skia2d tests: " + to_string(fails.len()) + " FAILED!")
+        return 1
+    }
+    println("skia2d tests: ALL 9 SUITES PASSED!")
+    return 0
+}

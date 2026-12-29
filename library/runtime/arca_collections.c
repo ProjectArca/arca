@@ -302,10 +302,12 @@ void arca_svec_set(int64_t handle, int64_t idx, const char* s) {
     if (!handle) return;
     ArcaStringVec* v = (ArcaStringVec*)handle;
     if (idx < 0 || idx >= v->len) return;
-    free(v->data[idx]);
     const char* src = s ? s : "";
+    /* Duplicate before freeing: `s` may alias the slot being replaced. */
     char* dup = (char*)malloc(strlen(src) + 1);
+    if (!dup) return;
     strcpy(dup, src);
+    free(v->data[idx]);
     v->data[idx] = dup;
 }
 

@@ -57,6 +57,15 @@ static char* normalize_pattern(const char* pat) {
             else if (nxt == 'D' && !in_class) repl = "[^0-9]";
             else if (nxt == 'W' && !in_class) repl = "[^A-Za-z0-9_]";
             else if (nxt == 'S' && !in_class) repl = "[^ \t\n\r]";
+            else if (nxt == 'b' && !in_class) {
+                /* POSIX ERE has no \b; Apple/BSD spells word boundaries with
+                 * [[:<:]] / [[:>:]], while GNU ERE accepts \b natively. */
+#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
+                repl = "([[:<:]]|[[:>:]])";
+#else
+                repl = "\\b";
+#endif
+            }
             if (repl) {
                 size_t rlen = strlen(repl);
                 memcpy(out + o, repl, rlen);

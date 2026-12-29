@@ -66,3 +66,111 @@ export fn list_heads(repo_dir: string) -> string needs { Fs } {
     if !exists(p) { return "" }
     return list_dir(p)
 }
+
+export struct PorcelainEntry {
+    ok: bool,
+    kind: string,
+    xy: string,
+    path: string,
+    orig_path: string
+}
+
+fn rest_after_n_spaces(line: string, n: i64) -> string {
+    let len_n = len(line)
+    let mut seen: i64 = 0
+    let mut i: i64 = 0
+    while i < len_n {
+        if sub(line, i, i + 1) == " " {
+            seen = seen + 1
+            if seen == n {
+                return sub(line, i + 1, len_n)
+            }
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+/// Strip C-style quotes git wraps around exotic paths.
+export fn unquote_git_path(p: string) -> string {
+    let n = len(p)
+    if n >= 2 && starts_with(p, "\"") && sub(p, n - 1, n) == "\"" {
+        return sub(p, 1, n - 1)
+    }
+    return p
+}
+
+fn empty_porcelain() -> PorcelainEntry {
+    return PorcelainEntry { ok: false, kind: "", xy: "", path: "", orig_path: "" }
+}
+
+/// Parse one `git status --porcelain=v1` record (`XY PATH`).
+export fn parse_porcelain_v1_line(line: string) -> PorcelainEntry {
+    if len(line) < 4 { return empty_porcelain() }
+    let x = sub(line, 0, 1)
+    let y = sub(line, 1, 2)
+    let path = trim(sub(line, 3, len(line)))
+    if len(path) == 0 { return empty_porcelain() }
+    return PorcelainEntry {
+        ok: true,
+        kind: if x == "?" { "?" } else { "1" },
+        xy: `${x}${y}`,
+        path: unquote_git_path(path),
+        orig_path: ""
+    }
+}
+
+/// Parse one `git status --porcelain=v2` record.
+export fn parse_porcelain_v2_line(line: string) -> PorcelainEntry {
+    if len(line) < 2 { return empty_porcelain() }
+    let k = sub(line, 0, 1)
+    if k == "?" {
+        if sub(line, 1, 2) != " " { return empty_porcelain() }
+        let path = unquote_git_path(sub(line, 2, len(line)))
+        if len(path) == 0 { return empty_porcelain() }
+        return PorcelainEntry { ok: true, kind: "?", xy: "??", path: path, orig_path: "" }
+    }
+    if k == "!" { return empty_porcelain() }
+    if k == "1" {
+        let xy = split(line, " ", 1)
+        let path = unquote_git_path(rest_after_n_spaces(line, 8))
+        if len(xy) != 2 || len(path) == 0 { return empty_porcelain() }
+        return PorcelainEntry { ok: true, kind: "1", xy: xy, path: path, orig_path: "" }
+    }
+    if k == "2" {
+        let xy = split(line, " ", 1)
+        let rest = rest_after_n_spaces(line, 9)
+        let tab = find(rest, "\t")
+        let path = if tab >= 0 { unquote_git_path(sub(rest, 0, tab)) } else { unquote_git_path(rest) }
+        let orig = if tab >= 0 { unquote_git_path(sub(rest, tab + 1, len(rest))) } else { "" }
+        if len(xy) != 2 || len(path) == 0 { return empty_porcelain() }
+        return PorcelainEntry { ok: true, kind: "2", xy: xy, path: path, orig_path: orig }
+    }
+    if k == "u" {
+        let xy = split(line, " ", 1)
+        let path = unquote_git_path(rest_after_n_spaces(line, 10))
+        if len(xy) != 2 || len(path) == 0 { return empty_porcelain() }
+        return PorcelainEntry { ok: true, kind: "u", xy: xy, path: path, orig_path: "" }
+    }
+    return empty_porcelain()
+}
+
+export fn xy_is_staged(xy: string) -> bool {
+    if len(xy) < 1 { return false }
+    let x = sub(xy, 0, 1)
+    return x != " " && x != "?" && x != "!"
+}
+
+export fn xy_is_unstaged(xy: string) -> bool {
+    if len(xy) < 2 { return false }
+    let x = sub(xy, 0, 1)
+    let y = sub(xy, 1, 2)
+    return y != " " || x == "?"
+}
+
+export fn conflict_stage_ref(stage: i64) -> string {
+    if stage == 1 { return ":1:" }
+    if stage == 2 { return ":2:" }
+    if stage == 3 { return ":3:" }
+    return ""
+}

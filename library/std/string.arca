@@ -183,6 +183,11 @@ export fn parse_int(s: string) -> i32 {
   arca_parse_int(s)
 }
 
+// Lexicographic order of the bytes of `a` and `b`: <0, 0, or >0.
+export fn compare(a: string, b: string) -> i32 {
+  arca_strcmp(a, b)
+}
+
 // The integer at the start of `s`, or 0 when there is none.
 export fn parse_i64(s: string) -> i64 {
   arca_parse_i64(s)

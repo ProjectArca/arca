@@ -1,0 +1,82 @@
+/// Optional Google Skia m144 Host Adapter (`dlopen` ABI v1).
+/// Zero hard link dependencies — loads `libarca_skia.{dylib,so}` at runtime via
+/// `ARCA_SKIA_LIB`, `ARCAMOTION_SKIA_LIB`, `<bin_dir>/`, or `~/.local/lib/arcamotion/`.
+/// (`caps = ["Fs", "Stdio"]`, `allow_ffi = true`)
+
+import { ByteBuf } from "std/bytes"
+
+extern fn arca_pkg_skia_available() -> i64
+extern fn arca_pkg_skia_caps() -> i64
+extern fn arca_pkg_skia_info(use_gpu: i64) -> string
+extern fn arca_pkg_skia_create(w: i64, h: i64, use_gpu: i64) -> i64
+extern fn arca_pkg_skia_destroy(sh: i64)
+extern fn arca_pkg_skia_clear(sh: i64, rgba: i64)
+extern fn arca_pkg_skia_save(sh: i64)
+extern fn arca_pkg_skia_restore(sh: i64)
+extern fn arca_pkg_skia_translate(sh: i64, tx: f64, ty: f64)
+extern fn arca_pkg_skia_scale(sh: i64, sx: f64, sy: f64)
+extern fn arca_pkg_skia_rotate(sh: i64, rad: f64)
+extern fn arca_pkg_skia_set_alpha(sh: i64, alpha: f64)
+extern fn arca_pkg_skia_set_blend(sh: i64, mode: i64)
+extern fn arca_pkg_skia_clip_path_svg(sh: i64, d: string, even_odd: i64)
+extern fn arca_pkg_skia_fill_rect(sh: i64, x: f64, y: f64, w: f64, h: f64, rgba: i64)
+extern fn arca_pkg_skia_fill_rrect(sh: i64, x: f64, y: f64, w: f64, h: f64, r: f64, rgba: i64)
+extern fn arca_pkg_skia_fill_circle(sh: i64, cx: f64, cy: f64, r: f64, rgba: i64)
+extern fn arca_pkg_skia_path_fill_svg(sh: i64, d: string, rgba: i64, even_odd: i64)
+extern fn arca_pkg_skia_path_stroke_svg(sh: i64, d: string, sw: f64, cap: i64, join: i64, dash_csv: string, rgba: i64)
+extern fn arca_pkg_skia_path_op_svg(d_a: string, d_b: string, op: i64) -> string
+extern fn arca_pkg_skia_fill_gradient_conic(sh: i64, x: f64, y: f64, w: f64, h: f64, r: f64, cx: f64, cy: f64, angle_deg: f64, stops: string)
+extern fn arca_pkg_skia_blur_layer_begin(sh: i64, x: f64, y: f64, w: f64, h: f64, sigma: f64)
+extern fn arca_pkg_skia_blur_layer_end(sh: i64)
+extern fn arca_pkg_skia_draw_sksl(sh: i64, sksl: string, x: f64, y: f64, w: f64, h: f64, uniforms_csv: string) -> i64
+extern fn arca_pkg_skia_read_pixels_rgba(sh: i64, dst_ptr: i64, w: i64, h: i64) -> i64
+extern fn arca_pkg_skia_write_pixels_rgba(sh: i64, src_ptr: i64, w: i64, h: i64) -> i64
+
+export struct SkSurface {
+    handle: i64,
+    width: i64,
+    height: i64,
+    gpu: bool
+}
+
+export fn is_available() -> bool needs { Fs, Stdio } { return arca_pkg_skia_available() == 1 }
+export fn backend_caps() -> i64 needs { Fs, Stdio } { return arca_pkg_skia_caps() }
+export fn backend_info(use_gpu: bool) -> string needs { Fs, Stdio } { return arca_pkg_skia_info(if use_gpu { 1 } else { 0 }) }
+
+export fn surface_new(w: i64, h: i64, use_gpu: bool) -> SkSurface needs { Fs, Stdio } {
+    return SkSurface {
+        handle: arca_pkg_skia_create(w, h, if use_gpu { 1 } else { 0 }),
+        width: w,
+        height: h,
+        gpu: use_gpu
+    }
+}
+
+export fn surface_destroy(s: SkSurface) needs { Fs, Stdio } { arca_pkg_skia_destroy(s.handle) }
+export fn clear(s: SkSurface, rgba: i64) needs { Stdio } { arca_pkg_skia_clear(s.handle, rgba) }
+export fn save(s: SkSurface) needs { Stdio } { arca_pkg_skia_save(s.handle) }
+export fn restore(s: SkSurface) needs { Stdio } { arca_pkg_skia_restore(s.handle) }
+export fn translate(s: SkSurface, tx: f64, ty: f64) needs { Stdio } { arca_pkg_skia_translate(s.handle, tx, ty) }
+export fn scale(s: SkSurface, sx: f64, sy: f64) needs { Stdio } { arca_pkg_skia_scale(s.handle, sx, sy) }
+export fn rotate(s: SkSurface, rad: f64) needs { Stdio } { arca_pkg_skia_rotate(s.handle, rad) }
+export fn set_alpha(s: SkSurface, alpha: f64) needs { Stdio } { arca_pkg_skia_set_alpha(s.handle, alpha) }
+export fn set_blend(s: SkSurface, mode: i64) needs { Stdio } { arca_pkg_skia_set_blend(s.handle, mode) }
+export fn clip_path_svg(s: SkSurface, d: string, even_odd: bool) needs { Stdio } { arca_pkg_skia_clip_path_svg(s.handle, d, if even_odd { 1 } else { 0 }) }
+export fn fill_rect(s: SkSurface, x: f64, y: f64, w: f64, h: f64, rgba: i64) needs { Stdio } { arca_pkg_skia_fill_rect(s.handle, x, y, w, h, rgba) }
+export fn fill_rrect(s: SkSurface, x: f64, y: f64, w: f64, h: f64, r: f64, rgba: i64) needs { Stdio } { arca_pkg_skia_fill_rrect(s.handle, x, y, w, h, r, rgba) }
+export fn fill_circle(s: SkSurface, cx: f64, cy: f64, r: f64, rgba: i64) needs { Stdio } { arca_pkg_skia_fill_circle(s.handle, cx, cy, r, rgba) }
+export fn path_fill_svg(s: SkSurface, d: string, rgba: i64, even_odd: bool) needs { Stdio } { arca_pkg_skia_path_fill_svg(s.handle, d, rgba, if even_odd { 1 } else { 0 }) }
+export fn path_stroke_svg(s: SkSurface, d: string, sw: f64, cap: i64, join: i64, dash_csv: string, rgba: i64) needs { Stdio } { arca_pkg_skia_path_stroke_svg(s.handle, d, sw, cap, join, dash_csv, rgba) }
+export fn path_op_svg(d_a: string, d_b: string, op: i64) -> string needs { Fs, Stdio } { return arca_pkg_skia_path_op_svg(d_a, d_b, op) }
+export fn fill_gradient_conic(s: SkSurface, x: f64, y: f64, w: f64, h: f64, r: f64, cx: f64, cy: f64, angle_deg: f64, stops: string) needs { Stdio } { arca_pkg_skia_fill_gradient_conic(s.handle, x, y, w, h, r, cx, cy, angle_deg, stops) }
+export fn blur_layer_begin(s: SkSurface, x: f64, y: f64, w: f64, h: f64, sigma: f64) needs { Stdio } { arca_pkg_skia_blur_layer_begin(s.handle, x, y, w, h, sigma) }
+export fn blur_layer_end(s: SkSurface) needs { Stdio } { arca_pkg_skia_blur_layer_end(s.handle) }
+export fn draw_sksl(s: SkSurface, sksl: string, x: f64, y: f64, w: f64, h: f64, uniforms_csv: string) -> bool needs { Stdio } { return arca_pkg_skia_draw_sksl(s.handle, sksl, x, y, w, h, uniforms_csv) == 1 }
+
+export fn read_pixels_rgba(s: SkSurface, dst: ByteBuf) -> bool needs { Stdio } {
+    return arca_pkg_skia_read_pixels_rgba(s.handle, dst.raw_ptr(), s.width, s.height) == 1
+}
+
+export fn write_pixels_rgba(s: SkSurface, src: ByteBuf) -> bool needs { Stdio } {
+    return arca_pkg_skia_write_pixels_rgba(s.handle, src.raw_ptr(), s.width, s.height) == 1
+}

@@ -218,6 +218,9 @@ const char* arca_path_name(const char* path) {
 const char* arca_path_dir(const char* path) {
     if (!path || !*path) return "";
     size_t n = strlen(path);
+    size_t lead = 0;
+    while (lead < n && is_sep(path[lead])) lead++;
+    if (lead == n) return "";                      /* "/" or "///" has no directory part */
     while (n > 0 && is_sep(path[n - 1])) n--;      /* ignore trailing separators */
     while (n > 0 && !is_sep(path[n - 1])) n--;     /* skip the name */
     while (n > 1 && is_sep(path[n - 1])) n--;      /* keep a leading "/" only */

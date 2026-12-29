@@ -1,0 +1,135 @@
+/// Pure sans-I/O 2D affine geometry primitives for `pkg/skia2d` (`caps = []`).
+
+export fn pi() -> f64 { return 3.14159265358979323846 }
+export fn two_pi() -> f64 { return 6.28318530717958647692 }
+
+export fn clamp_f(v: f64, lo: f64, hi: f64) -> f64 {
+    if v < lo { return lo }
+    if v > hi { return hi }
+    return v
+}
+
+export fn clamp_i(v: i64, lo: i64, hi: i64) -> i64 {
+    if v < lo { return lo }
+    if v > hi { return hi }
+    return v
+}
+
+export fn clamp_byte_i(v: i64) -> i64 {
+    if v < 0 { return 0 }
+    if v > 255 { return 255 }
+    return v
+}
+
+export fn near_zero(v: f64) -> bool {
+    return f_abs(v) < 0.0000001
+}
+
+export fn min_i(a: i64, b: i64) -> i64 { if a < b { return a } return b }
+export fn max_i(a: i64, b: i64) -> i64 { if a > b { return a } return b }
+
+export struct Point2D {
+    x: f64,
+    y: f64
+}
+
+export fn pt(x: f64, y: f64) -> Point2D {
+    return Point2D { x: x, y: y }
+}
+
+export struct Rect2D {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64
+}
+
+export fn rect2d(x: f64, y: f64, w: f64, h: f64) -> Rect2D {
+    return Rect2D { x: x, y: y, w: w, h: h }
+}
+
+export fn rect2d_empty() -> Rect2D {
+    return Rect2D { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+}
+
+/// 3x3 2D affine matrix:
+///   x' = sx * x + kx * y + tx
+///   y' = ky * x + sy * y + ty
+export struct Transform {
+    sx: f64,
+    ky: f64,
+    kx: f64,
+    sy: f64,
+    tx: f64,
+    ty: f64
+}
+
+export fn ts_identity() -> Transform {
+    return Transform { sx: 1.0, ky: 0.0, kx: 0.0, sy: 1.0, tx: 0.0, ty: 0.0 }
+}
+
+export fn ts_translate(tx: f64, ty: f64) -> Transform {
+    return Transform { sx: 1.0, ky: 0.0, kx: 0.0, sy: 1.0, tx: tx, ty: ty }
+}
+
+export fn ts_scale(sx: f64, sy: f64) -> Transform {
+    return Transform { sx: sx, ky: 0.0, kx: 0.0, sy: sy, tx: 0.0, ty: 0.0 }
+}
+
+export fn ts_rotate(rad: f64) -> Transform {
+    let cs = f_cos(rad)
+    let sn = f_sin(rad)
+    return Transform { sx: cs, ky: sn, kx: -sn, sy: cs, tx: 0.0, ty: 0.0 }
+}
+
+export fn ts_concat(a: Transform, b: Transform) -> Transform {
+    return Transform {
+        sx: a.sx * b.sx + a.kx * b.ky,
+        ky: a.ky * b.sx + a.sy * b.ky,
+        kx: a.sx * b.kx + a.kx * b.sy,
+        sy: a.ky * b.kx + a.sy * b.sy,
+        tx: a.sx * b.tx + a.kx * b.ty + a.tx,
+        ty: a.ky * b.tx + a.sy * b.ty + a.ty
+    }
+}
+
+export fn ts_invert(t: Transform) -> Transform {
+    let det = t.sx * t.sy - t.ky * t.kx
+    if f_abs(det) < 0.000000000001 {
+        return ts_identity()
+    }
+    let inv = 1.0 / det
+    let sx = t.sy * inv
+    let ky = -t.ky * inv
+    let kx = -t.kx * inv
+    let sy = t.sx * inv
+    return Transform {
+        sx: sx,
+        ky: ky,
+        kx: kx,
+        sy: sy,
+        tx: -(sx * t.tx + kx * t.ty),
+        ty: -(ky * t.tx + sy * t.ty)
+    }
+}
+
+export fn ts_map_pt(t: Transform, p: Point2D) -> Point2D {
+    return Point2D {
+        x: t.sx * p.x + t.kx * p.y + t.tx,
+        y: t.ky * p.x + t.sy * p.y + t.ty
+    }
+}
+
+export fn ts_map_x(t: Transform, x: f64, y: f64) -> f64 {
+    return t.sx * x + t.kx * y + t.tx
+}
+
+export fn ts_map_y(t: Transform, x: f64, y: f64) -> f64 {
+    return t.ky * x + t.sy * y + t.ty
+}
+
+export fn ts_is_identity(t: Transform) -> bool {
+    return near_zero(t.sx - 1.0) && near_zero(t.sy - 1.0)
+        && near_zero(t.kx) && near_zero(t.ky)
+        && near_zero(t.tx) && near_zero(t.ty)
+}

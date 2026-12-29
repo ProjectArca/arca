@@ -1,0 +1,219 @@
+/// Pure sans-I/O analytical 4x-supersampled scanline rasterizer (`caps = []`).
+/// Supports `Winding` (non-zero) and `EvenOdd` fill rules, arbitrary `clip_path` mask generation,
+/// and direct shaded span emission into `Pixmap`.
+
+import { List } from "std/list"
+import { ByteBuf } from "std/bytes"
+import { Transform, clamp_i } from "./geom"
+import { Pixmap, Mask, mask_set } from "./pixmap"
+import { Path, FlatSubPath, path_transform, path_flatten, path_bounds } from "./path"
+import { Shader } from "./shader"
+import { blend_shader_px } from "./blend"
+
+// FillRule constants
+export fn fill_winding() -> i64 { return 0 }
+export fn fill_even_odd() -> i64 { return 1 }
+
+struct EdgeHit {
+    x: f64,
+    dir: i64
+}
+
+fn sort_hits(hits: List<EdgeHit>) {
+    let n = hits.len()
+    let mut i: i64 = 1
+    while i < n {
+        let key = hits.get(i)
+        let mut j = i - 1
+        while j >= 0 && hits.get(j).x > key.x {
+            hits.set(j + 1, hits.get(j))
+            j = j - 1
+        }
+        hits.set(j + 1, key)
+        i = i + 1
+    }
+}
+
+/// Rasterizes a transformed `Path` into a `Pixmap` using `Shader`, `paint_alpha`, `blend_mode`, and optional clip `Mask`.
+export fn fill_path_to_pixmap(
+    pm: Pixmap,
+    path: Path,
+    ts: Transform,
+    fill_rule: i64,
+    sh: Shader,
+    paint_alpha: f64,
+    blend_mode: i64,
+    has_clip: bool,
+    clip_mask: Mask
+) {
+    if path.segs.len() == 0 { return }
+    let pa_u8 = clamp_i(to_i64(f_round(paint_alpha * 255.0)), 0, 255)
+    if pa_u8 <= 0 { return }
+
+    let xform_p = path_transform(path, ts)
+    let bnd = path_bounds(xform_p)
+    let iy0 = clamp_i(to_i64(f_floor(bnd.y)) - 1, 0, pm.height)
+    let iy1 = clamp_i(to_i64(f_ceil(bnd.y + bnd.h)) + 1, 0, pm.height)
+    let ix0 = clamp_i(to_i64(f_floor(bnd.x)) - 1, 0, pm.width)
+    let ix1 = clamp_i(to_i64(f_ceil(bnd.x + bnd.w)) + 1, 0, pm.width)
+    if iy0 >= iy1 || ix0 >= ix1 { return }
+
+    let subs = path_flatten(xform_p, 0.25)
+    let span_w = ix1 - ix0
+    let cov = ByteBuf.alloc_zero(span_w)
+    let hits = List<EdgeHit>.new()
+
+    let mut y = iy0
+    while y < iy1 {
+        // Clear coverage row
+        let mut ci: i64 = 0
+        while ci < span_w {
+            cov.set_u8(ci, 0)
+            ci = ci + 1
+        }
+        // 4x vertical supersampling
+        let mut ss: i64 = 0
+        while ss < 4 {
+            let sy = to_f64(y) + (to_f64(ss) + 0.5) * 0.25
+            hits.clear()
+            let mut si: i64 = 0
+            while si < subs.len() {
+                let sp = subs.get(si)
+                let np = sp.pts.len()
+                if np >= 2 {
+                    let mut k: i64 = 0
+                    while k < np {
+                        let p0 = sp.pts.get(k)
+                        let p1 = sp.pts.get((k + 1) % np)
+                        let y0 = p0.y
+                        let y1 = p1.y
+                        if (y0 <= sy && y1 > sy) || (y1 <= sy && y0 > sy) {
+                            let t = (sy - y0) / (y1 - y0)
+                            let hx = p0.x + t * (p1.x - p0.x)
+                            let dir: i64 = if y1 > y0 { 1 } else { -1 }
+                            hits.push(EdgeHit { x: hx, dir: dir })
+                        }
+                        k = k + 1
+                    }
+                }
+                si = si + 1
+            }
+            if hits.len() >= 2 {
+                sort_hits(hits)
+                let mut wind: i64 = 0
+                let mut hi: i64 = 0
+                while hi + 1 < hits.len() {
+                    let h0 = hits.get(hi)
+                    let h1 = hits.get(hi + 1)
+                    wind = wind + h0.dir
+                    let inside = if fill_rule == 1 { (wind % 2) != 0 } else { wind != 0 }
+                    if inside {
+                        let px0 = clamp_i(to_i64(f_floor(h0.x + 0.5)), ix0, ix1)
+                        let px1 = clamp_i(to_i64(f_floor(h1.x + 0.5)), ix0, ix1)
+                        let mut x = px0
+                        while x < px1 {
+                            let cur = cov.at(x - ix0)
+                            let nxt = cur + 64
+                            cov.set_u8(x - ix0, if nxt > 255 { 255 } else { nxt })
+                            x = x + 1
+                        }
+                    }
+                    hi = hi + 1
+                }
+            }
+            ss = ss + 1
+        }
+        // Emit covered pixels to blitter
+        let mut x = ix0
+        while x < ix1 {
+            let c = cov.at(x - ix0)
+            if c > 0 {
+                blend_shader_px(pm, x, y, sh, pa_u8, c, blend_mode, has_clip, clip_mask)
+            }
+            x = x + 1
+        }
+        y = y + 1
+    }
+    cov.free()
+}
+
+/// Rasterizes a transformed `Path` into an 8-bit coverage `Mask` (used for arbitrary `clip_path`).
+export fn rasterize_path_mask(mask: Mask, path: Path, ts: Transform, fill_rule: i64) {
+    if path.segs.len() == 0 { return }
+    let xform_p = path_transform(path, ts)
+    let bnd = path_bounds(xform_p)
+    let iy0 = clamp_i(to_i64(f_floor(bnd.y)) - 1, 0, mask.height)
+    let iy1 = clamp_i(to_i64(f_ceil(bnd.y + bnd.h)) + 1, 0, mask.height)
+    let ix0 = clamp_i(to_i64(f_floor(bnd.x)) - 1, 0, mask.width)
+    let ix1 = clamp_i(to_i64(f_ceil(bnd.x + bnd.w)) + 1, 0, mask.width)
+    if iy0 >= iy1 || ix0 >= ix1 { return }
+
+    let subs = path_flatten(xform_p, 0.25)
+    let span_w = ix1 - ix0
+    let cov = ByteBuf.alloc_zero(span_w)
+    let hits = List<EdgeHit>.new()
+
+    let mut y = iy0
+    while y < iy1 {
+        let mut ci: i64 = 0
+        while ci < span_w { cov.set_u8(ci, 0); ci = ci + 1 }
+        let mut ss: i64 = 0
+        while ss < 4 {
+            let sy = to_f64(y) + (to_f64(ss) + 0.5) * 0.25
+            hits.clear()
+            let mut si: i64 = 0
+            while si < subs.len() {
+                let sp = subs.get(si)
+                let np = sp.pts.len()
+                if np >= 2 {
+                    let mut k: i64 = 0
+                    while k < np {
+                        let p0 = sp.pts.get(k)
+                        let p1 = sp.pts.get((k + 1) % np)
+                        let y0 = p0.y
+                        let y1 = p1.y
+                        if (y0 <= sy && y1 > sy) || (y1 <= sy && y0 > sy) {
+                            let t = (sy - y0) / (y1 - y0)
+                            let hx = p0.x + t * (p1.x - p0.x)
+                            let dir: i64 = if y1 > y0 { 1 } else { -1 }
+                            hits.push(EdgeHit { x: hx, dir: dir })
+                        }
+                        k = k + 1
+                    }
+                }
+                si = si + 1
+            }
+            if hits.len() >= 2 {
+                sort_hits(hits)
+                let mut wind: i64 = 0
+                let mut hi: i64 = 0
+                while hi + 1 < hits.len() {
+                    let h0 = hits.get(hi)
+                    let h1 = hits.get(hi + 1)
+                    wind = wind + h0.dir
+                    let inside = if fill_rule == 1 { (wind % 2) != 0 } else { wind != 0 }
+                    if inside {
+                        let px0 = clamp_i(to_i64(f_floor(h0.x + 0.5)), ix0, ix1)
+                        let px1 = clamp_i(to_i64(f_floor(h1.x + 0.5)), ix0, ix1)
+                        let mut x = px0
+                        while x < px1 {
+                            let nxt = cov.at(x - ix0) + 64
+                            cov.set_u8(x - ix0, if nxt > 255 { 255 } else { nxt })
+                            x = x + 1
+                        }
+                    }
+                    hi = hi + 1
+                }
+            }
+            ss = ss + 1
+        }
+        let mut x = ix0
+        while x < ix1 {
+            let c = cov.at(x - ix0)
+            if c > 0 { mask_set(mask, x, y, c) }
+            x = x + 1
+        }
+        y = y + 1
+    }
+    cov.free()
+}
