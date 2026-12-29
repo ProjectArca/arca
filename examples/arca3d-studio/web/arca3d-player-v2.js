@@ -9,9 +9,12 @@
   const OP_SET_CAMERA = 2;
   const OP_SET_LIGHTS = 3;
   const OP_UPLOAD_MESH = 4;
+  const OP_UPLOAD_TEXTURE = 5;
   const OP_UPLOAD_MATERIALS = 6;
   const OP_DRAW_INSTANCED_PBR = 7;
   const OP_DRAW_LINES = 8;
+  const OP_UPLOAD_SKIN = 9;
+  const OP_SET_BONES = 10;
   const SHADOW_SIZE = 2048;
 
   const SHADOW_VS = `#version 300 es
@@ -41,20 +44,32 @@ layout(location=4) in vec4 aM1;
 layout(location=5) in vec4 aM2;
 layout(location=6) in vec4 aM3;
 layout(location=7) in vec4 aCol;
+layout(location=8) in vec4 aJoints;
+layout(location=9) in vec4 aWeights;
 uniform mat4 uViewProj;
 uniform mat4 uLightVP;
+uniform int uUseSkin;
+uniform mat4 uBones[64];
 out vec3 vWorldPos;
 out vec3 vWorldNrm;
 out vec4 vShadowPos;
 out vec4 vTint;
 out vec2 vUv;
 void main() {
+  vec4 lp = vec4(aPos, 1.0);
+  vec3 ln = aNrm;
+  if (uUseSkin != 0) {
+    mat4 sm = uBones[min(int(aJoints.x), 63)] * aWeights.x + uBones[min(int(aJoints.y), 63)] * aWeights.y
+            + uBones[min(int(aJoints.z), 63)] * aWeights.z + uBones[min(int(aJoints.w), 63)] * aWeights.w;
+    lp = sm * lp;
+    ln = normalize((sm * vec4(ln, 0.0)).xyz);
+  }
   mat4 model = mat4(aM0, aM1, aM2, aM3);
-  vec4 wp = model * vec4(aPos, 1.0);
+  vec4 wp = model * lp;
   vWorldPos = wp.xyz;
   vec3 c0 = aM0.xyz, c1 = aM1.xyz, c2 = aM2.xyz;
   mat3 invNrm = mat3(c0 / max(dot(c0, c0), 1e-6), c1 / max(dot(c1, c1), 1e-6), c2 / max(dot(c2, c2), 1e-6));
-  vWorldNrm = normalize(invNrm * aNrm);
+  vWorldNrm = normalize(invNrm * ln);
   vShadowPos = uLightVP * wp;
   vTint = aCol;
   vUv = aUv;
@@ -82,6 +97,8 @@ uniform vec3 uMRA;
 uniform int uMatFlags;
 uniform vec4 uEmissive;
 uniform sampler2D uShadowMap;
+uniform sampler2D uAlbedoTex;
+uniform sampler2D uNormalTex;
 out vec4 fragColor;
 
 float distGGX(float ndh, float r) {
@@ -134,12 +151,30 @@ vec3 perturbBump(vec3 N, vec3 wp, float h, float amp) {
   if (gl > 1.0) grad /= gl;
   return normalize(N - amp * grad);
 }
+vec3 applyNormalMap(vec3 N, vec3 wp, vec2 uv, vec3 mn) {
+  vec3 dp1 = dFdx(wp), dp2 = dFdy(wp);
+  vec2 duv1 = dFdx(uv), duv2 = dFdy(uv);
+  vec3 dp2p = cross(dp2, N), dp1p = cross(N, dp1);
+  vec3 T = dp2p * duv1.x + dp1p * duv2.x;
+  vec3 B = dp2p * duv1.y + dp1p * duv2.y;
+  float im = inversesqrt(max(dot(T, T), dot(B, B)) + 1e-8);
+  return normalize(mat3(T * im, B * im, N) * mn);
+}
 void main() {
   vec3 N = normalize(vWorldNrm);
   if (!gl_FrontFacing && (uMatFlags & 1) != 0) N = -N;
   vec3 V = normalize(uCamPos - vWorldPos);
   vec3 base = uAlbedo.rgb * vTint.rgb;
-  if ((uMatFlags & 2) != 0) { fragColor = vec4(base + uEmissive.rgb * uEmissive.w, uAlbedo.a * vTint.a); return; }
+  float alpha = uAlbedo.a * vTint.a;
+  if (((uMatFlags >> 12) & 255) != 0) {
+    vec4 ts = texture(uAlbedoTex, vUv);
+    base *= pow(max(ts.rgb, vec3(0.0)), vec3(2.2));
+    alpha *= ts.a;
+  }
+  if (((uMatFlags >> 20) & 255) != 0) {
+    N = applyNormalMap(N, vWorldPos, vUv, texture(uNormalTex, vUv).xyz * 2.0 - 1.0);
+  }
+  if ((uMatFlags & 2) != 0) { fragColor = vec4(base + uEmissive.rgb * uEmissive.w, alpha); return; }
   if ((uMatFlags & 16) != 0) {
     vec2 coord = vWorldPos.xz;
     vec2 g1 = abs(fract(coord - 0.5) - 0.5) / max(fwidth(coord), vec2(0.0005));
@@ -359,11 +394,24 @@ void main() { fragColor = vCol; }`;
     gl.bindVertexArray(null);
 
     const meshes = new Map();
+    const textures = new Map();
     const mats = [];
+    const mkTex1 = (rgba) => {
+      const t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(rgba));
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      return t;
+    };
+    const defaultWhiteTex = mkTex1([255, 255, 255, 255]);
+    const defaultNormalTex = mkTex1([128, 128, 255, 255]);
     const loc = {
       shLightVP: gl.getUniformLocation(shProg, 'uLightVP'),
       vp: gl.getUniformLocation(pbrProg, 'uViewProj'),
       lvp: gl.getUniformLocation(pbrProg, 'uLightVP'),
+      useSkin: gl.getUniformLocation(pbrProg, 'uUseSkin'),
+      bones: gl.getUniformLocation(pbrProg, 'uBones'),
       cam: gl.getUniformLocation(pbrProg, 'uCamPos'),
       sunD: gl.getUniformLocation(pbrProg, 'uSunDirInt'),
       sunC: gl.getUniformLocation(pbrProg, 'uSunColFogD'),
@@ -378,8 +426,36 @@ void main() { fragColor = vCol; }`;
       mflags: gl.getUniformLocation(pbrProg, 'uMatFlags'),
       emiss: gl.getUniformLocation(pbrProg, 'uEmissive'),
       shMap: gl.getUniformLocation(pbrProg, 'uShadowMap'),
+      albedoTex: gl.getUniformLocation(pbrProg, 'uAlbedoTex'),
+      normalTex: gl.getUniformLocation(pbrProg, 'uNormalTex'),
       lineVP: gl.getUniformLocation(lineProg, 'uViewProj'),
     };
+
+    function uploadTexture(id, w, h, fmt, ptr, len) {
+      if (fmt !== 0 || w <= 0 || h <= 0) return;
+      let t = textures.get(id);
+      if (!t) { t = gl.createTexture(); textures.set(id, t); }
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(wasmMod.memory.buffer, ptr, w * h * 4));
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    }
+
+    function uploadSkin(id, sptr, sbytes) {
+      const m = meshes.get(id);
+      if (!m || !sbytes) return;
+      if (!m.sbo) m.sbo = gl.createBuffer();
+      gl.bindVertexArray(m.vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, m.sbo);
+      gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(wasmMod.memory.buffer, sptr, sbytes), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(8); gl.vertexAttribPointer(8, 4, gl.FLOAT, false, 32, 0);
+      gl.enableVertexAttribArray(9); gl.vertexAttribPointer(9, 4, gl.FLOAT, false, 32, 16);
+      gl.bindVertexArray(null);
+      m.hasSkin = true;
+    }
 
     function uploadMesh(id, vptr, vbytes, iptr, icount) {
       let m = meshes.get(id);
@@ -429,6 +505,7 @@ void main() { fragColor = vCol; }`;
       let vp = null, cam = [0, 0, 0], lightPtr = 0;
       const draws = [];
       let lineVerts = 0, linePtr = 0;
+      let activeBones = null;
 
       let c = 8;
       for (let i = 0; i < count; i++) {
@@ -437,6 +514,14 @@ void main() { fragColor = vCol; }`;
         else if (op === OP_SET_CAMERA) { vp = f32.subarray(c+1, c+17); cam = [f32[c+17], f32[c+18], f32[c+19]]; c += 22; }
         else if (op === OP_SET_LIGHTS) { lightPtr = u32[c+1] >>> 0; c += 3; }
         else if (op === OP_UPLOAD_MESH) { uploadMesh(u32[c+1], u32[c+2]>>>0, u32[c+4], u32[c+5]>>>0, u32[c+7]); c += 8; }
+        else if (op === OP_UPLOAD_TEXTURE) { uploadTexture(u32[c+1], u32[c+2], u32[c+3], u32[c+4], u32[c+5]>>>0, u32[c+7]); c += 8; }
+        else if (op === OP_UPLOAD_SKIN) { uploadSkin(u32[c+1], u32[c+2]>>>0, u32[c+4]); c += 5; }
+        else if (op === OP_SET_BONES) {
+          const bc = Math.min(u32[c+1], 64);
+          const bp = u32[c+2] >>> 0;
+          activeBones = bc > 0 ? new Float32Array(wasmMod.memory.buffer, bp, bc * 16) : null;
+          c += 4;
+        }
         else if (op === OP_UPLOAD_MATERIALS) {
           const mc = u32[c+1], mp = u32[c+2] >>> 0;
           const mf = new Float32Array(wasmMod.memory.buffer, mp, mc * 12);
@@ -454,7 +539,7 @@ void main() { fragColor = vCol; }`;
           c += 4;
         }
         else if (op === OP_DRAW_INSTANCED_PBR) {
-          draws.push({ meshId: u32[c+1], matId: u32[c+2], inst: u32[c+3], flags: u32[c+4], mptr: u32[c+5]>>>0, cptr: u32[c+7]>>>0 });
+          draws.push({ meshId: u32[c+1], matId: u32[c+2], inst: u32[c+3], flags: u32[c+4], mptr: u32[c+5]>>>0, cptr: u32[c+7]>>>0, bones: activeBones });
           c += 9;
         }
         else if (op === OP_DRAW_LINES) { lineVerts = u32[c+1]; linePtr = u32[c+2] >>> 0; c += 4; }
@@ -516,6 +601,17 @@ void main() { fragColor = vCol; }`;
         if (!m) continue;
         const mat = mats[d.matId] || mats[0];
         if (mat.flags & 1) gl.disable(gl.CULL_FACE); else gl.enable(gl.CULL_FACE);
+        const atid = (mat.flags >>> 12) & 255;
+        const ntid = (mat.flags >>> 20) & 255;
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, (atid > 0 && textures.get(atid)) || defaultWhiteTex);
+        gl.uniform1i(loc.albedoTex, 1);
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, (ntid > 0 && textures.get(ntid)) || defaultNormalTex);
+        gl.uniform1i(loc.normalTex, 2);
+        const useSkin = ((mat.flags & (1 << 28)) !== 0 && m.hasSkin && d.bones) ? 1 : 0;
+        gl.uniform1i(loc.useSkin, useSkin);
+        if (useSkin) gl.uniformMatrix4fv(loc.bones, false, d.bones);
         gl.uniform4fv(loc.albedo, mat.albedo);
         gl.uniform3fv(loc.mra, mat.mra);
         gl.uniform1i(loc.mflags, mat.flags);

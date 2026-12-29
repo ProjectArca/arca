@@ -1,0 +1,19 @@
+[package]
+name = "arca_jsc"
+version = "0.1.0"
+arca = "0.2.0"
+edition = "2026"
+caps = ["Ui", "Clock", "Fs", "Stdio"]
+test_caps = []
+allow_ffi = true
+
+[dependencies]
+arca3d = { source = "arca" }
+arca3d_native = { source = "arca", caps = ["Ui", "Clock", "Fs", "Stdio"], allow_ffi = true }
+
+[c_sources]
+files_macos = ["csrc/arca_jsc.m"]
+flags_macos = ["-fobjc-arc", "-O3", "-framework", "JavaScriptCore", "-framework", "Foundation"]
+files_linux = ["csrc/arca_jsc_stub.c"]
+flags_linux = ["-O3"]
+files_windows = ["csrc/arca_jsc_stub.c"]

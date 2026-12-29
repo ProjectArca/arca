@@ -21,6 +21,14 @@ export fn mat_surf_fur() -> i64       { return 1280 }  // 5<<8: Multi-tone wolf 
 export fn mat_surf_horn() -> i64      { return 1536 }  // 6<<8: Ridged ram horn annular keratin rings
 export fn mat_surf_rune_skin() -> i64 { return 1792 }  // 7<<8: Realistic SSS skin + glowing Norse rune lattice
 
+// GPU Texture & Skeletal Skinning flags (bits 12..28 of mat.flags — zero struct size change!)
+//   bits 12..19: albedo_tex_id (0 = none, 1..255 = bound GPU texture)
+//   bits 20..27: normal_tex_id (0 = none, 1..255 = bound tangent/screen-space normal map)
+//   bit  28:     GPU skeletal skinning (JOINTS_0 / WEIGHTS_0 + bone matrix palette)
+export fn mat_flag_albedo_tex(tex_id: i64) -> i64 { return (tex_id & 255) << 12 }
+export fn mat_flag_normal_tex(tex_id: i64) -> i64 { return (tex_id & 255) << 20 }
+export fn mat_flag_skinned() -> i64               { return 1 << 28 }
+
 // Each PBR Material occupies 48 bytes (12 f32/u32 words, 16-byte aligned for Metal):
 //  0..3: albedo (r, g, b, a)
 //  4..7: metallic, roughness, ao, flags (f32-encoded bitmask or u32)

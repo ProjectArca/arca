@@ -20,13 +20,18 @@
 #define OP_SET_CAMERA         2u
 #define OP_SET_LIGHTS         3u
 #define OP_UPLOAD_MESH        4u
+#define OP_UPLOAD_TEXTURE     5u
 #define OP_UPLOAD_MATERIALS   6u
 #define OP_DRAW_INSTANCED_PBR 7u
 #define OP_DRAW_LINES         8u
+#define OP_UPLOAD_SKIN        9u
+#define OP_SET_BONES          10u
 
-#define MAX_MESHES            128
+#define MAX_MESHES            512
+#define MAX_TEXTURES          256
+#define MAX_BONES             128
 #define MAX_MATERIALS         256
-#define MAX_DRAWS_FRAME       512
+#define MAX_DRAWS_FRAME       1024
 #define MAX_HUD_QUADS         256
 #define MAX_HUD_GLYPHS        4096
 #define SHADOW_MAP_SIZE       2048
@@ -91,6 +96,7 @@ static const char *ARCA3D_MSL =
 "using namespace metal;\n"
 "\n"
 "struct MeshVert { float px, py, pz, nx, ny, nz, u, v; };\n"
+"struct SkinVert { float4 joints; float4 weights; };\n"
 "struct LineVert { float px, py, pz; uint rgba; };\n"
 "struct PointLight { float4 pos_radius; float4 col_intensity; };\n"
 "struct FrameUniforms {\n"
@@ -110,17 +116,29 @@ static const char *ARCA3D_MSL =
 "    return float4(((c>>24)&255)/255.0, ((c>>16)&255)/255.0, ((c>>8)&255)/255.0, (c&255)/255.0);\n"
 "}\n"
 "\n"
-"// --- Pass 1: Directional Shadow Map Vertex Shader ---\n"
+"static float4x4 eval_skin_mat(SkinVert sv, constant float4x4 *bones) {\n"
+"    uint j0 = min(uint(sv.joints.x), 127u), j1 = min(uint(sv.joints.y), 127u);\n"
+"    uint j2 = min(uint(sv.joints.z), 127u), j3 = min(uint(sv.joints.w), 127u);\n"
+"    float4x4 sm = bones[j0] * sv.weights.x + bones[j1] * sv.weights.y + bones[j2] * sv.weights.z + bones[j3] * sv.weights.w;\n"
+"    return sm;\n"
+"}\n"
+"\n"
+"// --- Pass 1: Directional Shadow Map Vertex Shader (with optional GPU Skeletal Skinning) ---\n"
 "vertex float4 vs_shadow(uint vid [[vertex_id]], uint iid [[instance_id]],\n"
 "                        constant MeshVert *verts [[buffer(0)]],\n"
 "                        constant float4x4 *mats [[buffer(1)]],\n"
-"                        constant FrameUniforms &u [[buffer(2)]]) {\n"
+"                        constant FrameUniforms &u [[buffer(2)]],\n"
+"                        constant SkinVert *skins [[buffer(3)]],\n"
+"                        constant float4x4 *bones [[buffer(4)]],\n"
+"                        constant uint &use_skin [[buffer(5)]]) {\n"
 "    MeshVert v = verts[vid];\n"
-"    float4 wp = mats[iid] * float4(v.px, v.py, v.pz, 1.0);\n"
+"    float4 lp = float4(v.px, v.py, v.pz, 1.0);\n"
+"    if (use_skin != 0u) lp = eval_skin_mat(skins[vid], bones) * lp;\n"
+"    float4 wp = mats[iid] * lp;\n"
 "    return u.light_vp * wp;\n"
 "}\n"
 "\n"
-"// --- Pass 2: Cook-Torrance GGX PBR + PCF Soft Shadows ---\n"
+"// --- Pass 2: Cook-Torrance GGX PBR + PCF Soft Shadows + Textures + GPU Skinning ---\n"
 "struct PbrVSOut {\n"
 "    float4 pos [[position]];\n"
 "    float3 world_pos;\n"
@@ -134,16 +152,26 @@ static const char *ARCA3D_MSL =
 "                       constant MeshVert *verts [[buffer(0)]],\n"
 "                       constant float4x4 *mats [[buffer(1)]],\n"
 "                       constant float4 *cols [[buffer(2)]],\n"
-"                       constant FrameUniforms &u [[buffer(3)]]) {\n"
+"                       constant FrameUniforms &u [[buffer(3)]],\n"
+"                       constant SkinVert *skins [[buffer(4)]],\n"
+"                       constant float4x4 *bones [[buffer(5)]],\n"
+"                       constant uint &use_skin [[buffer(6)]]) {\n"
 "    MeshVert v = verts[vid];\n"
+"    float4 lp = float4(v.px, v.py, v.pz, 1.0);\n"
+"    float3 ln = float3(v.nx, v.ny, v.nz);\n"
+"    if (use_skin != 0u) {\n"
+"        float4x4 sm = eval_skin_mat(skins[vid], bones);\n"
+"        lp = sm * lp;\n"
+"        ln = normalize((sm * float4(ln, 0.0)).xyz);\n"
+"    }\n"
 "    float4x4 m = mats[iid];\n"
-"    float4 wp = m * float4(v.px, v.py, v.pz, 1.0);\n"
+"    float4 wp = m * lp;\n"
 "    float3 c0 = m[0].xyz, c1 = m[1].xyz, c2 = m[2].xyz;\n"
 "    float3x3 nrm_m = float3x3(c0 / max(dot(c0, c0), 1e-6), c1 / max(dot(c1, c1), 1e-6), c2 / max(dot(c2, c2), 1e-6));\n"
 "    PbrVSOut o;\n"
 "    o.pos = u.view_proj * wp;\n"
 "    o.world_pos = wp.xyz;\n"
-"    o.world_nrm = normalize(nrm_m * float3(v.nx, v.ny, v.nz));\n"
+"    o.world_nrm = normalize(nrm_m * ln);\n"
 "    o.shadow_pos = u.light_vp * wp;\n"
 "    o.tint = cols[iid];\n"
 "    o.uv = float2(v.u, v.v);\n"
@@ -207,16 +235,40 @@ static const char *ARCA3D_MSL =
 "    return normalize(N - amp * grad);\n"
 "}\n"
 "\n"
+"static float3 apply_normal_map(float3 N, float3 wp, float2 uv, float3 map_n) {\n"
+"    float3 dp1 = dfdx(wp); float3 dp2 = dfdy(wp);\n"
+"    float2 duv1 = dfdx(uv); float2 duv2 = dfdy(uv);\n"
+"    float3 dp2perp = cross(dp2, N);\n"
+"    float3 dp1perp = cross(N, dp1);\n"
+"    float3 T = dp2perp * duv1.x + dp1perp * duv2.x;\n"
+"    float3 B = dp2perp * duv1.y + dp1perp * duv2.y;\n"
+"    float invmax = rsqrt(max(dot(T, T), dot(B, B)) + 1e-8);\n"
+"    float3x3 TBN = float3x3(T * invmax, B * invmax, N);\n"
+"    return normalize(TBN * map_n);\n"
+"}\n"
+"\n"
 "fragment float4 fs_pbr(PbrVSOut in [[stage_in]],\n"
 "                       bool is_front [[front_facing]],\n"
 "                       constant FrameUniforms &u [[buffer(0)]],\n"
 "                       constant PbrMat &mat [[buffer(1)]],\n"
-"                       depth2d<float> shadow_map [[texture(0)]]) {\n"
+"                       depth2d<float> shadow_map [[texture(0)]],\n"
+"                       texture2d<float> albedo_tex [[texture(1)]],\n"
+"                       texture2d<float> normal_tex [[texture(2)]]) {\n"
 "    float3 N = normalize(in.world_nrm);\n"
 "    if (!is_front && (mat.flags & 1u) != 0u) N = -N;\n"
 "    float3 V = normalize(u.cam_pos_near.xyz - in.world_pos);\n"
 "    float3 base = mat.albedo.rgb * in.tint.rgb;\n"
 "    float alpha = mat.albedo.a * in.tint.a;\n"
+"    constexpr sampler tex_s(coord::normalized, address::repeat, filter::linear, mip_filter::linear);\n"
+"    if (((mat.flags >> 12u) & 255u) != 0u) {\n"
+"        float4 ts = albedo_tex.sample(tex_s, in.uv);\n"
+"        base *= pow(max(ts.rgb, float3(0.0)), float3(2.2));\n"
+"        alpha *= ts.a;\n"
+"    }\n"
+"    if (((mat.flags >> 20u) & 255u) != 0u) {\n"
+"        float3 mn = normal_tex.sample(tex_s, in.uv).xyz * 2.0 - 1.0;\n"
+"        N = apply_normal_map(N, in.world_pos, in.uv, mn);\n"
+"    }\n"
 "    if ((mat.flags & 2u) != 0u) return float4(base + mat.emissive.rgb * mat.emissive.w, alpha);\n"
 "\n"
 "    // Crisp anti-aliased infinite CAD studio grid on ground plane\n"
@@ -466,6 +518,7 @@ typedef struct {
     int64_t id;
     id<MTLBuffer> vbuf;
     id<MTLBuffer> ibuf;
+    id<MTLBuffer> sbuf; // optional GPU skinning vertex buffer (32 bytes/vert)
     uint32_t idx_count;
 } GpuMesh;
 
@@ -476,6 +529,8 @@ typedef struct {
     uint32_t draw_flags;
     const void *mats_ptr;
     const void *cols_ptr;
+    uint32_t bone_count;
+    uint32_t bone_offset;
 } PbrDrawCmd;
 
 typedef struct {
@@ -518,6 +573,11 @@ typedef struct {
 
     GpuMesh meshes[MAX_MESHES];
     int mesh_count;
+    id<MTLTexture> textures[MAX_TEXTURES];
+    id<MTLTexture> default_white_tex;
+    id<MTLTexture> default_normal_tex;
+    id<MTLBuffer> dummy_skin_buf;
+    id<MTLBuffer> bones_buf;
     PbrMaterialGPU materials[MAX_MATERIALS];
     int mat_count;
 
@@ -864,6 +924,23 @@ int64_t arca3d_native_open(const char *title, int64_t width, int64_t height, int
         c->hud_quad_buf = [dev newBufferWithLength:sizeof(HudQuadGPU) * MAX_HUD_QUADS options:MTLResourceStorageModeShared];
         c->hud_glyph_buf = [dev newBufferWithLength:sizeof(HudGlyphGPU) * MAX_HUD_GLYPHS options:MTLResourceStorageModeShared];
 
+        // Default 1x1 white & flat-normal textures + dummy skin & bone palette buffers
+        MTLTextureDescriptor *t1 = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:1 height:1 mipmapped:NO];
+        t1.usage = MTLTextureUsageShaderRead;
+        t1.storageMode = MTLStorageModeShared;
+        c->default_white_tex = [dev newTextureWithDescriptor:t1];
+        uint8_t white_px[4] = { 255, 255, 255, 255 };
+        [c->default_white_tex replaceRegion:MTLRegionMake2D(0, 0, 1, 1) mipmapLevel:0 withBytes:white_px bytesPerRow:4];
+        c->default_normal_tex = [dev newTextureWithDescriptor:t1];
+        uint8_t flat_n_px[4] = { 128, 128, 255, 255 };
+        [c->default_normal_tex replaceRegion:MTLRegionMake2D(0, 0, 1, 1) mipmapLevel:0 withBytes:flat_n_px bytesPerRow:4];
+        float dummy_skin[8] = { 0, 0, 0, 0, 1, 0, 0, 0 };
+        c->dummy_skin_buf = [dev newBufferWithBytes:dummy_skin length:sizeof(dummy_skin) options:MTLResourceStorageModeShared];
+        c->bones_buf = [dev newBufferWithLength:sizeof(float) * 16 * MAX_BONES * 8 options:MTLResourceStorageModeShared];
+        float *bp = (float *)c->bones_buf.contents;
+        memset(bp, 0, sizeof(float) * 16 * MAX_BONES * 8);
+        for (int bi = 0; bi < MAX_BONES; bi++) { bp[bi*16+0] = 1; bp[bi*16+5] = 1; bp[bi*16+10] = 1; bp[bi*16+15] = 1; }
+
         if (!c->headless) {
             [NSApplication sharedApplication];
             [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
@@ -1022,6 +1099,9 @@ int64_t arca3d_native_render_cmdbuf(int64_t h, int64_t cmd_ptr) {
         int draw_count = 0;
         const void *line_ptr = NULL;
         uint32_t line_verts = 0;
+        uint32_t active_bone_count = 0;
+        uint32_t active_bone_off = 0;
+        uint32_t next_bone_off = 0;
 
         // Parse ACD3 v2 command buffer in one zero-alloc linear pass
         uint32_t cur = 8;
@@ -1063,6 +1143,74 @@ int64_t arca3d_native_render_cmdbuf(int64_t h, int64_t cmd_ptr) {
                     gm->idx_count = icount;
                 }
                 cur += 8;
+            } else if (op == OP_UPLOAD_TEXTURE) {
+                uint32_t tid = u32[cur + 1];
+                uint32_t tw = u32[cur + 2];
+                uint32_t th = u32[cur + 3];
+                uint32_t fmt = u32[cur + 4];
+                const void *tptr = ptr64_from_words(u32, cur + 5);
+                uint32_t tlen = u32[cur + 7];
+                if (tid > 0 && tid < MAX_TEXTURES && tptr && tlen > 0) {
+                    uint8_t *rgba_owned = NULL;
+                    const uint8_t *rgba = NULL;
+                    if (fmt == 0 && tw > 0 && th > 0) {
+                        rgba = (const uint8_t *)tptr;
+                    } else if (fmt == 1) {
+                        CFDataRef data = CFDataCreateWithBytesNoCopy(NULL, (const UInt8 *)tptr, (CFIndex)tlen, kCFAllocatorNull);
+                        CGImageSourceRef src = data ? CGImageSourceCreateWithData(data, NULL) : NULL;
+                        CGImageRef img = src ? CGImageSourceCreateImageAtIndex(src, 0, NULL) : NULL;
+                        if (img) {
+                            tw = (uint32_t)CGImageGetWidth(img);
+                            th = (uint32_t)CGImageGetHeight(img);
+                            rgba_owned = (uint8_t *)calloc((size_t)tw * th * 4, 1);
+                            CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+                            CGContextRef cg = CGBitmapContextCreate(rgba_owned, tw, th, 8, (size_t)tw * 4, cs,
+                                kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+                            CGContextDrawImage(cg, CGRectMake(0, 0, tw, th), img);
+                            CGContextRelease(cg);
+                            CGColorSpaceRelease(cs);
+                            CGImageRelease(img);
+                            rgba = rgba_owned;
+                        }
+                        if (src) CFRelease(src);
+                        if (data) CFRelease(data);
+                    }
+                    if (rgba && tw > 0 && th > 0) {
+                        MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:tw height:th mipmapped:YES];
+                        td.usage = MTLTextureUsageShaderRead;
+                        td.storageMode = MTLStorageModeShared;
+                        id<MTLTexture> tex = [c->device newTextureWithDescriptor:td];
+                        [tex replaceRegion:MTLRegionMake2D(0, 0, tw, th) mipmapLevel:0 withBytes:rgba bytesPerRow:(NSUInteger)tw * 4];
+                        id<MTLCommandBuffer> mcb = [c->queue commandBuffer];
+                        id<MTLBlitCommandEncoder> blit = [mcb blitCommandEncoder];
+                        [blit generateMipmapsForTexture:tex];
+                        [blit endEncoding];
+                        [mcb commit];
+                        [mcb waitUntilCompleted];
+                        c->textures[tid] = tex;
+                    }
+                    if (rgba_owned) free(rgba_owned);
+                }
+                cur += 8;
+            } else if (op == OP_UPLOAD_SKIN) {
+                uint32_t mid = u32[cur + 1];
+                const void *sptr = ptr64_from_words(u32, cur + 2);
+                uint32_t sbytes = u32[cur + 4];
+                GpuMesh *gm = find_or_alloc_mesh(c, (int64_t)mid);
+                if (gm && sptr && sbytes > 0) {
+                    gm->sbuf = [c->device newBufferWithBytes:sptr length:sbytes options:MTLResourceStorageModeShared];
+                }
+                cur += 5;
+            } else if (op == OP_SET_BONES) {
+                active_bone_count = u32[cur + 1];
+                const void *bptr = ptr64_from_words(u32, cur + 2);
+                if (active_bone_count > MAX_BONES) active_bone_count = MAX_BONES;
+                if (bptr && active_bone_count > 0 && next_bone_off + active_bone_count <= MAX_BONES * 8) {
+                    active_bone_off = next_bone_off;
+                    memcpy((uint8_t *)c->bones_buf.contents + (size_t)active_bone_off * 64, bptr, (size_t)active_bone_count * 64);
+                    next_bone_off += active_bone_count;
+                }
+                cur += 4;
             } else if (op == OP_UPLOAD_MATERIALS) {
                 uint32_t mcnt = u32[cur + 1];
                 const void *mptr = ptr64_from_words(u32, cur + 2);
@@ -1076,7 +1224,8 @@ int64_t arca3d_native_render_cmdbuf(int64_t h, int64_t cmd_ptr) {
                 if (draw_count < MAX_DRAWS_FRAME) {
                     draws[draw_count++] = (PbrDrawCmd){
                         u32[cur + 1], u32[cur + 2], u32[cur + 3], u32[cur + 4],
-                        ptr64_from_words(u32, cur + 5), ptr64_from_words(u32, cur + 7)
+                        ptr64_from_words(u32, cur + 5), ptr64_from_words(u32, cur + 7),
+                        active_bone_count, active_bone_off
                     };
                 }
                 cur += 9;
@@ -1140,13 +1289,19 @@ int64_t arca3d_native_render_cmdbuf(int64_t h, int64_t cmd_ptr) {
         [senc setFrontFacingWinding:MTLWindingCounterClockwise];
         [senc setDepthBias:2.0 slopeScale:2.5 clamp:0.01];
         [senc setVertexBytes:&u length:sizeof(u) atIndex:2];
+        [senc setVertexBuffer:c->bones_buf offset:0 atIndex:4];
         size_t inst_off = 0;
         for (int i = 0; i < draw_count; i++) {
             if (draws[i].draw_flags & 1u) {
                 GpuMesh *gm = find_or_alloc_mesh(c, (int64_t)draws[i].mesh_id);
                 if (gm && gm->vbuf && gm->ibuf) {
+                    uint32_t mi = draws[i].mat_id < (uint32_t)c->mat_count ? draws[i].mat_id : 0;
+                    uint32_t use_skin = ((c->materials[mi].flags & (1u << 28)) && gm->sbuf && draws[i].bone_count > 0) ? 1u : 0u;
                     [senc setVertexBuffer:gm->vbuf offset:0 atIndex:0];
                     [senc setVertexBuffer:c->inst_mat_buf offset:inst_off * 64 atIndex:1];
+                    [senc setVertexBuffer:(use_skin ? gm->sbuf : c->dummy_skin_buf) offset:0 atIndex:3];
+                    [senc setVertexBuffer:c->bones_buf offset:(use_skin ? (NSUInteger)draws[i].bone_offset * 64 : 0) atIndex:4];
+                    [senc setVertexBytes:&use_skin length:sizeof(uint32_t) atIndex:5];
                     [senc drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:gm->idx_count indexType:MTLIndexTypeUInt32 indexBuffer:gm->ibuf indexBufferOffset:0 instanceCount:draws[i].inst_count];
                 }
             }
@@ -1171,6 +1326,7 @@ int64_t arca3d_native_render_cmdbuf(int64_t h, int64_t cmd_ptr) {
         [enc setDepthStencilState:c->depth_state];
         [enc setFrontFacingWinding:MTLWindingCounterClockwise];
         [enc setVertexBytes:&u length:sizeof(u) atIndex:3];
+        [enc setVertexBuffer:c->bones_buf offset:0 atIndex:5];
         [enc setFragmentBytes:&u length:sizeof(u) atIndex:0];
         [enc setFragmentTexture:c->shadow_tex atIndex:0];
 
@@ -1180,12 +1336,22 @@ int64_t arca3d_native_render_cmdbuf(int64_t h, int64_t cmd_ptr) {
             if (gm && gm->vbuf && gm->ibuf) {
                 uint32_t mi = draws[i].mat_id < (uint32_t)c->mat_count ? draws[i].mat_id : 0;
                 PbrMaterialGPU mat = c->materials[mi];
+                uint32_t use_skin = ((mat.flags & (1u << 28)) && gm->sbuf && draws[i].bone_count > 0) ? 1u : 0u;
+                uint32_t atid = (mat.flags >> 12u) & 255u;
+                uint32_t ntid = (mat.flags >> 20u) & 255u;
+                id<MTLTexture> atex = (atid > 0 && atid < MAX_TEXTURES && c->textures[atid]) ? c->textures[atid] : c->default_white_tex;
+                id<MTLTexture> ntex = (ntid > 0 && ntid < MAX_TEXTURES && c->textures[ntid]) ? c->textures[ntid] : c->default_normal_tex;
                 [enc setCullMode:(mat.flags & 1u) ? MTLCullModeNone : MTLCullModeBack];
                 [enc setTriangleFillMode:(draws[i].draw_flags & 2u) ? MTLTriangleFillModeLines : MTLTriangleFillModeFill];
                 [enc setVertexBuffer:gm->vbuf offset:0 atIndex:0];
                 [enc setVertexBuffer:c->inst_mat_buf offset:inst_off * 64 atIndex:1];
                 [enc setVertexBuffer:c->inst_col_buf offset:inst_off * 16 atIndex:2];
+                [enc setVertexBuffer:(use_skin ? gm->sbuf : c->dummy_skin_buf) offset:0 atIndex:4];
+                [enc setVertexBuffer:c->bones_buf offset:(use_skin ? (NSUInteger)draws[i].bone_offset * 64 : 0) atIndex:5];
+                [enc setVertexBytes:&use_skin length:sizeof(uint32_t) atIndex:6];
                 [enc setFragmentBytes:&mat length:sizeof(mat) atIndex:1];
+                [enc setFragmentTexture:atex atIndex:1];
+                [enc setFragmentTexture:ntex atIndex:2];
                 [enc drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:gm->idx_count indexType:MTLIndexTypeUInt32 indexBuffer:gm->ibuf indexBufferOffset:0 instanceCount:draws[i].inst_count];
             }
             inst_off += draws[i].inst_count;

@@ -56,6 +56,11 @@ export fn viewport_height(vp: NativeViewport) -> f64 { return arca3d_native_heig
 export fn viewport_close(vp: NativeViewport) { arca3d_native_close(vp.handle) }
 export fn viewport_time_sec() -> f64 { return arca3d_native_time_sec() }
 
+export fn viewport_poll_raw_event(vp: NativeViewport) -> i64 { return arca3d_native_poll_event(vp.handle) }
+export fn viewport_ev_code(vp: NativeViewport) -> i64        { return arca3d_native_ev_code(vp.handle) }
+export fn viewport_ev_x(vp: NativeViewport) -> f64           { return arca3d_native_ev_x(vp.handle) }
+export fn viewport_ev_y(vp: NativeViewport) -> f64           { return arca3d_native_ev_y(vp.handle) }
+
 /// Drain all OS events into `InputState`. Returns `false` if window close was requested.
 export fn viewport_poll_input(vp: NativeViewport, inp: InputState) -> bool {
     let mut keep_open = viewport_is_open(vp)

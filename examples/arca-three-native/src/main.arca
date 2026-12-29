@@ -1,0 +1,68 @@
+/// Arca Native Runtime for Three.js — Vanilla `three@0.188.0` running natively on Apple Metal
+/// via macOS system JavaScriptCore (zero browser, zero Electron, < 300 KB native binary!).
+///
+/// Interactive: `arca run examples/arca-three-native/src/main.arca`
+/// Headless GPU verify: `/tmp/arca-three-native --headless`
+/// Custom JS script:    `/tmp/arca-three-native path/to/my_three_app.js`
+
+import { arg_count, args } from "std/env"
+import { eq, to_string } from "std/string"
+import { mesh_torus, export_mesh_glb } from "arca3d"
+import { viewport_write_bytes } from "arca3d_native"
+import { jsc_arena_used } from "arca_jsc"
+import {
+    three_native_available, three_host_open, three_host_load_script,
+    three_host_run, three_host_close
+} from "arca_three"
+
+fn main() -> i32 {
+    if !three_native_available() {
+        println("[arca-three] Native Metal + JavaScriptCore runtime is only available on macOS.")
+        return 1
+    }
+
+    let mut headless = false
+    let mut script_path = "examples/arca-three-native/js/demo.js"
+    let ac = arg_count()
+    let mut i = 1
+    while i < ac {
+        let a = args(i)
+        if eq(a, "--headless") {
+            headless = true
+        } else {
+            script_path = a
+        }
+        i = i + 1
+    }
+
+    // Export a real glTF 2.0 .glb sample asset using pure-Arca codec so Scene 4 can load it via ArcaGLBLoader!
+    let sample_mesh = mesh_torus(1, 0.85, 0.30, 48, 24)
+    let sample_glb = export_mesh_glb(sample_mesh, 0.88, 0.68, 0.28, 0.86, 0.24)
+    let _w = viewport_write_bytes("/tmp/arca_three_sample.glb", sample_glb)
+
+    let host = three_host_open(
+        "Arca Three.js Native Runtime (three@0.188.0 + Apple Metal)",
+        1280,
+        720,
+        headless,
+        "examples/arca-three-native/vendor/three.iife.js",
+        "pkg/arca_three/js/arca-three-renderer.js"
+    )
+    if host.vp.handle <= 0 || host.vm.handle <= 0 {
+        println("[arca-three] Failed to initialize Metal viewport or JavaScriptCore.")
+        return 1
+    }
+
+    let loaded = three_host_load_script(host, script_path)
+    if !loaded {
+        println("[arca-three] Failed to load JS script: " + script_path)
+        three_host_close(host)
+        return 1
+    }
+
+    let max_frames = if headless { 110 } else { 0 }
+    let ran = three_host_run(host, max_frames)
+    println("[arca-three] Finished " + to_string(ran) + " frames, persistent_arena_bytes=" + to_string(jsc_arena_used(host.vm)))
+    three_host_close(host)
+    return 0
+}
