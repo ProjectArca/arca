@@ -1,0 +1,63 @@
+/// WebAssembly Entry Point for Arca3D Norse Rune-Horn Warrior (`caps = []`, 0-leak arena loop).
+
+import {
+    camera_resize,
+    input_set_key, input_set_mouse_btn, input_set_mouse_pos, input_add_wheel, input_end_frame,
+    engine3d_last_visible, engine3d_last_draw_calls,
+    heap_bytes, arena_mark, arena_reset
+} from "arca3d"
+import {
+    WarriorApp, warrior_create, warrior_step, warrior_pose_state, warrior_light_mode,
+    warrior_set_pose, warrior_toggle_light, warrior_toggle_turntable, warrior_set_camera_preset,
+    warrior_export_mesh
+} from "./warrior_app"
+
+export fn wasm_init(width: i32, height: i32) -> WarriorApp {
+    return warrior_create(to_f64(width), to_f64(height), 0)
+}
+
+export fn wasm_resize(app: WarriorApp, width: i32, height: i32) {
+    camera_resize(app.eng.camera, to_f64(width), to_f64(height))
+}
+
+export fn wasm_key(app: WarriorApp, code: i32, down: i32) {
+    input_set_key(app.eng.input, code, down)
+}
+
+export fn wasm_mouse_pos(app: WarriorApp, x: f64, y: f64) {
+    input_set_mouse_pos(app.eng.input, x, y)
+}
+
+export fn wasm_mouse_btn(app: WarriorApp, btn: i32, down: i32) {
+    input_set_mouse_btn(app.eng.input, btn, down)
+}
+
+export fn wasm_wheel(app: WarriorApp, dx: f64, dy: f64) {
+    input_add_wheel(app.eng.input, dx, dy)
+}
+
+export fn wasm_frame(app: WarriorApp, dt: f64) -> i64 {
+    let m = arena_mark()
+    let ptr = warrior_step(app, dt)
+    input_end_frame(app.eng.input)
+    arena_reset(m)
+    return ptr
+}
+
+export fn wasm_set_pose(app: WarriorApp, pose: i32)   { warrior_set_pose(app, pose) }
+export fn wasm_set_cam(app: WarriorApp, preset: i32)  { warrior_set_camera_preset(app, preset) }
+export fn wasm_toggle_light(app: WarriorApp) {
+    let m = arena_mark()
+    warrior_toggle_light(app)
+    arena_reset(m)
+}
+export fn wasm_toggle_turntable(app: WarriorApp)      { warrior_toggle_turntable(app) }
+
+export fn wasm_pose_state(app: WarriorApp) -> i64     { return warrior_pose_state(app) }
+export fn wasm_light_mode(app: WarriorApp) -> i64     { return warrior_light_mode(app) }
+export fn wasm_visible(app: WarriorApp) -> i64        { return engine3d_last_visible(app.eng) }
+export fn wasm_draws(app: WarriorApp) -> i64          { return engine3d_last_draw_calls(app.eng) }
+export fn wasm_heap() -> i64                          { return heap_bytes() }
+
+export fn wasm_export_ptr(app: WarriorApp, fmt: i32) -> i64 { return warrior_export_mesh(app, fmt).ptr }
+export fn wasm_export_len(app: WarriorApp, fmt: i32) -> i64 { return warrior_export_mesh(app, fmt).len }

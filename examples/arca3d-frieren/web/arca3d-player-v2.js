@@ -47,6 +47,7 @@ out vec3 vWorldPos;
 out vec3 vWorldNrm;
 out vec4 vShadowPos;
 out vec4 vTint;
+out vec2 vUv;
 void main() {
   mat4 model = mat4(aM0, aM1, aM2, aM3);
   vec4 wp = model * vec4(aPos, 1.0);
@@ -56,6 +57,7 @@ void main() {
   vWorldNrm = normalize(invNrm * aNrm);
   vShadowPos = uLightVP * wp;
   vTint = aCol;
+  vUv = aUv;
   gl_Position = uViewProj * wp;
 }`;
 
@@ -65,6 +67,7 @@ in vec3 vWorldPos;
 in vec3 vWorldNrm;
 in vec4 vShadowPos;
 in vec4 vTint;
+in vec2 vUv;
 uniform vec3 uCamPos;
 uniform vec4 uSunDirInt;
 uniform vec4 uSunColFogD;
@@ -105,6 +108,32 @@ vec3 pbrLight(vec3 N, vec3 V, vec3 L, vec3 rad, vec3 albedo, float met, float ro
   vec3 kd = (1.0 - F) * (1.0 - met);
   return (kd * albedo / 3.14159265 + spec) * rad * ndl;
 }
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+float vnoise2(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fbm2(vec2 p) {
+  float v = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++) { v += a * vnoise2(p); p = p * 2.07 + vec2(17.1, 31.7); a *= 0.5; }
+  return v;
+}
+vec3 perturbBump(vec3 N, vec3 wp, float h, float amp) {
+  vec3 dpdx = dFdx(wp), dpdy = dFdy(wp);
+  float dhdx = dFdx(h), dhdy = dFdy(h);
+  vec3 r1 = cross(dpdy, N), r2 = cross(N, dpdx);
+  float det = dot(dpdx, r1);
+  if (abs(det) < 1e-8) return N;
+  vec3 grad = ((det > 0.0 ? 1.0 : -1.0) * (dhdx * r1 + dhdy * r2)) / max(abs(det), 1e-6);
+  float gl = length(grad);
+  if (gl > 1.0) grad /= gl;
+  return normalize(N - amp * grad);
+}
 void main() {
   vec3 N = normalize(vWorldNrm);
   if (!gl_FrontFacing && (uMatFlags & 1) != 0) N = -N;
@@ -122,6 +151,73 @@ void main() {
   }
   float met = clamp(uMRA.x, 0.0, 1.0);
   float rough = clamp(uMRA.y, 0.05, 1.0);
+  float aoMod = uMRA.z;
+  vec3 extraEmissive = vec3(0.0);
+  float sssAmt = 0.0;
+  int surfMode = (uMatFlags >> 8) & 15;
+  if (surfMode > 0) {
+    vec2 uv = vUv;
+    vec2 wp2 = vWorldPos.xy * 11.0 + vWorldPos.zy * 7.0;
+    if (surfMode == 1 || surfMode == 7) {
+      float pores = vnoise2(uv * 85.0) * 0.55 + vnoise2(wp2 * 14.0) * 0.45;
+      float blotch = fbm2(wp2 * 2.0);
+      base *= mix(vec3(0.95, 0.91, 0.89), vec3(1.03, 1.01, 0.99), blotch);
+      rough = clamp(rough + (pores - 0.5) * 0.10, 0.34, 0.72);
+      N = perturbBump(N, vWorldPos, pores, 0.035);
+      sssAmt = 0.46;
+      if (surfMode == 7) {
+        vec2 ruv = vec2(uv.x * 4.0, uv.y * 2.2);
+        float d1 = abs(fract(ruv.x + ruv.y) - 0.5);
+        float d2 = abs(fract(ruv.x - ruv.y) - 0.5);
+        float jitter = (vnoise2(uv * 16.0) - 0.5) * 0.04;
+        float line = max(1.0 - smoothstep(0.018, 0.056, d1 + jitter), 1.0 - smoothstep(0.018, 0.056, d2 - jitter));
+        float mask = smoothstep(0.10, 0.24, uv.y) * (1.0 - smoothstep(0.76, 0.90, uv.y));
+        float glow = line * mask;
+        float core = smoothstep(0.55, 0.95, glow);
+        vec3 rcol = mix(vec3(1.0, 0.36, 0.04), vec3(1.0, 0.88, 0.42), core);
+        extraEmissive += rcol * glow * 1.75 * max(uEmissive.w, 1.0);
+        base = mix(base, vec3(0.92, 0.48, 0.18), glow * 0.40);
+      }
+    } else if (surfMode == 2) {
+      float hammer = fbm2(wp2 * 2.1);
+      float micro = fbm2(wp2 * 5.8 + vec2(4.2, 9.1));
+      float edgeWear = smoothstep(0.56, 0.78, hammer);
+      float h = hammer * 0.72 + micro * 0.28;
+      base *= mix(0.74, 1.18, h);
+      base = mix(base, base * vec3(1.14, 1.12, 1.08), edgeWear * 0.35);
+      rough = clamp(rough + (0.52 - hammer) * 0.26 - edgeWear * 0.12, 0.16, 0.62);
+      aoMod *= mix(0.84, 1.04, hammer);
+      N = perturbBump(N, vWorldPos, h, 0.065);
+    } else if (surfMode == 3) {
+      float grain = fbm2(wp2 * 5.2);
+      float wear = fbm2(wp2 * 1.9);
+      base *= mix(0.78, 1.16, wear * 0.70 + grain * 0.30);
+      rough = clamp(rough + (grain - 0.5) * 0.16 - (wear - 0.5) * 0.12, 0.38, 0.84);
+      N = perturbBump(N, vWorldPos, grain * 0.6 + wear * 0.4, 0.07);
+    } else if (surfMode == 4) {
+      vec2 tw = uv * vec2(26.0, 34.0);
+      float dir = (fract(floor(tw.x) * 0.5) > 0.25) ? 1.0 : -1.0;
+      float chev = 0.5 + 0.5 * sin((tw.y + dir * fract(tw.x) * 2.2) * 6.28318);
+      base *= mix(0.78, 1.14, chev) * mix(0.92, 1.06, vnoise2(tw * 0.6));
+      rough = clamp(rough + (0.5 - chev) * 0.14, 0.60, 0.95);
+      N = perturbBump(N, vWorldPos, chev, 0.16);
+    } else if (surfMode == 5) {
+      float strand = vnoise2(vec2(uv.x * 42.0, uv.y * 4.0));
+      float fine = vnoise2(vec2(uv.x * 96.0, uv.y * 7.0));
+      float tipGrad = smoothstep(0.08, 0.92, uv.y);
+      base = mix(base * vec3(0.48, 0.46, 0.44), base * vec3(1.24, 1.22, 1.18), tipGrad * 0.78 + strand * 0.22);
+      base *= mix(0.84, 1.12, fine);
+      rough = clamp(rough + (0.5 - strand) * 0.16, 0.40, 0.84);
+      N = perturbBump(N, vWorldPos, strand * 0.7 + fine * 0.3, 0.11);
+    } else if (surfMode == 6) {
+      float ring = 0.5 + 0.5 * sin(uv.y * 26.0 * 6.28318 + fbm2(uv * 8.0) * 1.8);
+      float flute = vnoise2(vec2(uv.x * 32.0, uv.y * 5.0));
+      float darkRoot = smoothstep(0.0, 0.25, uv.y);
+      base *= mix(0.64, 1.12, ring * 0.50 + flute * 0.25 + darkRoot * 0.25);
+      rough = clamp(rough + (0.5 - ring) * 0.20, 0.32, 0.76);
+      N = perturbBump(N, vWorldPos, ring * 0.75 + flute * 0.25, 0.18);
+    }
+  }
   vec3 f0 = mix(vec3(0.04), base, met);
   float shadow = 1.0;
   if ((uMatFlags & 8) != 0) {
@@ -179,7 +275,17 @@ void main() {
     vec3 R = reflect(-V, N);
     vec3 envSpec = mix(uGndCol * 0.8, uSkyCol * 1.85, clamp(R.y * 0.5 + 0.5, 0.0, 1.0));
     vec3 Fe = fresnel(max(dot(N, V), 0.0), f0);
-    col = ((1.0 - Fe) * (1.0 - met) * base * amb + Fe * envSpec * (1.0 - rough * 0.72)) * uMRA.z + Lo + uEmissive.rgb * uEmissive.w;
+    vec3 ambPart = ((1.0 - Fe) * (1.0 - met) * base * amb + Fe * envSpec * (1.0 - rough * 0.72)) * aoMod;
+    if (sssAmt > 0.01) {
+      float wrap = clamp((dot(N, Lsun) + 0.55) / 1.55, 0.0, 1.0);
+      float termBand = wrap * (1.0 - clamp(dot(N, Lsun), 0.0, 1.0));
+      Lo += base * vec3(1.0, 0.44, 0.30) * (termBand * sssAmt * uSunDirInt.w * 0.36 * mix(0.45, 1.0, shadow));
+    }
+    if (surfMode == 5) {
+      float sheen = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+      ambPart += base * uSkyCol * (sheen * 0.55);
+    }
+    col = ambPart + Lo + uEmissive.rgb * uEmissive.w + extraEmissive;
   }
   float dist = length(uCamPos - vWorldPos);
   col = mix(col, uFogCol, clamp(1.0 - exp(-dist * dist * uSunColFogD.w * uSunColFogD.w), 0.0, 1.0));

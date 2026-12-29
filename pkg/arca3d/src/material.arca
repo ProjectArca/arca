@@ -12,6 +12,15 @@ export fn mat_flag_receive_shadow() -> i64 { return 8 }
 export fn mat_flag_ground_grid() -> i64 { return 16 }
 export fn mat_flag_toon() -> i64 { return 32 }
 
+// Procedural PBR surface detail modes (bits 8..11 of mat.flags, zero-texture micro-bump + SSS)
+export fn mat_surf_skin() -> i64      { return 256 }   // 1<<8: Realistic skin + SSS wrap + pores
+export fn mat_surf_steel() -> i64     { return 512 }   // 2<<8: Hammered forged Viking steel + scratches
+export fn mat_surf_leather() -> i64   { return 768 }   // 3<<8: Weathered pebbled grain leather
+export fn mat_surf_woven() -> i64     { return 1024 }  // 4<<8: Herringbone & Nordic braided textile weave
+export fn mat_surf_fur() -> i64       { return 1280 }  // 5<<8: Multi-tone wolf fur & anisotropic hair strands
+export fn mat_surf_horn() -> i64      { return 1536 }  // 6<<8: Ridged ram horn annular keratin rings
+export fn mat_surf_rune_skin() -> i64 { return 1792 }  // 7<<8: Realistic SSS skin + glowing Norse rune lattice
+
 // Each PBR Material occupies 48 bytes (12 f32/u32 words, 16-byte aligned for Metal):
 //  0..3: albedo (r, g, b, a)
 //  4..7: metallic, roughness, ao, flags (f32-encoded bitmask or u32)

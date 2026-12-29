@@ -53,7 +53,7 @@ export struct Engine3D {
 
 export fn engine3d_create(max_entities: i64, max_bodies: i64, width: f64, height: f64, depth_zo: i64) -> Engine3D {
     let cap = if max_entities < 64 { 64 } else { max_entities }
-    let max_m = 64
+    let max_m = 128
     let meta = mem_alloc(32)
     mem_zero(meta, 32)
     store_i32_at(meta, 0, 0)      // mesh_count

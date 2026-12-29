@@ -23,6 +23,7 @@ export fn key_1() -> i64 { return 49 }
 export fn key_2() -> i64 { return 50 }
 export fn key_3() -> i64 { return 51 }
 export fn key_4() -> i64 { return 52 }
+export fn key_5() -> i64 { return 53 }
 
 // Memory layout inside InputState buffer:
 // [0..255]   keys_down (u8[256])
