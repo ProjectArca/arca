@@ -54,53 +54,53 @@ export struct Scene {
     last_time: f64
 }
 
-fn hash_u32(seed: i64) -> f64 {
-    let mut x = seed ^ 0x27D4EB2D
+function hash_u32(seed: i64): f64 {
+    let x = seed ^ 0x27D4EB2D
     x = (x ^ (x >> 15)) * 0x85EBCA6B
     x = (x ^ (x >> 13)) * 0xC2B2AE35
     x = x ^ (x >> 16)
-    let masked = x & 0xFFFF
+    const masked = x & 0xFFFF
     return to_f64(masked) / 65535.0
 }
 
-export fn scene_create(max_instances: i64, active_count: i64, width: i64, height: i64) -> Scene {
-    let cap = if max_instances < 64 { 64 } else { max_instances }
-    let active = if active_count > cap { cap } else { if active_count < 1 { 1 } else { active_count } }
-    let w = if width < 1 { 1280 } else { width }
-    let h = if height < 1 { 720 } else { height }
+export function scene_create(max_instances: i64, active_count: i64, width: i64, height: i64): Scene {
+    const cap = if max_instances < 64 { 64 } else { max_instances }
+    const active = if active_count > cap { cap } else { if active_count < 1 { 1 } else { active_count } }
+    const w = if width < 1 { 1280 } else { width }
+    const h = if height < 1 { 720 } else { height }
 
-    let fcap = cap * 4
-    let px = mem_alloc(fcap)
-    let py = mem_alloc(fcap)
-    let pz = mem_alloc(fcap)
-    let sx = mem_alloc(fcap)
-    let sy = mem_alloc(fcap)
-    let sz = mem_alloc(fcap)
-    let phase = mem_alloc(fcap)
-    let speed = mem_alloc(fcap)
-    let cr = mem_alloc(fcap)
-    let cg = mem_alloc(fcap)
-    let cb = mem_alloc(fcap)
+    const fcap = cap * 4
+    const px = mem_alloc(fcap)
+    const py = mem_alloc(fcap)
+    const pz = mem_alloc(fcap)
+    const sx = mem_alloc(fcap)
+    const sy = mem_alloc(fcap)
+    const sz = mem_alloc(fcap)
+    const phase = mem_alloc(fcap)
+    const speed = mem_alloc(fcap)
+    const cr = mem_alloc(fcap)
+    const cg = mem_alloc(fcap)
+    const cb = mem_alloc(fcap)
 
     // Deterministic orbital ring / architectural spiral field
-    let tau = pi() * 2.0
-    let mut i = 0
+    const tau = pi() * 2.0
+    let i = 0
     while i < cap {
-        let u1 = hash_u32(i * 17 + 3)
-        let u2 = hash_u32(i * 31 + 11)
-        let u3 = hash_u32(i * 47 + 29)
-        let u4 = hash_u32(i * 71 + 53)
-        let u5 = hash_u32(i * 97 + 7)
+        const u1 = hash_u32(i * 17 + 3)
+        const u2 = hash_u32(i * 31 + 11)
+        const u3 = hash_u32(i * 47 + 29)
+        const u4 = hash_u32(i * 71 + 53)
+        const u5 = hash_u32(i * 97 + 7)
 
-        let ring = 7.5 + f_sqrt(to_f64(i) + 1.0) * 0.72 + (u1 - 0.5) * 4.5
-        let ang = u2 * tau + to_f64(i) * 0.137507764
-        let height_base = 0.7 + u3 * 2.8 + (1.0 - f_clamp(ring / 90.0, 0.0, 1.0)) * 2.0
+        const ring = 7.5 + f_sqrt(to_f64(i) + 1.0) * 0.72 + (u1 - 0.5) * 4.5
+        const ang = u2 * tau + to_f64(i) * 0.137507764
+        const height_base = 0.7 + u3 * 2.8 + (1.0 - f_clamp(ring / 90.0, 0.0, 1.0)) * 2.0
 
         store_f32_at(px, i, f_cos(ang) * ring)
         store_f32_at(py, i, height_base * 0.5)
         store_f32_at(pz, i, f_sin(ang) * ring)
 
-        let foot = 0.55 + u4 * 0.95
+        const foot = 0.55 + u4 * 0.95
         store_f32_at(sx, i, foot)
         store_f32_at(sy, i, height_base)
         store_f32_at(sz, i, foot)
@@ -109,19 +109,19 @@ export fn scene_create(max_instances: i64, active_count: i64, width: i64, height
         store_f32_at(speed, i, 0.8 + u1 * 1.4)
 
         // Crisp electric cyan -> indigo -> magenta -> warm amber palette
-        let t = f_clamp(u2, 0.0, 1.0)
+        const t = f_clamp(u2, 0.0, 1.0)
         if t < 0.33 {
-            let k = t / 0.33
+            const k = t / 0.33
             store_f32_at(cr, i, 0.08 + k * 0.24)
             store_f32_at(cg, i, 0.78 - k * 0.22)
             store_f32_at(cb, i, 0.98)
         } else if t < 0.66 {
-            let k = (t - 0.33) / 0.33
+            const k = (t - 0.33) / 0.33
             store_f32_at(cr, i, 0.32 + k * 0.56)
             store_f32_at(cg, i, 0.56 - k * 0.30)
             store_f32_at(cb, i, 0.98 - k * 0.16)
         } else {
-            let k = (t - 0.66) / 0.34
+            const k = (t - 0.66) / 0.34
             store_f32_at(cr, i, 0.88 + k * 0.10)
             store_f32_at(cg, i, 0.26 + k * 0.44)
             store_f32_at(cb, i, 0.82 - k * 0.54)
@@ -129,29 +129,29 @@ export fn scene_create(max_instances: i64, active_count: i64, width: i64, height
         i = i + 1
     }
 
-    let box_m = mesh_box(1, 1.0, 1.0, 1.0)
-    let gem_m = mesh_octahedron(2, 0.85)
-    let torus_m = mesh_torus(3, 3.2, 0.85, 48, 20)
-    let plane_m = mesh_plane(4, 240.0, 240.0, 1, 1)
+    const box_m = mesh_box(1, 1.0, 1.0, 1.0)
+    const gem_m = mesh_octahedron(2, 0.85)
+    const torus_m = mesh_torus(3, 3.2, 0.85, 48, 20)
+    const plane_m = mesh_plane(4, 240.0, 240.0, 1, 1)
 
-    let hero_mat = mem_alloc(64)
-    let hero_col = mem_alloc(16)
+    const hero_mat = mem_alloc(64)
+    const hero_col = mem_alloc(16)
     store_f32_at(hero_col, 0, 0.92)
     store_f32_at(hero_col, 1, 0.95)
     store_f32_at(hero_col, 2, 1.0)
     store_f32_at(hero_col, 3, 1.0)
 
-    let ground_mat = mem_alloc(64)
-    let ground_col = mem_alloc(16)
+    const ground_mat = mem_alloc(64)
+    const ground_col = mem_alloc(16)
     mat4_compose_y_scale(0.0, -0.05, 0.0, 0.0, 1.0, 1.0, 1.0, ground_mat)
     store_f32_at(ground_col, 0, 0.06)
     store_f32_at(ground_col, 1, 0.08)
     store_f32_at(ground_col, 2, 0.13)
     store_f32_at(ground_col, 3, 1.0)
 
-    let gem_n = 16
-    let gem_mats = mem_alloc(gem_n * 64)
-    let gem_cols = mem_alloc(gem_n * 16)
+    const gem_n = 16
+    const gem_mats = mem_alloc(gem_n * 64)
+    const gem_cols = mem_alloc(gem_n * 16)
     i = 0
     while i < gem_n {
         store_f32_at(gem_cols, i * 4 + 0, 0.28 + to_f64(i % 3) * 0.30)
@@ -207,64 +207,64 @@ export fn scene_create(max_instances: i64, active_count: i64, width: i64, height
     }
 }
 
-export fn scene_resize(mut s: Scene, w: i64, h: i64) {
+export function scene_resize(mut s: Scene, w: i64, h: i64) {
     s.width = if w < 1 { 1 } else { w }
     s.height = if h < 1 { 1 } else { h }
     s.dirty = 1
 }
 
-export fn scene_orbit(mut s: Scene, dx: f64, dy: f64) {
+export function scene_orbit(mut s: Scene, dx: f64, dy: f64) {
     s.yaw = s.yaw + dx * 0.0065
     s.pitch = f_clamp(s.pitch + dy * 0.0055, 0.08, 1.48)
     s.dirty = 1
 }
 
-export fn scene_zoom(mut s: Scene, delta: f64) {
+export function scene_zoom(mut s: Scene, delta: f64) {
     s.dist = f_clamp(s.dist + delta * 0.04, 8.0, 140.0)
     s.dirty = 1
 }
 
-export fn scene_set_active_count(mut s: Scene, count: i64) {
-    let clamped = if count < 1 { 1 } else { if count > s.max_instances { s.max_instances } else { count } }
+export function scene_set_active_count(mut s: Scene, count: i64) {
+    const clamped = if count < 1 { 1 } else { if count > s.max_instances { s.max_instances } else { count } }
     s.active_count = clamped
     s.dirty = 1
 }
 
-export fn scene_set_culling(mut s: Scene, enabled: i64) {
+export function scene_set_culling(mut s: Scene, enabled: i64) {
     s.culling = if enabled != 0 { 1 } else { 0 }
     s.dirty = 1
 }
 
-export fn scene_set_paused(mut s: Scene, paused: i64) {
+export function scene_set_paused(mut s: Scene, paused: i64) {
     s.paused = if paused != 0 { 1 } else { 0 }
     s.dirty = 1
 }
 
-export fn scene_request_mesh_upload(mut s: Scene) {
+export function scene_request_mesh_upload(mut s: Scene) {
     s.meshes_uploaded = 0
     s.dirty = 1
 }
 
 /// Update simulation, frustum-cull instances, pack compact GPU buffers, emit Arca3D v1 command buffer.
-export fn scene_step(mut s: Scene, _dt: f64, time: f64) -> i64 {
-    let t = if s.paused != 0 { s.last_time } else { time }
-    let frame_mark = arena_mark()
-    let needs_redraw = (s.paused == 0) || (s.dirty != 0) || (s.meshes_uploaded == 0)
+export function scene_step(mut s: Scene, _dt: f64, time: f64): i64 {
+    const t = if s.paused != 0 { s.last_time } else { time }
+    const frame_mark = arena_mark()
+    const needs_redraw = (s.paused == 0) || (s.dirty != 0) || (s.meshes_uploaded == 0)
     if !needs_redraw {
-        let idle_ptr = cmdbuf_finish(cmdbuf_begin(s.cmd_ptr), s.active_count + s.gem_count + 2, 0, false)
+        const idle_ptr = cmdbuf_finish(cmdbuf_begin(s.cmd_ptr), s.active_count + s.gem_count + 2, 0, false)
         arena_reset(frame_mark)
         return idle_ptr
     }
     s.last_time = t
 
     // Orbit camera position
-    let cp = f_cos(s.pitch)
-    let cam_x = f_cos(s.yaw) * cp * s.dist
-    let cam_y = f_sin(s.pitch) * s.dist
-    let cam_z = f_sin(s.yaw) * cp * s.dist
-    let aspect = to_f64(s.width) / to_f64(s.height)
-    let near = 0.25
-    let far = 280.0
+    const cp = f_cos(s.pitch)
+    const cam_x = f_cos(s.yaw) * cp * s.dist
+    const cam_y = f_sin(s.pitch) * s.dist
+    const cam_z = f_sin(s.yaw) * cp * s.dist
+    const aspect = to_f64(s.width) / to_f64(s.height)
+    const near = 0.25
+    const far = 280.0
 
     mat4_perspective(0.88, aspect, near, far, s.proj_ptr)
     mat4_look_at(cam_x, cam_y, cam_z, 0.0, 2.5, 0.0, 0.0, 1.0, 0.0, s.view_ptr)
@@ -275,41 +275,41 @@ export fn scene_step(mut s: Scene, _dt: f64, time: f64) -> i64 {
     mat4_compose_trs(0.0, 5.2 + f_sin(t * 1.1) * 0.55, 0.0, t * 0.55, t * 0.85, 0.25, 1.0, 1.0, 1.0, s.hero_mat_ptr)
 
     // Orbiting octahedron crystal ring
-    let tau = pi() * 2.0
-    let mut gi = 0
+    const tau = pi() * 2.0
+    let gi = 0
     while gi < s.gem_count {
-        let ang = (to_f64(gi) / to_f64(s.gem_count)) * tau + t * 0.45
-        let gx = f_cos(ang) * 6.5
-        let gz = f_sin(ang) * 6.5
-        let gy = 5.0 + f_sin(t * 2.1 + to_f64(gi) * 0.7) * 1.4
+        const ang = (to_f64(gi) / to_f64(s.gem_count)) * tau + t * 0.45
+        const gx = f_cos(ang) * 6.5
+        const gz = f_sin(ang) * 6.5
+        const gy = 5.0 + f_sin(t * 2.1 + to_f64(gi) * 0.7) * 1.4
         mat4_compose_trs(gx, gy, gz, t * 1.2, ang, t * 0.7, 0.85, 1.15, 0.85, s.gem_mats_ptr + gi * 64)
         gi = gi + 1
     }
 
     // Frustum-culled instanced field (zero heap allocations)
-    let do_cull = s.culling != 0
-    let mut vis = 0
-    let mut i = 0
+    const do_cull = s.culling != 0
+    let vis = 0
+    let i = 0
     while i < s.active_count {
-        let ix = load_f32_at(s.px_ptr, i)
-        let iy = load_f32_at(s.py_ptr, i)
-        let iz = load_f32_at(s.pz_ptr, i)
-        let sx = load_f32_at(s.sx_ptr, i)
-        let sy = load_f32_at(s.sy_ptr, i)
-        let sz = load_f32_at(s.sz_ptr, i)
-        let ph = load_f32_at(s.phase_ptr, i)
-        let sp = load_f32_at(s.speed_ptr, i)
+        const ix = load_f32_at(s.px_ptr, i)
+        const iy = load_f32_at(s.py_ptr, i)
+        const iz = load_f32_at(s.pz_ptr, i)
+        const sx = load_f32_at(s.sx_ptr, i)
+        const sy = load_f32_at(s.sy_ptr, i)
+        const sz = load_f32_at(s.sz_ptr, i)
+        const ph = load_f32_at(s.phase_ptr, i)
+        const sp = load_f32_at(s.speed_ptr, i)
 
-        let wave = f_sin(t * sp + ph)
-        let cur_sy = sy * (0.72 + 0.38 * (wave * 0.5 + 0.5))
-        let cur_y = iy * (cur_sy / sy)
-        let radius = f_max(sx, f_max(cur_sy, sz)) * 0.9
+        const wave = f_sin(t * sp + ph)
+        const cur_sy = sy * (0.72 + 0.38 * (wave * 0.5 + 0.5))
+        const cur_y = iy * (cur_sy / sy)
+        const radius = f_max(sx, f_max(cur_sy, sz)) * 0.9
 
-        let visible = if do_cull { frustum_sphere_visible(s.frustum_ptr, ix, cur_y, iz, radius) } else { true }
+        const visible = if do_cull { frustum_sphere_visible(s.frustum_ptr, ix, cur_y, iz, radius) } else { true }
         if visible {
             mat4_compose_y_scale(ix, cur_y, iz, t * 0.28 + ph, sx, cur_sy, sz, s.vis_mats_ptr + vis * 64)
-            let glow = 0.88 + 0.22 * wave
-            let cb = vis * 4
+            const glow = 0.88 + 0.22 * wave
+            const cb = vis * 4
             store_f32_at(s.vis_cols_ptr, cb + 0, f_clamp(load_f32_at(s.r_ptr, i) * glow, 0.0, 1.0))
             store_f32_at(s.vis_cols_ptr, cb + 1, f_clamp(load_f32_at(s.g_ptr, i) * glow, 0.0, 1.0))
             store_f32_at(s.vis_cols_ptr, cb + 2, f_clamp(load_f32_at(s.b_ptr, i) * glow, 0.0, 1.0))
@@ -321,7 +321,7 @@ export fn scene_step(mut s: Scene, _dt: f64, time: f64) -> i64 {
     s.visible_count = vis
 
     // Emit Arca3D v1 command buffer
-    let mut cw = cmdbuf_begin(s.cmd_ptr)
+    let cw = cmdbuf_begin(s.cmd_ptr)
     if s.meshes_uploaded == 0 {
         cw = cmdbuf_upload_mesh(cw, s.box_mesh.id, s.box_mesh.vert_ptr, s.box_mesh.vert_count, s.box_mesh.idx_ptr, s.box_mesh.idx_count)
         cw = cmdbuf_upload_mesh(cw, s.gem_mesh.id, s.gem_mesh.vert_ptr, s.gem_mesh.vert_count, s.gem_mesh.idx_ptr, s.gem_mesh.idx_count)
@@ -338,7 +338,7 @@ export fn scene_step(mut s: Scene, _dt: f64, time: f64) -> i64 {
     cw = cmdbuf_draw_instanced(cw, s.torus_mesh.id, 1, s.hero_mat_ptr, s.hero_col_ptr)
 
     s.dirty = 0
-    let out_ptr = cmdbuf_finish(cw, s.active_count + s.gem_count + 2, vis + s.gem_count + 2, true)
+    const out_ptr = cmdbuf_finish(cw, s.active_count + s.gem_count + 2, vis + s.gem_count + 2, true)
     arena_reset(frame_mark)
     return out_ptr
 }

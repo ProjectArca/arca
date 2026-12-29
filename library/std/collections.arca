@@ -10,52 +10,52 @@
 //   HashMap  text key to integer
 //   HashSet  text keys
 
-extern fn arca_vec_new() -> i64
-extern fn arca_vec_len(h: i64) -> i64
-extern fn arca_vec_push(h: i64, val: i64)
-extern fn arca_vec_get(h: i64, index: i64) -> i64
-extern fn arca_vec_pop(h: i64) -> i64
-extern fn arca_vec_free(h: i64)
+extern function arca_vec_new(): i64
+extern function arca_vec_len(h: i64): i64
+extern function arca_vec_push(h: i64, val: i64)
+extern function arca_vec_get(h: i64, index: i64): i64
+extern function arca_vec_pop(h: i64): i64
+extern function arca_vec_free(h: i64)
 
-extern fn arca_list_new() -> i64
-extern fn arca_list_push_back(h: i64, val: i64)
-extern fn arca_list_push_front(h: i64, val: i64)
-extern fn arca_list_pop_back(h: i64) -> i64
-extern fn arca_list_pop_front(h: i64) -> i64
-extern fn arca_list_len(h: i64) -> i64
-extern fn arca_list_free(h: i64)
+extern function arca_list_new(): i64
+extern function arca_list_push_back(h: i64, val: i64)
+extern function arca_list_push_front(h: i64, val: i64)
+extern function arca_list_pop_back(h: i64): i64
+extern function arca_list_pop_front(h: i64): i64
+extern function arca_list_len(h: i64): i64
+extern function arca_list_free(h: i64)
 
-extern fn arca_queue_new() -> i64
-extern fn arca_queue_push(h: i64, val: i64)
-extern fn arca_queue_pop(h: i64) -> i64
-extern fn arca_queue_len(h: i64) -> i64
-extern fn arca_queue_free(h: i64)
+extern function arca_queue_new(): i64
+extern function arca_queue_push(h: i64, val: i64)
+extern function arca_queue_pop(h: i64): i64
+extern function arca_queue_len(h: i64): i64
+extern function arca_queue_free(h: i64)
 
-extern fn arca_deque_new() -> i64
-extern fn arca_deque_push_back(h: i64, val: i64)
-extern fn arca_deque_push_front(h: i64, val: i64)
-extern fn arca_deque_pop_back(h: i64) -> i64
-extern fn arca_deque_pop_front(h: i64) -> i64
-extern fn arca_deque_len(h: i64) -> i64
-extern fn arca_deque_free(h: i64)
+extern function arca_deque_new(): i64
+extern function arca_deque_push_back(h: i64, val: i64)
+extern function arca_deque_push_front(h: i64, val: i64)
+extern function arca_deque_pop_back(h: i64): i64
+extern function arca_deque_pop_front(h: i64): i64
+extern function arca_deque_len(h: i64): i64
+extern function arca_deque_free(h: i64)
 
-extern fn arca_map_new() -> i64
-extern fn arca_map_insert(h: i64, key: string, val: i64)
-extern fn arca_map_get(h: i64, key: string) -> i64
-extern fn arca_map_contains(h: i64, key: string) -> i32
-extern fn arca_map_remove(h: i64, key: string) -> i32
-extern fn arca_map_len(h: i64) -> i64
-extern fn arca_map_free(h: i64)
+extern function arca_map_new(): i64
+extern function arca_map_insert(h: i64, key: string, val: i64)
+extern function arca_map_get(h: i64, key: string): i64
+extern function arca_map_contains(h: i64, key: string): i32
+extern function arca_map_remove(h: i64, key: string): i32
+extern function arca_map_len(h: i64): i64
+extern function arca_map_free(h: i64)
 
-extern fn arca_smap_new() -> i64
-extern fn arca_smap_set(h: i64, key: string, val: string)
-extern fn arca_smap_get(h: i64, key: string) -> string
-extern fn arca_smap_contains(h: i64, key: string) -> i32
-extern fn arca_smap_remove(h: i64, key: string) -> i32
-extern fn arca_smap_len(h: i64) -> i64
-extern fn arca_smap_key_at(h: i64, idx: i64) -> string
-extern fn arca_smap_val_at(h: i64, idx: i64) -> string
-extern fn arca_smap_free(h: i64)
+extern function arca_smap_new(): i64
+extern function arca_smap_set(h: i64, key: string, val: string)
+extern function arca_smap_get(h: i64, key: string): string
+extern function arca_smap_contains(h: i64, key: string): i32
+extern function arca_smap_remove(h: i64, key: string): i32
+extern function arca_smap_len(h: i64): i64
+extern function arca_smap_key_at(h: i64, idx: i64): string
+extern function arca_smap_val_at(h: i64, idx: i64): string
+extern function arca_smap_free(h: i64)
 
 export struct Vec { handle: i64 }
 export struct List { handle: i64 }
@@ -66,107 +66,107 @@ export struct StringMap { handle: i64 }
 export struct HashSet { handle: i64 }
 
 extend Vec {
-  export fn new() -> Vec { Vec { handle: arca_vec_new() } }
-  export fn push(self, val: i64) { arca_vec_push(self.handle, val) }
-  export fn len(self) -> i64 { arca_vec_len(self.handle) }
+  export function new(): Vec { Vec { handle: arca_vec_new() } }
+  export function push(self, val: i64) { arca_vec_push(self.handle, val) }
+  export function len(self): i64 { arca_vec_len(self.handle) }
   // The element at `index`, or 0 when `index` is out of range.
-  export fn get(self, index: i64) -> i64 { arca_vec_get(self.handle, index) }
+  export function get(self, index: i64): i64 { arca_vec_get(self.handle, index) }
   // Removes and returns the last element, or 0 when there is none.
-  export fn pop(self) -> i64 { arca_vec_pop(self.handle) }
-  export fn free(self) { arca_vec_free(self.handle) }
+  export function pop(self): i64 { arca_vec_pop(self.handle) }
+  export function free(self) { arca_vec_free(self.handle) }
 }
 
 extend List {
-  fn new() -> List { List { handle: arca_list_new() } }
-  fn push_back(self, val: i64) { arca_list_push_back(self.handle, val) }
-  fn push_front(self, val: i64) { arca_list_push_front(self.handle, val) }
-  fn pop_back(self) -> i64 { arca_list_pop_back(self.handle) }
-  fn pop_front(self) -> i64 { arca_list_pop_front(self.handle) }
-  fn len(self) -> i64 { arca_list_len(self.handle) }
-  fn free(self) { arca_list_free(self.handle) }
+  function new(): List { List { handle: arca_list_new() } }
+  function push_back(self, val: i64) { arca_list_push_back(self.handle, val) }
+  function push_front(self, val: i64) { arca_list_push_front(self.handle, val) }
+  function pop_back(self): i64 { arca_list_pop_back(self.handle) }
+  function pop_front(self): i64 { arca_list_pop_front(self.handle) }
+  function len(self): i64 { arca_list_len(self.handle) }
+  function free(self) { arca_list_free(self.handle) }
 }
 
 extend Queue {
-  fn new() -> Queue { Queue { handle: arca_queue_new() } }
-  fn push(self, val: i64) { arca_queue_push(self.handle, val) }
+  function new(): Queue { Queue { handle: arca_queue_new() } }
+  function push(self, val: i64) { arca_queue_push(self.handle, val) }
   // Removes and returns the oldest element, or 0 when the queue is empty.
-  fn pop(self) -> i64 { arca_queue_pop(self.handle) }
-  fn len(self) -> i64 { arca_queue_len(self.handle) }
-  fn free(self) { arca_queue_free(self.handle) }
+  function pop(self): i64 { arca_queue_pop(self.handle) }
+  function len(self): i64 { arca_queue_len(self.handle) }
+  function free(self) { arca_queue_free(self.handle) }
 }
 
 extend Deque {
-  fn new() -> Deque { Deque { handle: arca_deque_new() } }
-  fn push_back(self, val: i64) { arca_deque_push_back(self.handle, val) }
-  fn push_front(self, val: i64) { arca_deque_push_front(self.handle, val) }
-  fn pop_back(self) -> i64 { arca_deque_pop_back(self.handle) }
-  fn pop_front(self) -> i64 { arca_deque_pop_front(self.handle) }
-  fn len(self) -> i64 { arca_deque_len(self.handle) }
-  fn free(self) { arca_deque_free(self.handle) }
+  function new(): Deque { Deque { handle: arca_deque_new() } }
+  function push_back(self, val: i64) { arca_deque_push_back(self.handle, val) }
+  function push_front(self, val: i64) { arca_deque_push_front(self.handle, val) }
+  function pop_back(self): i64 { arca_deque_pop_back(self.handle) }
+  function pop_front(self): i64 { arca_deque_pop_front(self.handle) }
+  function len(self): i64 { arca_deque_len(self.handle) }
+  function free(self) { arca_deque_free(self.handle) }
 }
 
 extend HashMap {
-  export fn new() -> HashMap { HashMap { handle: arca_map_new() } }
+  export function new(): HashMap { HashMap { handle: arca_map_new() } }
   // Sets `key` to `val`, replacing an earlier value.
-  export fn insert(self, key: string, val: i64) { arca_map_insert(self.handle, key, val) }
-  export fn get(self, key: string) -> i64 { arca_map_get(self.handle, key) }
-  export fn contains(self, key: string) -> bool { arca_map_contains(self.handle, key) != 0 }
-  export fn remove(self, key: string) -> bool { arca_map_remove(self.handle, key) != 0 }
-  export fn len(self) -> i64 { arca_map_len(self.handle) }
-  export fn free(self) { arca_map_free(self.handle) }
+  export function insert(self, key: string, val: i64) { arca_map_insert(self.handle, key, val) }
+  export function get(self, key: string): i64 { arca_map_get(self.handle, key) }
+  export function contains(self, key: string): bool { arca_map_contains(self.handle, key) != 0 }
+  export function remove(self, key: string): bool { arca_map_remove(self.handle, key) != 0 }
+  export function len(self): i64 { arca_map_len(self.handle) }
+  export function free(self) { arca_map_free(self.handle) }
 }
 
 extend StringMap {
-  export fn new() -> StringMap { StringMap { handle: arca_smap_new() } }
-  export fn set(self, key: string, val: string) { arca_smap_set(self.handle, key, val) }
-  export fn get(self, key: string) -> string { arca_smap_get(self.handle, key) }
-  export fn contains(self, key: string) -> bool { arca_smap_contains(self.handle, key) != 0 }
-  export fn remove(self, key: string) -> bool { arca_smap_remove(self.handle, key) != 0 }
-  export fn len(self) -> i64 { arca_smap_len(self.handle) }
-  export fn key_at(self, idx: i64) -> string { arca_smap_key_at(self.handle, idx) }
-  export fn val_at(self, idx: i64) -> string { arca_smap_val_at(self.handle, idx) }
-  export fn free(self) { arca_smap_free(self.handle) }
+  export function new(): StringMap { StringMap { handle: arca_smap_new() } }
+  export function set(self, key: string, val: string) { arca_smap_set(self.handle, key, val) }
+  export function get(self, key: string): string { arca_smap_get(self.handle, key) }
+  export function contains(self, key: string): bool { arca_smap_contains(self.handle, key) != 0 }
+  export function remove(self, key: string): bool { arca_smap_remove(self.handle, key) != 0 }
+  export function len(self): i64 { arca_smap_len(self.handle) }
+  export function key_at(self, idx: i64): string { arca_smap_key_at(self.handle, idx) }
+  export function val_at(self, idx: i64): string { arca_smap_val_at(self.handle, idx) }
+  export function free(self) { arca_smap_free(self.handle) }
 }
 
-extern fn arca_set_new() -> i64
-extern fn arca_set_add(h: i64, key: string)
-extern fn arca_set_contains(h: i64, key: string) -> i32
-extern fn arca_set_len(h: i64) -> i64
-extern fn arca_set_free(h: i64)
+extern function arca_set_new(): i64
+extern function arca_set_add(h: i64, key: string)
+extern function arca_set_contains(h: i64, key: string): i32
+extern function arca_set_len(h: i64): i64
+extern function arca_set_free(h: i64)
 
 extend HashSet {
-  fn new() -> HashSet { HashSet { handle: arca_set_new() } }
-  fn add(self, key: string) { arca_set_add(self.handle, key) }
-  fn contains(self, key: string) -> bool { arca_set_contains(self.handle, key) }
-  fn len(self) -> i64 { arca_set_len(self.handle) }
-  fn free(self) { arca_set_free(self.handle) }
+  function new(): HashSet { HashSet { handle: arca_set_new() } }
+  function add(self, key: string) { arca_set_add(self.handle, key) }
+  function contains(self, key: string): bool { arca_set_contains(self.handle, key) }
+  function len(self): i64 { arca_set_len(self.handle) }
+  function free(self) { arca_set_free(self.handle) }
 }
 
-extern fn arca_svec_new() -> i64
-extern fn arca_svec_push(h: i64, s: string)
-extern fn arca_svec_get(h: i64, idx: i64) -> string
-extern fn arca_svec_set(h: i64, idx: i64, s: string)
-extern fn arca_svec_append(h: i64, idx: i64, s: string)
-extern fn arca_svec_len(h: i64) -> i64
-extern fn arca_svec_clear(h: i64)
-extern fn arca_svec_free(h: i64)
-extern fn arca_scratch_begin()
-extern fn arca_scratch_end()
+extern function arca_svec_new(): i64
+extern function arca_svec_push(h: i64, s: string)
+extern function arca_svec_get(h: i64, idx: i64): string
+extern function arca_svec_set(h: i64, idx: i64, s: string)
+extern function arca_svec_append(h: i64, idx: i64, s: string)
+extern function arca_svec_len(h: i64): i64
+extern function arca_svec_clear(h: i64)
+extern function arca_svec_free(h: i64)
+extern function arca_scratch_begin()
+extern function arca_scratch_end()
 
 /// Begin a scoped temporary arena for zero-leak string/JSON/file processing.
 /// Values stored into `StringVec` / `StringMap` are deep-copied and survive `arena_end()`.
-export fn arena_begin() { arca_scratch_begin() }
-export fn arena_end() { arca_scratch_end() }
+export function arena_begin() { arca_scratch_begin() }
+export function arena_end() { arca_scratch_end() }
 
 export struct StringVec { handle: i64 }
 
 extend StringVec {
-  export fn new() -> StringVec { StringVec { handle: arca_svec_new() } }
-  export fn push(self, s: string) { arca_svec_push(self.handle, s) }
-  export fn get(self, idx: i64) -> string { arca_svec_get(self.handle, idx) }
-  export fn set(self, idx: i64, s: string) { arca_svec_set(self.handle, idx, s) }
-  export fn append(self, idx: i64, s: string) { arca_svec_append(self.handle, idx, s) }
-  export fn len(self) -> i64 { arca_svec_len(self.handle) }
-  export fn clear(self) { arca_svec_clear(self.handle) }
-  export fn free(self) { arca_svec_free(self.handle) }
+  export function new(): StringVec { StringVec { handle: arca_svec_new() } }
+  export function push(self, s: string) { arca_svec_push(self.handle, s) }
+  export function get(self, idx: i64): string { arca_svec_get(self.handle, idx) }
+  export function set(self, idx: i64, s: string) { arca_svec_set(self.handle, idx, s) }
+  export function append(self, idx: i64, s: string) { arca_svec_append(self.handle, idx, s) }
+  export function len(self): i64 { arca_svec_len(self.handle) }
+  export function clear(self) { arca_svec_clear(self.handle) }
+  export function free(self) { arca_svec_free(self.handle) }
 }

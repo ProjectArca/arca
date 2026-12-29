@@ -6,7 +6,7 @@ struct String {
 }
 
 extend String {
-  fn len(self) -> i64 {
+  function len(self): i64 {
     self.len
   }
 }

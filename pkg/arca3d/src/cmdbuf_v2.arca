@@ -15,23 +15,23 @@
 
 import { store_u32_at, store_f32_at, load_f32_at, store_ptr_at } from "./mem"
 
-export fn cmd2_magic() -> i64 { return 0x33444341 }
-export fn cmd2_version() -> i64 { return 2 }
+export function cmd2_magic(): i64 { return 0x33444341 }
+export function cmd2_version(): i64 { return 2 }
 
-export fn op2_clear() -> i64 { return 1 }
-export fn op2_set_camera() -> i64 { return 2 }
-export fn op2_set_lights() -> i64 { return 3 }
-export fn op2_upload_mesh() -> i64 { return 4 }
-export fn op2_upload_texture() -> i64 { return 5 }
-export fn op2_upload_materials() -> i64 { return 6 }
-export fn op2_draw_instanced_pbr() -> i64 { return 7 }
-export fn op2_draw_lines() -> i64 { return 8 }
-export fn op2_upload_skin() -> i64 { return 9 }
-export fn op2_set_bones() -> i64 { return 10 }
+export function op2_clear(): i64 { return 1 }
+export function op2_set_camera(): i64 { return 2 }
+export function op2_set_lights(): i64 { return 3 }
+export function op2_upload_mesh(): i64 { return 4 }
+export function op2_upload_texture(): i64 { return 5 }
+export function op2_upload_materials(): i64 { return 6 }
+export function op2_draw_instanced_pbr(): i64 { return 7 }
+export function op2_draw_lines(): i64 { return 8 }
+export function op2_upload_skin(): i64 { return 9 }
+export function op2_set_bones(): i64 { return 10 }
 
 // Draw flags for OP_DRAW_INSTANCED_PBR
-export fn draw_flag_cast_shadow() -> i64 { return 1 }
-export fn draw_flag_wireframe() -> i64 { return 2 }
+export function draw_flag_cast_shadow(): i64 { return 1 }
+export function draw_flag_wireframe(): i64 { return 2 }
 
 export struct Cmd2Writer {
     base: i64,
@@ -40,13 +40,13 @@ export struct Cmd2Writer {
     dirty_flags: i64
 }
 
-export fn cmd2_begin(base: i64) -> Cmd2Writer {
+export function cmd2_begin(base: i64): Cmd2Writer {
     return Cmd2Writer { base: base, cursor: 8, cmd_count: 0, dirty_flags: 0 }
 }
 
 /// OP_CLEAR (5 words): [op, r, g, b, a]
-export fn cmd2_clear(w: Cmd2Writer, r: f64, g: f64, b: f64, a: f64) -> Cmd2Writer {
-    let c = w.cursor
+export function cmd2_clear(w: Cmd2Writer, r: f64, g: f64, b: f64, a: f64): Cmd2Writer {
+    const c = w.cursor
     store_u32_at(w.base, c + 0, op2_clear())
     store_f32_at(w.base, c + 1, r)
     store_f32_at(w.base, c + 2, g)
@@ -56,15 +56,15 @@ export fn cmd2_clear(w: Cmd2Writer, r: f64, g: f64, b: f64, a: f64) -> Cmd2Write
 }
 
 /// OP_SET_CAMERA (22 words): [op, vp[16], cam_x, cam_y, cam_z, near, far]
-export fn cmd2_set_camera(
+export function cmd2_set_camera(
     w: Cmd2Writer,
     vp_ptr: i64,
     cam_x: f64, cam_y: f64, cam_z: f64,
     near: f64, far: f64
-) -> Cmd2Writer {
-    let c = w.cursor
+): Cmd2Writer {
+    const c = w.cursor
     store_u32_at(w.base, c + 0, op2_set_camera())
-    let mut i = 0
+    let i = 0
     while i < 16 {
         store_f32_at(w.base, c + 1 + i, load_f32_at(vp_ptr, i))
         i = i + 1
@@ -79,23 +79,23 @@ export fn cmd2_set_camera(
 
 /// OP_SET_LIGHTS (3 words): [op, light_rig_ptr_lo, light_rig_ptr_hi]
 /// Points directly to the 100-word packed `LightRig` buffer (sun + hemisphere + shadow light_vp + 8 point lights + fog).
-export fn cmd2_set_lights(w: Cmd2Writer, light_rig_ptr: i64) -> Cmd2Writer {
-    let c = w.cursor
+export function cmd2_set_lights(w: Cmd2Writer, light_rig_ptr: i64): Cmd2Writer {
+    const c = w.cursor
     store_u32_at(w.base, c + 0, op2_set_lights())
     store_ptr_at(w.base, c + 1, light_rig_ptr)
     return Cmd2Writer { base: w.base, cursor: c + 3, cmd_count: w.cmd_count + 1, dirty_flags: w.dirty_flags }
 }
 
 /// OP_UPLOAD_MESH (8 words): [op, mesh_id, vert_ptr_lo, vert_ptr_hi, vert_bytes, idx_ptr_lo, idx_ptr_hi, idx_count]
-export fn cmd2_upload_mesh(
+export function cmd2_upload_mesh(
     w: Cmd2Writer,
     mesh_id: i64,
     vert_ptr: i64,
     vert_count: i64,
     idx_ptr: i64,
     idx_count: i64
-) -> Cmd2Writer {
-    let c = w.cursor
+): Cmd2Writer {
+    const c = w.cursor
     store_u32_at(w.base, c + 0, op2_upload_mesh())
     store_u32_at(w.base, c + 1, mesh_id)
     store_ptr_at(w.base, c + 2, vert_ptr)
@@ -112,7 +112,7 @@ export fn cmd2_upload_mesh(
 
 /// OP_UPLOAD_TEXTURE (8 words):
 /// [op=5, tex_id, width, height, format(0=RGBA8, 1=encoded PNG/JPEG), ptr_lo, ptr_hi, byte_len]
-export fn cmd2_upload_texture(
+export function cmd2_upload_texture(
     w: Cmd2Writer,
     tex_id: i64,
     width: i64,
@@ -120,8 +120,8 @@ export fn cmd2_upload_texture(
     format: i64,
     data_ptr: i64,
     byte_len: i64
-) -> Cmd2Writer {
-    let c = w.cursor
+): Cmd2Writer {
+    const c = w.cursor
     store_u32_at(w.base, c + 0, op2_upload_texture())
     store_u32_at(w.base, c + 1, tex_id)
     store_u32_at(w.base, c + 2, width)
@@ -135,13 +135,13 @@ export fn cmd2_upload_texture(
 /// OP_UPLOAD_SKIN (5 words):
 /// Per-vertex skinning stream (`f32[4] joints + f32[4] weights`, 32 bytes/vert) bound to `mesh_id`.
 /// [op=9, mesh_id, skin_ptr_lo, skin_ptr_hi, skin_bytes]
-export fn cmd2_upload_skin(
+export function cmd2_upload_skin(
     w: Cmd2Writer,
     mesh_id: i64,
     skin_ptr: i64,
     vert_count: i64
-) -> Cmd2Writer {
-    let c = w.cursor
+): Cmd2Writer {
+    const c = w.cursor
     store_u32_at(w.base, c + 0, op2_upload_skin())
     store_u32_at(w.base, c + 1, mesh_id)
     store_ptr_at(w.base, c + 2, skin_ptr)
@@ -152,8 +152,8 @@ export fn cmd2_upload_skin(
 /// OP_SET_BONES (4 words):
 /// Active GPU skeletal bone matrix palette (`f32[16]` per bone, up to 128 bones).
 /// [op=10, bone_count, bones_ptr_lo, bones_ptr_hi]
-export fn cmd2_set_bones(w: Cmd2Writer, bone_count: i64, bones_ptr: i64) -> Cmd2Writer {
-    let c = w.cursor
+export function cmd2_set_bones(w: Cmd2Writer, bone_count: i64, bones_ptr: i64): Cmd2Writer {
+    const c = w.cursor
     store_u32_at(w.base, c + 0, op2_set_bones())
     store_u32_at(w.base, c + 1, bone_count)
     store_ptr_at(w.base, c + 2, bones_ptr)
@@ -161,8 +161,8 @@ export fn cmd2_set_bones(w: Cmd2Writer, bone_count: i64, bones_ptr: i64) -> Cmd2
 }
 
 /// OP_UPLOAD_MATERIALS (4 words): [op, mat_count, mat_ptr_lo, mat_ptr_hi]
-export fn cmd2_upload_materials(w: Cmd2Writer, mat_count: i64, mat_ptr: i64) -> Cmd2Writer {
-    let c = w.cursor
+export function cmd2_upload_materials(w: Cmd2Writer, mat_count: i64, mat_ptr: i64): Cmd2Writer {
+    const c = w.cursor
     store_u32_at(w.base, c + 0, op2_upload_materials())
     store_u32_at(w.base, c + 1, mat_count)
     store_ptr_at(w.base, c + 2, mat_ptr)
@@ -171,7 +171,7 @@ export fn cmd2_upload_materials(w: Cmd2Writer, mat_count: i64, mat_ptr: i64) -> 
 
 /// OP_DRAW_INSTANCED_PBR (9 words):
 /// [op, mesh_id, mat_id, instance_count, draw_flags, mats_ptr_lo, mats_ptr_hi, cols_ptr_lo, cols_ptr_hi]
-export fn cmd2_draw_instanced_pbr(
+export function cmd2_draw_instanced_pbr(
     w: Cmd2Writer,
     mesh_id: i64,
     mat_id: i64,
@@ -179,9 +179,9 @@ export fn cmd2_draw_instanced_pbr(
     draw_flags: i64,
     matrices_ptr: i64,
     colors_ptr: i64
-) -> Cmd2Writer {
+): Cmd2Writer {
     if instance_count <= 0 { return w }
-    let c = w.cursor
+    const c = w.cursor
     store_u32_at(w.base, c + 0, op2_draw_instanced_pbr())
     store_u32_at(w.base, c + 1, mesh_id)
     store_u32_at(w.base, c + 2, mat_id)
@@ -193,17 +193,17 @@ export fn cmd2_draw_instanced_pbr(
 }
 
 /// OP_DRAW_LINES (4 words): [op, vert_count, line_verts_ptr_lo, line_verts_ptr_hi]
-export fn cmd2_draw_lines(w: Cmd2Writer, vert_count: i64, verts_ptr: i64) -> Cmd2Writer {
+export function cmd2_draw_lines(w: Cmd2Writer, vert_count: i64, verts_ptr: i64): Cmd2Writer {
     if vert_count <= 0 { return w }
-    let c = w.cursor
+    const c = w.cursor
     store_u32_at(w.base, c + 0, op2_draw_lines())
     store_u32_at(w.base, c + 1, vert_count)
     store_ptr_at(w.base, c + 2, verts_ptr)
     return Cmd2Writer { base: w.base, cursor: c + 4, cmd_count: w.cmd_count + 1, dirty_flags: w.dirty_flags }
 }
 
-export fn cmd2_finish(w: Cmd2Writer, total_entities: i64, visible_instances: i64, redraw: bool, depth_zo: i64) -> i64 {
-    let mut flags = w.dirty_flags
+export function cmd2_finish(w: Cmd2Writer, total_entities: i64, visible_instances: i64, redraw: bool, depth_zo: i64): i64 {
+    let flags = w.dirty_flags
     if redraw { flags = flags | 1 }
     if depth_zo != 0 { flags = flags | 4 }
     store_u32_at(w.base, 0, cmd2_magic())

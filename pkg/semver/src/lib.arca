@@ -10,11 +10,11 @@ export struct Version {
 }
 
 /// Format a Version as `major.minor.patch`.
-export fn format_version(major: i64, minor: i64, patch: i64) -> string {
+export function format_version(major: i64, minor: i64, patch: i64): string {
     return `${major}.${minor}.${patch}`
 }
 
-export fn format_full(v: Version) -> string {
+export function format_full(v: Version): string {
     if len(v.prerelease) > 0 {
         return `${v.major}.${v.minor}.${v.patch}-${v.prerelease}`
     }
@@ -22,17 +22,17 @@ export fn format_full(v: Version) -> string {
 }
 
 /// Parse a SemVer string (`v1.2.3`, `1.2.3-alpha.1`, `1.2.3+build`).
-export fn parse(raw: string) -> Version ! string {
-    let mut s = trim(raw)
+export function parse(raw: string): Version ! string {
+    let s = trim(raw)
     if starts_with(s, "v") || starts_with(s, "V") {
         s = sub(s, 1, len(s))
     }
-    let plus = find(s, "+")
+    const plus = find(s, "+")
     if plus >= 0 {
         s = sub(s, 0, plus)
     }
-    let mut pre = ""
-    let dash = find(s, "-")
+    let pre = ""
+    const dash = find(s, "-")
     if dash >= 0 {
         pre = sub(s, dash + 1, len(s))
         s = sub(s, 0, dash)
@@ -40,9 +40,9 @@ export fn parse(raw: string) -> Version ! string {
     if split_count(s, ".") != 3 {
         return fail("invalid semver: expected major.minor.patch")
     }
-    let maj_s = split(s, ".", 0)
-    let min_s = split(s, ".", 1)
-    let pat_s = split(s, ".", 2)
+    const maj_s = split(s, ".", 0)
+    const min_s = split(s, ".", 1)
+    const pat_s = split(s, ".", 2)
     if len(maj_s) == 0 || len(min_s) == 0 || len(pat_s) == 0 {
         return fail("invalid semver: empty numeric component")
     }
@@ -55,7 +55,7 @@ export fn parse(raw: string) -> Version ! string {
 }
 
 /// Compare two `(major, minor, patch)` tuples: returns -1, 0, or 1.
-export fn compare(a_maj: i64, a_min: i64, a_pat: i64, b_maj: i64, b_min: i64, b_pat: i64) -> i64 {
+export function compare(a_maj: i64, a_min: i64, a_pat: i64, b_maj: i64, b_min: i64, b_pat: i64): i64 {
     if a_maj != b_maj {
         if a_maj < b_maj { return -1 }
         return 1
@@ -71,11 +71,11 @@ export fn compare(a_maj: i64, a_min: i64, a_pat: i64, b_maj: i64, b_min: i64, b_
     return 0
 }
 
-export fn compare_versions(a: Version, b: Version) -> i64 {
-    let base = compare(a.major, a.minor, a.patch, b.major, b.minor, b.patch)
+export function compare_versions(a: Version, b: Version): i64 {
+    const base = compare(a.major, a.minor, a.patch, b.major, b.minor, b.patch)
     if base != 0 { return base }
-    let a_pre = len(a.prerelease) > 0
-    let b_pre = len(b.prerelease) > 0
+    const a_pre = len(a.prerelease) > 0
+    const b_pre = len(b.prerelease) > 0
     if !a_pre && !b_pre { return 0 }
     if a_pre && !b_pre { return -1 }
     if !a_pre && b_pre { return 1 }
@@ -83,30 +83,30 @@ export fn compare_versions(a: Version, b: Version) -> i64 {
     return if a.prerelease < b.prerelease { -1 } else { 1 }
 }
 
-export fn bump_major(v: Version) -> Version {
+export function bump_major(v: Version): Version {
     return Version { major: v.major + 1, minor: 0, patch: 0, prerelease: "" }
 }
 
-export fn bump_minor(v: Version) -> Version {
+export function bump_minor(v: Version): Version {
     return Version { major: v.major, minor: v.minor + 1, patch: 0, prerelease: "" }
 }
 
-export fn bump_patch(v: Version) -> Version {
+export function bump_patch(v: Version): Version {
     return Version { major: v.major, minor: v.minor, patch: v.patch + 1, prerelease: "" }
 }
 
 /// Non-throwing SemVer parser helper for constraint checks; returns `0.0.0` on invalid input.
-export fn parse_unchecked(raw: string) -> Version {
-    let mut s = trim(raw)
+export function parse_unchecked(raw: string): Version {
+    let s = trim(raw)
     if starts_with(s, "v") || starts_with(s, "V") {
         s = sub(s, 1, len(s))
     }
-    let plus = find(s, "+")
+    const plus = find(s, "+")
     if plus >= 0 {
         s = sub(s, 0, plus)
     }
-    let mut pre = ""
-    let dash = find(s, "-")
+    let pre = ""
+    const dash = find(s, "-")
     if dash >= 0 {
         pre = sub(s, dash + 1, len(s))
         s = sub(s, 0, dash)
@@ -114,9 +114,9 @@ export fn parse_unchecked(raw: string) -> Version {
     if split_count(s, ".") != 3 {
         return Version { major: -1, minor: 0, patch: 0, prerelease: "" }
     }
-    let maj_s = split(s, ".", 0)
-    let min_s = split(s, ".", 1)
-    let pat_s = split(s, ".", 2)
+    const maj_s = split(s, ".", 0)
+    const min_s = split(s, ".", 1)
+    const pat_s = split(s, ".", 2)
     if len(maj_s) == 0 || len(min_s) == 0 || len(pat_s) == 0 {
         return Version { major: -1, minor: 0, patch: 0, prerelease: "" }
     }
@@ -129,11 +129,11 @@ export fn parse_unchecked(raw: string) -> Version {
 }
 
 /// Evaluate whether `ver` satisfies a SemVer constraint (`*`, `^1.2.3`, `~1.2.3`, `>=1.0.0`, `<=2.0.0`, `>1.0.0`, `<2.0.0`, `=1.2.3`, `1.2.3`).
-export fn satisfies(ver: Version, raw_constraint: string) -> bool {
-    let c = trim(raw_constraint)
+export function satisfies(ver: Version, raw_constraint: string): bool {
+    const c = trim(raw_constraint)
     if c == "*" || len(c) == 0 { return true }
     if starts_with(c, "^") {
-        let base = parse_unchecked(sub(c, 1, len(c)))
+        const base = parse_unchecked(sub(c, 1, len(c)))
         if base.major < 0 { return false }
         if compare_versions(ver, base) < 0 { return false }
         if base.major > 0 { return ver.major == base.major }
@@ -141,30 +141,30 @@ export fn satisfies(ver: Version, raw_constraint: string) -> bool {
         return ver.major == 0 && ver.minor == 0 && ver.patch == base.patch
     }
     if starts_with(c, "~") {
-        let base = parse_unchecked(sub(c, 1, len(c)))
+        const base = parse_unchecked(sub(c, 1, len(c)))
         if base.major < 0 { return false }
         return compare_versions(ver, base) >= 0 && ver.major == base.major && ver.minor == base.minor
     }
     if starts_with(c, ">=") {
-        let base = parse_unchecked(sub(c, 2, len(c)))
+        const base = parse_unchecked(sub(c, 2, len(c)))
         return base.major >= 0 && compare_versions(ver, base) >= 0
     }
     if starts_with(c, "<=") {
-        let base = parse_unchecked(sub(c, 2, len(c)))
+        const base = parse_unchecked(sub(c, 2, len(c)))
         return base.major >= 0 && compare_versions(ver, base) <= 0
     }
     if starts_with(c, ">") {
-        let base = parse_unchecked(sub(c, 1, len(c)))
+        const base = parse_unchecked(sub(c, 1, len(c)))
         return base.major >= 0 && compare_versions(ver, base) > 0
     }
     if starts_with(c, "<") {
-        let base = parse_unchecked(sub(c, 1, len(c)))
+        const base = parse_unchecked(sub(c, 1, len(c)))
         return base.major >= 0 && compare_versions(ver, base) < 0
     }
     if starts_with(c, "=") {
-        let base = parse_unchecked(sub(c, 1, len(c)))
+        const base = parse_unchecked(sub(c, 1, len(c)))
         return base.major >= 0 && compare_versions(ver, base) == 0
     }
-    let base = parse_unchecked(c)
+    const base = parse_unchecked(c)
     return base.major >= 0 && compare_versions(ver, base) == 0
 }

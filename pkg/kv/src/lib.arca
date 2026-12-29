@@ -9,68 +9,68 @@ export struct KvStore {
     data: Dict<string>
 }
 
-export fn encode_record(key: string, value: string) -> string {
+export function encode_record(key: string, value: string): string {
     return `${key}=${value}`
 }
 
-export fn wal_put(seq: i64, key: string, value: string) -> string {
+export function wal_put(seq: i64, key: string, value: string): string {
     return `${seq}:PUT:${key}=${value}`
 }
 
-export fn wal_del(seq: i64, key: string) -> string {
+export function wal_del(seq: i64, key: string): string {
     return `${seq}:DEL:${key}`
 }
 
-export fn needs_compaction(wal_bytes: i64, max_bytes: i64) -> bool {
+export function needs_compaction(wal_bytes: i64, max_bytes: i64): bool {
     return wal_bytes >= max_bytes
 }
 
-export fn kv_new() -> KvStore {
+export function kv_new(): KvStore {
     return KvStore { seq: 0, wal_log: "", data: Dict<string>.new() }
 }
 
-export fn kv_put(s: KvStore, key: string, val: string) -> i64 {
+export function kv_put(s: KvStore, key: string, val: string): i64 {
     s.seq = s.seq + 1
     s.data.set(key, val)
     s.wal_log = s.wal_log + wal_put(s.seq, key, val) + "\n"
     return s.seq
 }
 
-export fn kv_del(s: KvStore, key: string) -> bool {
+export function kv_del(s: KvStore, key: string): bool {
     s.seq = s.seq + 1
-    let existed = s.data.remove(key)
+    const existed = s.data.remove(key)
     s.wal_log = s.wal_log + wal_del(s.seq, key) + "\n"
     return existed
 }
 
-export fn kv_get(s: KvStore, key: string) -> string {
+export function kv_get(s: KvStore, key: string): string {
     if !s.data.has(key) { return "" }
     return s.data.get(key)
 }
 
-export fn kv_has(s: KvStore, key: string) -> bool {
+export function kv_has(s: KvStore, key: string): bool {
     return s.data.has(key)
 }
 
-export fn kv_len(s: KvStore) -> i64 {
+export function kv_len(s: KvStore): i64 {
     return s.data.len()
 }
 
 /// Replay a WAL text log into a fresh `KvStore`.
-export fn kv_replay(wal_text: string) -> KvStore {
-    let s = kv_new()
-    let n = split_count(wal_text, "\n")
-    let mut i = 0
+export function kv_replay(wal_text: string): KvStore {
+    const s = kv_new()
+    const n = split_count(wal_text, "\n")
+    let i = 0
     while i < n {
-        let line = split(wal_text, "\n", i)
-        let c1 = find(line, ":")
+        const line = split(wal_text, "\n", i)
+        const c1 = find(line, ":")
         if c1 > 0 {
-            let c2 = find_from(line, ":", c1 + 1)
+            const c2 = find_from(line, ":", c1 + 1)
             if c2 > c1 {
-                let op = sub(line, c1 + 1, c2)
-                let rest = sub(line, c2 + 1, len(line))
+                const op = sub(line, c1 + 1, c2)
+                const rest = sub(line, c2 + 1, len(line))
                 if op == "PUT" {
-                    let eq = find(rest, "=")
+                    const eq = find(rest, "=")
                     if eq > 0 {
                         kv_put(s, sub(rest, 0, eq), sub(rest, eq + 1, len(rest)))
                     }
@@ -85,14 +85,14 @@ export fn kv_replay(wal_text: string) -> KvStore {
 }
 
 /// Compact the WAL down to only the latest live entries.
-export fn kv_compact(s: KvStore) -> string {
-    let mut next = ""
-    let mut seq = 0
-    let mut i = 0
+export function kv_compact(s: KvStore): string {
+    let next = ""
+    let seq = 0
+    let i = 0
     while i < s.data.len() {
         seq = seq + 1
-        let k = s.data.key_at(i)
-        let v = s.data.val_at(i)
+        const k = s.data.key_at(i)
+        const v = s.data.val_at(i)
         next = next + wal_put(seq, k, v) + "\n"
         i = i + 1
     }

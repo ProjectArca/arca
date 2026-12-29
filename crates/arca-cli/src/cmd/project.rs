@@ -23,7 +23,7 @@ pub fn handle_init(pkg_name: &str) {
         eprintln!("Error writing 'arca.toml': {}", err);
         process::exit(1);
     }
-    let main_content = "// Main entry point for Arca application\n\nfn main() {\n    println(\"Hello, Arca!\")\n}\n";
+    let main_content = "// Main entry point for Arca application\n\nfunction main(): i32 {\n    console.log(\"Hello, Arca!\")\n    return 0\n}\n";
     if let Err(err) = fs::write(src_path.join("main.arca"), main_content) {
         eprintln!("Error writing 'src/main.arca': {}", err);
         process::exit(1);
@@ -141,7 +141,7 @@ pub fn handle_doc(target: &str) {
     println!("[arcadoc] Documentation generated under ./docs");
 }
 
-pub fn handle_fmt(target: &str, check_only: bool) {
+pub fn handle_fmt(target: &str, check_only: bool, migrate_ts: bool) {
     let path = Path::new(target);
     let formatter = arca_fmt::ArcaFormatter::new();
 
@@ -160,7 +160,11 @@ pub fn handle_fmt(target: &str, check_only: bool) {
             eprintln!("[arca] Error reading '{}'", f.display());
             process::exit(1);
         };
-        let formatted = formatter.format_source_for_path(&source, is_arcax);
+        let formatted = if migrate_ts {
+            formatter.migrate_to_ts_syntax(&source)
+        } else {
+            formatter.format_source_for_path(&source, is_arcax)
+        };
         if formatted != source {
             changed += 1;
             if check_only {
@@ -178,6 +182,8 @@ pub fn handle_fmt(target: &str, check_only: bool) {
             process::exit(1);
         }
         println!("[arca-fmt] All {} file(s) properly formatted.", files.len());
+    } else if migrate_ts {
+        println!("[arca] Migrated {} source file(s) to TS-native syntax ({} updated) under: {}", files.len(), changed, target);
     } else {
         println!("[arca] Formatted {} source file(s) ({} updated) under: {}", files.len(), changed, target);
     }

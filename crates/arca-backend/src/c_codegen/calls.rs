@@ -10,6 +10,26 @@ impl CodeGenerator {
         fn_name: &str,
         args: &[AirValue],
     ) {
+        // Inline raw linear-memory load/store intrinsics even if declared `extern fn`
+        // so Clang/GCC `-O3` can eliminate call overhead and auto-vectorize loops.
+        if matches!(
+            fn_name,
+            "arca_mem_load_u8"
+                | "arca_mem_store_u8"
+                | "arca_mem_load_u32"
+                | "arca_mem_store_u32"
+                | "arca_mem_load_i32"
+                | "arca_mem_store_i32"
+                | "arca_mem_load_f32"
+                | "arca_mem_store_f32"
+                | "arca_mem_load_f64"
+                | "arca_mem_store_f64"
+                | "arca_mem_zero"
+                | "arca_mem_copy"
+        ) && self.emit_std_call(target, fn_name, args)
+        {
+            return;
+        }
         if let Some(call) = self.declared_call(target, fn_name, args) {
             self.emit(&call);
             return;

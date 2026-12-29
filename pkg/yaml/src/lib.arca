@@ -6,27 +6,27 @@ import { List } from "std/list"
 import { len, sub, find, trim, split, split_count, starts_with, ends_with, replace } from "std/string"
 
 /// Format a YAML `key: value` mapping line.
-export fn kv(key: string, value: string) -> string {
+export function kv(key: string, value: string): string {
     return `${key}: ${value}`
 }
 
 /// Format a YAML sequence item (`- value`).
-export fn list_item(value: string) -> string {
+export function list_item(value: string): string {
     return `- ${value}`
 }
 
-fn leading_spaces(line: string) -> i64 {
-    let n = len(line)
-    let mut i = 0
+function leading_spaces(line: string): i64 {
+    const n = len(line)
+    let i = 0
     while i < n && sub(line, i, i + 1) == " " {
         i = i + 1
     }
     return i
 }
 
-fn unquote_yaml(v: string) -> string {
-    let t = trim(v)
-    let n = len(t)
+function unquote_yaml(v: string): string {
+    const t = trim(v)
+    const n = len(t)
     if n >= 2 && starts_with(t, "\"") && ends_with(t, "\"") {
         return replace(replace(sub(t, 1, n - 1), "\\\"", "\""), "\\n", "\n")
     }
@@ -37,16 +37,16 @@ fn unquote_yaml(v: string) -> string {
 }
 
 /// Parse a YAML mapping document into a flat dot-path `Dict<string>` (e.g. `server.host`).
-export fn parse_flat(doc: string) -> Dict<string> {
-    let out = Dict<string>.new()
-    let stack_indent = List<i64>.new()
-    let stack_key = List<string>.new()
-    let n = split_count(doc, "\n")
-    let mut i = 0
+export function parse_flat(doc: string): Dict<string> {
+    const out = Dict<string>.new()
+    const stack_indent = List<i64>.new()
+    const stack_key = List<string>.new()
+    const n = split_count(doc, "\n")
+    let i = 0
     while i < n {
-        let raw_line = split(doc, "\n", i)
-        let indent = leading_spaces(raw_line)
-        let t = trim(raw_line)
+        const raw_line = split(doc, "\n", i)
+        const indent = leading_spaces(raw_line)
+        const t = trim(raw_line)
         if len(t) == 0 || starts_with(t, "#") || t == "---" || t == "..." {
             i = i + 1
             continue
@@ -56,9 +56,9 @@ export fn parse_flat(doc: string) -> Dict<string> {
             stack_key.pop()
         }
         if starts_with(t, "- ") {
-            let item = unquote_yaml(sub(t, 2, len(t)))
-            let prefix = if stack_key.is_empty() { "" } else { stack_key.get(stack_key.len() - 1) }
-            let mut idx = 0
+            const item = unquote_yaml(sub(t, 2, len(t)))
+            const prefix = if stack_key.is_empty() { "" } else { stack_key.get(stack_key.len() - 1) }
+            let idx = 0
             while out.has(`${prefix}[${idx}]`) {
                 idx = idx + 1
             }
@@ -66,12 +66,12 @@ export fn parse_flat(doc: string) -> Dict<string> {
             i = i + 1
             continue
         }
-        let colon = find(t, ":")
+        const colon = find(t, ":")
         if colon > 0 {
-            let k = trim(sub(t, 0, colon))
-            let val_raw = trim(sub(t, colon + 1, len(t)))
-            let prefix = if stack_key.is_empty() { "" } else { stack_key.get(stack_key.len() - 1) }
-            let full_k = if len(prefix) > 0 { `${prefix}.${k}` } else { k }
+            const k = trim(sub(t, 0, colon))
+            const val_raw = trim(sub(t, colon + 1, len(t)))
+            const prefix = if stack_key.is_empty() { "" } else { stack_key.get(stack_key.len() - 1) }
+            const full_k = if len(prefix) > 0 { `${prefix}.${k}` } else { k }
             if len(val_raw) == 0 {
                 stack_indent.push(indent)
                 stack_key.push(full_k)
@@ -84,8 +84,8 @@ export fn parse_flat(doc: string) -> Dict<string> {
     return out
 }
 
-export fn get(doc: string, path: string) -> string {
-    let m = parse_flat(doc)
+export function get(doc: string, path: string): string {
+    const m = parse_flat(doc)
     if !m.has(path) { return "" }
     return m.get(path)
 }

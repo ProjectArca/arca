@@ -5,36 +5,36 @@ import { sha256 } from "std/crypto/sha"
 import { rotl64, read_u64_le, write_u32_be } from "std/bits"
 
 /// RFC 2104 HMAC-SHA256.
-export fn hmac_sha256(key: ByteBuf, msg: ByteBuf) -> ByteBuf {
+export function hmac_sha256(key: ByteBuf, msg: ByteBuf): ByteBuf {
     let k = if key.len() > 64 { sha256(key) } else { key.clone() }
-    let ipad = ByteBuf.new()
-    let opad = ByteBuf.new()
-    let mut i = 0
+    const ipad = ByteBuf.new()
+    const opad = ByteBuf.new()
+    let i = 0
     while i < 64 {
-        let kb = if i < k.len() { k.at(i) & 255 } else { 0 }
+        const kb = if i < k.len() { k.at(i) & 255 } else { 0 }
         ipad.write_u8(kb ^ 54)
         opad.write_u8(kb ^ 92)
         i = i + 1
     }
     ipad.append(msg)
-    let inner = sha256(ipad)
+    const inner = sha256(ipad)
     opad.append(inner)
     return sha256(opad)
 }
 
 /// RFC 5869 HKDF-Extract using SHA-256.
-export fn hkdf_extract_sha256(salt: ByteBuf, ikm: ByteBuf) -> ByteBuf {
-    let s = if salt.len() == 0 { ByteBuf.alloc_zero(32) } else { salt }
+export function hkdf_extract_sha256(salt: ByteBuf, ikm: ByteBuf): ByteBuf {
+    const s = if salt.len() == 0 { ByteBuf.alloc_zero(32) } else { salt }
     return hmac_sha256(s, ikm)
 }
 
 /// RFC 5869 HKDF-Expand using SHA-256.
-export fn hkdf_expand_sha256(prk: ByteBuf, info: ByteBuf, out_len: i64) -> ByteBuf {
-    let okm = ByteBuf.new()
-    let mut prev = ByteBuf.new()
-    let mut counter = 1
+export function hkdf_expand_sha256(prk: ByteBuf, info: ByteBuf, out_len: i64): ByteBuf {
+    const okm = ByteBuf.new()
+    let prev = ByteBuf.new()
+    let counter = 1
     while okm.len() < out_len && counter <= 255 {
-        let blk = ByteBuf.new()
+        const blk = ByteBuf.new()
         blk.append(prev)
         blk.append(info)
         blk.write_u8(counter)
@@ -45,25 +45,25 @@ export fn hkdf_expand_sha256(prk: ByteBuf, info: ByteBuf, out_len: i64) -> ByteB
     return okm.slice(0, out_len)
 }
 
-export fn hkdf_sha256(salt: ByteBuf, ikm: ByteBuf, info: ByteBuf, out_len: i64) -> ByteBuf {
-    let prk = hkdf_extract_sha256(salt, ikm)
+export function hkdf_sha256(salt: ByteBuf, ikm: ByteBuf, info: ByteBuf, out_len: i64): ByteBuf {
+    const prk = hkdf_extract_sha256(salt, ikm)
     return hkdf_expand_sha256(prk, info, out_len)
 }
 
 /// RFC 6070 PBKDF2-HMAC-SHA256.
-export fn pbkdf2_hmac_sha256(password: ByteBuf, salt: ByteBuf, iterations: i64, dk_len: i64) -> ByteBuf {
-    let out = ByteBuf.new()
-    let blocks = (dk_len + 31) / 32
-    let mut bi = 1
+export function pbkdf2_hmac_sha256(password: ByteBuf, salt: ByteBuf, iterations: i64, dk_len: i64): ByteBuf {
+    const out = ByteBuf.new()
+    const blocks = (dk_len + 31) / 32
+    let bi = 1
     while bi <= blocks {
-        let init = salt.clone()
+        const init = salt.clone()
         write_u32_be(init, bi)
-        let mut u = hmac_sha256(password, init)
-        let t = u.clone()
-        let mut it = 1
+        let u = hmac_sha256(password, init)
+        const t = u.clone()
+        let it = 1
         while it < iterations {
             u = hmac_sha256(password, u)
-            let mut k = 0
+            let k = 0
             while k < 32 {
                 t.set_u8(k, (t.at(k) ^ u.at(k)) & 255)
                 k = k + 1
@@ -77,19 +77,19 @@ export fn pbkdf2_hmac_sha256(password: ByteBuf, salt: ByteBuf, iterations: i64, 
 }
 
 /// SipHash-2-4 keyed 64-bit PRF (hash-flooding DoS resistance).
-export fn siphash24(k0: i64, k1: i64, msg: ByteBuf) -> i64 {
-    let mut v0 = k0 ^ 8317987319222330741
-    let mut v1 = k1 ^ 7237128888997146477
-    let mut v2 = k0 ^ 7816392313619706465
-    let mut v3 = k1 ^ 8387220255154660723
+export function siphash24(k0: i64, k1: i64, msg: ByteBuf): i64 {
+    let v0 = k0 ^ 8317987319222330741
+    let v1 = k1 ^ 7237128888997146477
+    let v2 = k0 ^ 7816392313619706465
+    let v3 = k1 ^ 8387220255154660723
 
-    let n = msg.len()
-    let blocks = n / 8
-    let mut bi = 0
+    const n = msg.len()
+    const blocks = n / 8
+    let bi = 0
     while bi < blocks {
-        let m = read_u64_le(msg, bi * 8)
+        const m = read_u64_le(msg, bi * 8)
         v3 = v3 ^ m
-        let mut r = 0
+        let r = 0
         while r < 2 {
             v0 = v0 + v1; v1 = rotl64(v1, 13); v1 = v1 ^ v0; v0 = rotl64(v0, 32)
             v2 = v2 + v3; v3 = rotl64(v3, 16); v3 = v3 ^ v2
@@ -101,16 +101,16 @@ export fn siphash24(k0: i64, k1: i64, msg: ByteBuf) -> i64 {
         bi = bi + 1
     }
 
-    let mut last = (n & 255) << 56
-    let rem = n & 7
-    let base = blocks * 8
-    let mut ri = 0
+    let last = (n & 255) << 56
+    const rem = n & 7
+    const base = blocks * 8
+    let ri = 0
     while ri < rem {
         last = last | ((msg.at(base + ri) & 255) << (ri * 8))
         ri = ri + 1
     }
     v3 = v3 ^ last
-    let mut r = 0
+    let r = 0
     while r < 2 {
         v0 = v0 + v1; v1 = rotl64(v1, 13); v1 = v1 ^ v0; v0 = rotl64(v0, 32)
         v2 = v2 + v3; v3 = rotl64(v3, 16); v3 = v3 ^ v2

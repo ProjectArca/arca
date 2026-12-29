@@ -9,37 +9,37 @@ import { ts_identity } from "./geom"
 import { rasterize_path_mask } from "./scan"
 import { blend_premul_px } from "./blend"
 
-fn box_blur_h(src: ByteBuf, dst: ByteBuf, w: i64, h: i64, rad: i64) {
+function box_blur_h(src: ByteBuf, dst: ByteBuf, w: i64, h: i64, rad: i64) {
     if rad <= 0 { dst.copy_from(src); return }
-    let div = 2 * rad + 1
-    let mut y: i64 = 0
+    const div = 2 * rad + 1
+    let y: i64 = 0
     while y < h {
-        let row_off = y * w * 4
-        let mut ar: i64 = 0
-        let mut ag: i64 = 0
-        let mut ab: i64 = 0
-        let mut aa: i64 = 0
-        let mut k = -rad
+        const row_off = y * w * 4
+        let ar: i64 = 0
+        let ag: i64 = 0
+        let ab: i64 = 0
+        let aa: i64 = 0
+        let k = -rad
         while k <= rad {
-            let cx = clamp_i(k, 0, w - 1)
-            let off = row_off + cx * 4
+            const cx = clamp_i(k, 0, w - 1)
+            const off = row_off + cx * 4
             ar = ar + src.at(off)
             ag = ag + src.at(off + 1)
             ab = ab + src.at(off + 2)
             aa = aa + src.at(off + 3)
             k = k + 1
         }
-        let mut x: i64 = 0
+        let x: i64 = 0
         while x < w {
-            let doff = row_off + x * 4
+            const doff = row_off + x * 4
             dst.set_u8(doff, ar / div)
             dst.set_u8(doff + 1, ag / div)
             dst.set_u8(doff + 2, ab / div)
             dst.set_u8(doff + 3, aa / div)
-            let l = clamp_i(x - rad, 0, w - 1)
+            const l = clamp_i(x - rad, 0, w - 1)
             let r = clamp_i(x + rad + 1, 0, w - 1)
-            let loff = row_off + l * 4
-            let roff = row_off + r * 4
+            const loff = row_off + l * 4
+            const roff = row_off + r * 4
             ar = ar + src.at(roff) - src.at(loff)
             ag = ag + src.at(roff + 1) - src.at(loff + 1)
             ab = ab + src.at(roff + 2) - src.at(loff + 2)
@@ -50,38 +50,38 @@ fn box_blur_h(src: ByteBuf, dst: ByteBuf, w: i64, h: i64, rad: i64) {
     }
 }
 
-fn box_blur_v(src: ByteBuf, dst: ByteBuf, w: i64, h: i64, rad: i64) {
+function box_blur_v(src: ByteBuf, dst: ByteBuf, w: i64, h: i64, rad: i64) {
     if rad <= 0 { dst.copy_from(src); return }
-    let div = 2 * rad + 1
-    let stride = w * 4
-    let mut x: i64 = 0
+    const div = 2 * rad + 1
+    const stride = w * 4
+    let x: i64 = 0
     while x < w {
-        let xoff = x * 4
-        let mut ar: i64 = 0
-        let mut ag: i64 = 0
-        let mut ab: i64 = 0
-        let mut aa: i64 = 0
-        let mut k = -rad
+        const xoff = x * 4
+        let ar: i64 = 0
+        let ag: i64 = 0
+        let ab: i64 = 0
+        let aa: i64 = 0
+        let k = -rad
         while k <= rad {
-            let cy = clamp_i(k, 0, h - 1)
-            let off = cy * stride + xoff
+            const cy = clamp_i(k, 0, h - 1)
+            const off = cy * stride + xoff
             ar = ar + src.at(off)
             ag = ag + src.at(off + 1)
             ab = ab + src.at(off + 2)
             aa = aa + src.at(off + 3)
             k = k + 1
         }
-        let mut y: i64 = 0
+        let y: i64 = 0
         while y < h {
-            let doff = y * stride + xoff
+            const doff = y * stride + xoff
             dst.set_u8(doff, ar / div)
             dst.set_u8(doff + 1, ag / div)
             dst.set_u8(doff + 2, ab / div)
             dst.set_u8(doff + 3, aa / div)
-            let t = clamp_i(y - rad, 0, h - 1)
+            const t = clamp_i(y - rad, 0, h - 1)
             let b = clamp_i(y + rad + 1, 0, h - 1)
-            let toff = t * stride + xoff
-            let boff = b * stride + xoff
+            const toff = t * stride + xoff
+            const boff = b * stride + xoff
             ar = ar + src.at(boff) - src.at(toff)
             ag = ag + src.at(boff + 1) - src.at(toff + 1)
             ab = ab + src.at(boff + 2) - src.at(toff + 2)
@@ -93,11 +93,11 @@ fn box_blur_v(src: ByteBuf, dst: ByteBuf, w: i64, h: i64, rad: i64) {
 }
 
 /// Kovesi 3-pass separable box blur approximating true Gaussian `sigma` in pure Arca.
-export fn blur_pixmap(pm: Pixmap, sigma: f64) {
+export function blur_pixmap(pm: Pixmap, sigma: f64) {
     if sigma < 0.35 || pm.width <= 0 || pm.height <= 0 { return }
-    let rad = clamp_i(to_i64(f_round(sigma)), 1, 64)
-    let tmp = ByteBuf.alloc_zero(pm.width * pm.height * 4)
-    let mut pass: i64 = 0
+    const rad = clamp_i(to_i64(f_round(sigma)), 1, 64)
+    const tmp = ByteBuf.alloc_zero(pm.width * pm.height * 4)
+    let pass: i64 = 0
     while pass < 3 {
         box_blur_h(pm.data, tmp, pm.width, pm.height, rad)
         box_blur_v(tmp, pm.data, pm.width, pm.height, rad)
@@ -107,22 +107,22 @@ export fn blur_pixmap(pm: Pixmap, sigma: f64) {
 }
 
 /// Apply CSS-style brightness / contrast / saturate / grayscale / invert color filter to `Pixmap`.
-export fn color_filter_pixmap(pm: Pixmap, brightness: f64, contrast: f64, saturate: f64, grayscale: f64, invert: f64) {
-    let n = pm.width * pm.height
-    let gs = clamp_f(grayscale, 0.0, 1.0)
-    let inv = clamp_f(invert, 0.0, 1.0)
-    let mut i: i64 = 0
+export function color_filter_pixmap(pm: Pixmap, brightness: f64, contrast: f64, saturate: f64, grayscale: f64, invert: f64) {
+    const n = pm.width * pm.height
+    const gs = clamp_f(grayscale, 0.0, 1.0)
+    const inv = clamp_f(invert, 0.0, 1.0)
+    let i: i64 = 0
     while i < n {
-        let off = i * 4
-        let a = pm.data.at(off + 3)
+        const off = i * 4
+        const a = pm.data.at(off + 3)
         if a > 0 {
-            let mut r = to_f64(unpremul_channel(pm.data.at(off), a)) / 255.0
-            let mut g = to_f64(unpremul_channel(pm.data.at(off + 1), a)) / 255.0
-            let mut b = to_f64(unpremul_channel(pm.data.at(off + 2), a)) / 255.0
+            let r = to_f64(unpremul_channel(pm.data.at(off), a)) / 255.0
+            let g = to_f64(unpremul_channel(pm.data.at(off + 1), a)) / 255.0
+            let b = to_f64(unpremul_channel(pm.data.at(off + 2), a)) / 255.0
             r = (r * brightness - 0.5) * contrast + 0.5
             g = (g * brightness - 0.5) * contrast + 0.5
             b = (b * brightness - 0.5) * contrast + 0.5
-            let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
             if saturate != 1.0 {
                 r = lum + (r - lum) * saturate
                 g = lum + (g - lum) * saturate
@@ -138,9 +138,9 @@ export fn color_filter_pixmap(pm: Pixmap, brightness: f64, contrast: f64, satura
                 g = g * (1.0 - inv) + (1.0 - g) * inv
                 b = b * (1.0 - inv) + (1.0 - b) * inv
             }
-            let ri = premul_channel(clamp_byte_i(to_i64(f_round(r * 255.0))), a)
-            let gi = premul_channel(clamp_byte_i(to_i64(f_round(g * 255.0))), a)
-            let bi = premul_channel(clamp_byte_i(to_i64(f_round(b * 255.0))), a)
+            const ri = premul_channel(clamp_byte_i(to_i64(f_round(r * 255.0))), a)
+            const gi = premul_channel(clamp_byte_i(to_i64(f_round(g * 255.0))), a)
+            const bi = premul_channel(clamp_byte_i(to_i64(f_round(b * 255.0))), a)
             pm.data.set_u8(off, ri)
             pm.data.set_u8(off + 1, gi)
             pm.data.set_u8(off + 2, bi)
@@ -149,69 +149,69 @@ export fn color_filter_pixmap(pm: Pixmap, brightness: f64, contrast: f64, satura
     }
 }
 
-fn sdf_rrect_f(px: f64, py: f64, cx: f64, cy: f64, hw: f64, hh: f64, r: f64) -> f64 {
-    let qx = f_abs(px - cx) - (hw - r)
-    let qy = f_abs(py - cy) - (hh - r)
-    let ox = if qx > 0.0 { qx } else { 0.0 }
-    let oy = if qy > 0.0 { qy } else { 0.0 }
-    let inside = if qx > qy { qx } else { qy }
-    let ins_c = if inside > 0.0 { 0.0 } else { inside }
+function sdf_rrect_f(px: f64, py: f64, cx: f64, cy: f64, hw: f64, hh: f64, r: f64): f64 {
+    const qx = f_abs(px - cx) - (hw - r)
+    const qy = f_abs(py - cy) - (hh - r)
+    const ox = if qx > 0.0 { qx } else { 0.0 }
+    const oy = if qy > 0.0 { qy } else { 0.0 }
+    const inside = if qx > qy { qx } else { qy }
+    const ins_c = if inside > 0.0 { 0.0 } else { inside }
     return f_sqrt(ox * ox + oy * oy) + ins_c - r
 }
 
 /// Renders a soft outer CSS `box-shadow` (cut out cleanly under the rounded element border-box).
-export fn draw_box_shadow_rrect(pm: Pixmap, x: f64, y: f64, w: f64, h: f64, radius: f64, ox: f64, oy: f64, blur: f64, spread: f64, straight_rgba: i64) {
+export function draw_box_shadow_rrect(pm: Pixmap, x: f64, y: f64, w: f64, h: f64, radius: f64, ox: f64, oy: f64, blur: f64, spread: f64, straight_rgba: i64) {
     if w <= 0.0 || h <= 0.0 { return }
-    let sr = unpack_r(straight_rgba)
-    let sg = unpack_g(straight_rgba)
-    let sb = unpack_b(straight_rgba)
-    let sa0 = unpack_a(straight_rgba)
+    const sr = unpack_r(straight_rgba)
+    const sg = unpack_g(straight_rgba)
+    const sb = unpack_b(straight_rgba)
+    const sa0 = unpack_a(straight_rgba)
     if sa0 <= 0 { return }
 
-    let sig = if blur * 0.5 > 0.5 { blur * 0.5 } else { 0.5 }
-    let pad = f_ceil(sig * 3.0)
-    let sx0 = x + ox - spread
-    let sy0 = y + oy - spread
-    let sw = w + spread * 2.0
-    let sh = h + spread * 2.0
-    let rs = clamp_f(radius + spread, 0.0, (if sw < sh { sw } else { sh }) * 0.5)
-    let scx = sx0 + sw * 0.5
-    let scy = sy0 + sh * 0.5
-    let shw = sw * 0.5
-    let shh = sh * 0.5
+    const sig = if blur * 0.5 > 0.5 { blur * 0.5 } else { 0.5 }
+    const pad = f_ceil(sig * 3.0)
+    const sx0 = x + ox - spread
+    const sy0 = y + oy - spread
+    const sw = w + spread * 2.0
+    const sh = h + spread * 2.0
+    const rs = clamp_f(radius + spread, 0.0, (if sw < sh { sw } else { sh }) * 0.5)
+    const scx = sx0 + sw * 0.5
+    const scy = sy0 + sh * 0.5
+    const shw = sw * 0.5
+    const shh = sh * 0.5
 
-    let card_r = clamp_f(radius, 0.0, (if w < h { w } else { h }) * 0.5)
-    let ccx = x + w * 0.5
-    let ccy = y + h * 0.5
-    let chw = w * 0.5
-    let chh = h * 0.5
+    const card_r = clamp_f(radius, 0.0, (if w < h { w } else { h }) * 0.5)
+    const ccx = x + w * 0.5
+    const ccy = y + h * 0.5
+    const chw = w * 0.5
+    const chh = h * 0.5
 
-    let ix0 = clamp_i(to_i64(f_floor(sx0 - pad)), 0, pm.width)
-    let iy0 = clamp_i(to_i64(f_floor(sy0 - pad)), 0, pm.height)
-    let ix1 = clamp_i(to_i64(f_ceil(sx0 + sw + pad)), 0, pm.width)
-    let iy1 = clamp_i(to_i64(f_ceil(sy0 + sh + pad)), 0, pm.height)
+    const ix0 = clamp_i(to_i64(f_floor(sx0 - pad)), 0, pm.width)
+    const iy0 = clamp_i(to_i64(f_floor(sy0 - pad)), 0, pm.height)
+    const ix1 = clamp_i(to_i64(f_ceil(sx0 + sw + pad)), 0, pm.width)
+    const iy1 = clamp_i(to_i64(f_ceil(sy0 + sh + pad)), 0, pm.height)
 
-    let mut py = iy0
+    let py = iy0
     while py < iy1 {
-        let mut px = ix0
+        let px = ix0
         while px < ix1 {
-            let fx = to_f64(px) + 0.5
-            let fy = to_f64(py) + 0.5
-            let dc = sdf_rrect_f(fx, fy, ccx, ccy, chw, chh, card_r)
+            const fx = to_f64(px) + 0.5
+            const fy = to_f64(py) + 0.5
+            const dc = sdf_rrect_f(fx, fy, ccx, ccy, chw, chh, card_r)
             if dc > -0.5 {
-                let d = sdf_rrect_f(fx, fy, scx, scy, shw, shh, rs)
+                const d = sdf_rrect_f(fx, fy, scx, scy, shw, shh, rs)
                 if d < pad {
                     // Fast smoothstep approximation to Gaussian 0.5 * erfc(d / (sig * sqrt(2)))
-                    let t = clamp_f((pad - d) / (2.0 * pad), 0.0, 1.0)
-                    let mut fall = t * t * (3.0 - 2.0 * t)
+                    const t = clamp_f((pad - d) / (2.0 * pad), 0.0, 1.0)
+                    let fall = t * t * (3.0 - 2.0 * t)
                     if dc < 0.5 {
                         fall = fall * clamp_f(dc + 0.5, 0.0, 1.0)
                     }
-                    let ea = clamp_i(to_i64(f_round(to_f64(sa0) * fall)), 0, 255)
+                    const ea = clamp_i(to_i64(f_round(to_f64(sa0) * fall)), 0, 255)
                     if ea > 0 {
-                        let pr = premul_channel(sr, ea)
-                        let pg = premul_channel(sg, ea)
-                        let pb = premul_channel(sb, ea)
+                        const pr = premul_channel(sr, ea)
+                        const pg = premul_channel(sg, ea)
+                        const pb = premul_channel(sb, ea)
                         blend_premul_px(pm, px, py, pr, pg, pb, ea, 0)
                     }
                 }

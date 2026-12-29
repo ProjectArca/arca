@@ -39,7 +39,7 @@ export struct Paint {
     anti_alias: bool
 }
 
-export fn paint_color(straight_rgba: i64) -> Paint {
+export function paint_color(straight_rgba: i64): Paint {
     return Paint {
         shader: shader_solid(straight_rgba),
         blend_mode: 0,
@@ -48,7 +48,7 @@ export fn paint_color(straight_rgba: i64) -> Paint {
     }
 }
 
-export fn paint_shader(sh: Shader, alpha: f64, blend_mode: i64) -> Paint {
+export function paint_shader(sh: Shader, alpha: f64, blend_mode: i64): Paint {
     return Paint {
         shader: sh,
         blend_mode: blend_mode,
@@ -71,7 +71,7 @@ export struct Canvas {
     stack: List<StateFrame>
 }
 
-export fn canvas_new(w: i64, h: i64) -> Canvas {
+export function canvas_new(w: i64, h: i64): Canvas {
     return Canvas {
         pm: pixmap_new(w, h),
         ts: ts_identity(),
@@ -81,7 +81,7 @@ export fn canvas_new(w: i64, h: i64) -> Canvas {
     }
 }
 
-export fn canvas_from_pixmap(pm: Pixmap) -> Canvas {
+export function canvas_from_pixmap(pm: Pixmap): Canvas {
     return Canvas {
         pm: pm,
         ts: ts_identity(),
@@ -91,41 +91,41 @@ export fn canvas_from_pixmap(pm: Pixmap) -> Canvas {
     }
 }
 
-export fn canvas_save(c: Canvas) {
-    let cm = if c.has_clip { mask_clone(c.clip_mask) } else { mask_new(1, 1) }
+export function canvas_save(c: Canvas) {
+    const cm = if c.has_clip { mask_clone(c.clip_mask) } else { mask_new(1, 1) }
     c.stack.push(StateFrame { ts: c.ts, has_clip: c.has_clip, clip_mask: cm })
 }
 
-export fn canvas_restore(c: Canvas) -> Canvas {
-    let n = c.stack.len()
+export function canvas_restore(c: Canvas): Canvas {
+    const n = c.stack.len()
     if n <= 0 { return c }
-    let fr = c.stack.get(n - 1)
-    let _popped = c.stack.pop()
+    const fr = c.stack.get(n - 1)
+    const _popped = c.stack.pop()
     return Canvas { pm: c.pm, ts: fr.ts, has_clip: fr.has_clip, clip_mask: fr.clip_mask, stack: c.stack }
 }
 
-export fn canvas_translate(c: Canvas, tx: f64, ty: f64) -> Canvas {
+export function canvas_translate(c: Canvas, tx: f64, ty: f64): Canvas {
     return Canvas { pm: c.pm, ts: ts_concat(c.ts, ts_translate(tx, ty)), has_clip: c.has_clip, clip_mask: c.clip_mask, stack: c.stack }
 }
 
-export fn canvas_scale(c: Canvas, sx: f64, sy: f64) -> Canvas {
+export function canvas_scale(c: Canvas, sx: f64, sy: f64): Canvas {
     return Canvas { pm: c.pm, ts: ts_concat(c.ts, ts_scale(sx, sy)), has_clip: c.has_clip, clip_mask: c.clip_mask, stack: c.stack }
 }
 
-export fn canvas_rotate(c: Canvas, rad: f64) -> Canvas {
+export function canvas_rotate(c: Canvas, rad: f64): Canvas {
     return Canvas { pm: c.pm, ts: ts_concat(c.ts, ts_rotate(rad)), has_clip: c.has_clip, clip_mask: c.clip_mask, stack: c.stack }
 }
 
-export fn canvas_concat(c: Canvas, t: Transform) -> Canvas {
+export function canvas_concat(c: Canvas, t: Transform): Canvas {
     return Canvas { pm: c.pm, ts: ts_concat(c.ts, t), has_clip: c.has_clip, clip_mask: c.clip_mask, stack: c.stack }
 }
 
-export fn canvas_clear(c: Canvas, straight_rgba: i64) {
+export function canvas_clear(c: Canvas, straight_rgba: i64) {
     pixmap_clear(c.pm, straight_rgba)
 }
 
-export fn canvas_clip_path(c: Canvas, path: Path, fill_rule: i64) -> Canvas {
-    let next = mask_new(c.pm.width, c.pm.height)
+export function canvas_clip_path(c: Canvas, path: Path, fill_rule: i64): Canvas {
+    const next = mask_new(c.pm.width, c.pm.height)
     rasterize_path_mask(next, path, c.ts, fill_rule)
     if c.has_clip {
         mask_intersect(next, c.clip_mask)
@@ -133,64 +133,64 @@ export fn canvas_clip_path(c: Canvas, path: Path, fill_rule: i64) -> Canvas {
     return Canvas { pm: c.pm, ts: c.ts, has_clip: true, clip_mask: next, stack: c.stack }
 }
 
-export fn canvas_clip_rect(c: Canvas, x: f64, y: f64, w: f64, h: f64) -> Canvas {
-    let p = path_new()
+export function canvas_clip_rect(c: Canvas, x: f64, y: f64, w: f64, h: f64): Canvas {
+    const p = path_new()
     path_push_rect(p, x, y, w, h)
     return canvas_clip_path(c, p, 0)
 }
 
-export fn canvas_fill_path(c: Canvas, path: Path, fill_rule: i64, paint: Paint) {
+export function canvas_fill_path(c: Canvas, path: Path, fill_rule: i64, paint: Paint) {
     fill_path_to_pixmap(c.pm, path, c.ts, fill_rule, paint.shader, paint.alpha, paint.blend_mode, c.has_clip, c.clip_mask)
 }
 
-export fn canvas_stroke_path(c: Canvas, path: Path, st: Stroke, paint: Paint) {
-    let outline = stroke_to_path(path, st)
+export function canvas_stroke_path(c: Canvas, path: Path, st: Stroke, paint: Paint) {
+    const outline = stroke_to_path(path, st)
     fill_path_to_pixmap(c.pm, outline, c.ts, 0, paint.shader, paint.alpha, paint.blend_mode, c.has_clip, c.clip_mask)
 }
 
-export fn canvas_fill_rect(c: Canvas, x: f64, y: f64, w: f64, h: f64, paint: Paint) {
-    let p = path_new()
+export function canvas_fill_rect(c: Canvas, x: f64, y: f64, w: f64, h: f64, paint: Paint) {
+    const p = path_new()
     path_push_rect(p, x, y, w, h)
     canvas_fill_path(c, p, 0, paint)
 }
 
-export fn canvas_fill_rrect(c: Canvas, x: f64, y: f64, w: f64, h: f64, r: f64, paint: Paint) {
-    let p = path_new()
+export function canvas_fill_rrect(c: Canvas, x: f64, y: f64, w: f64, h: f64, r: f64, paint: Paint) {
+    const p = path_new()
     path_push_rrect(p, x, y, w, h, r)
     canvas_fill_path(c, p, 0, paint)
 }
 
-export fn canvas_stroke_rrect(c: Canvas, x: f64, y: f64, w: f64, h: f64, r: f64, sw: f64, paint: Paint) {
-    let p = path_new()
+export function canvas_stroke_rrect(c: Canvas, x: f64, y: f64, w: f64, h: f64, r: f64, sw: f64, paint: Paint) {
+    const p = path_new()
     path_push_rrect(p, x, y, w, h, r)
     canvas_stroke_path(c, p, stroke_default(sw), paint)
 }
 
-export fn canvas_fill_circle(c: Canvas, cx: f64, cy: f64, r: f64, paint: Paint) {
-    let p = path_new()
+export function canvas_fill_circle(c: Canvas, cx: f64, cy: f64, r: f64, paint: Paint) {
+    const p = path_new()
     path_push_circle(p, cx, cy, r)
     canvas_fill_path(c, p, 0, paint)
 }
 
-export fn canvas_stroke_circle(c: Canvas, cx: f64, cy: f64, r: f64, sw: f64, paint: Paint) {
-    let p = path_new()
+export function canvas_stroke_circle(c: Canvas, cx: f64, cy: f64, r: f64, sw: f64, paint: Paint) {
+    const p = path_new()
     path_push_circle(p, cx, cy, r)
     canvas_stroke_path(c, p, stroke_default(sw), paint)
 }
 
-export fn canvas_draw_line(c: Canvas, x0: f64, y0: f64, x1: f64, y1: f64, st: Stroke, paint: Paint) {
-    let p = path_new()
+export function canvas_draw_line(c: Canvas, x0: f64, y0: f64, x1: f64, y1: f64, st: Stroke, paint: Paint) {
+    const p = path_new()
     path_move_to(p, x0, y0)
     path_line_to(p, x1, y1)
     canvas_stroke_path(c, p, st, paint)
 }
 
-export fn canvas_draw_pixmap(c: Canvas, src: Pixmap, dx: f64, dy: f64, alpha: f64, blend_mode: i64) {
-    let paint = paint_shader(shader_pattern(src, dx, dy, 0), alpha, blend_mode)
+export function canvas_draw_pixmap(c: Canvas, src: Pixmap, dx: f64, dy: f64, alpha: f64, blend_mode: i64) {
+    const paint = paint_shader(shader_pattern(src, dx, dy, 0), alpha, blend_mode)
     canvas_fill_rect(c, dx, dy, to_f64(src.width), to_f64(src.height), paint)
 }
 
-export fn canvas_draw_ttf_text(c: Canvas, font: TtfFont, text: string, x: f64, baseline_y: f64, px_size: f64, letter_spacing: f64, paint: Paint) {
-    let p = ttf_text_to_path(font, text, x, baseline_y, px_size, letter_spacing)
+export function canvas_draw_ttf_text(c: Canvas, font: TtfFont, text: string, x: f64, baseline_y: f64, px_size: f64, letter_spacing: f64, paint: Paint) {
+    const p = ttf_text_to_path(font, text, x, baseline_y, px_size, letter_spacing)
     canvas_fill_path(c, p, 0, paint)
 }

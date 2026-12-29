@@ -78,15 +78,15 @@ impl CodeGenerator {
                 };
                 self.emit_ln(&format!("{} = {}((double)({}));", tn, math_fn, x));
             }
-            "arca_alloc" => {
+            "arca_alloc" | "arca_lin_alloc" => {
                 let n = self.arg_or(args, 0, "0");
                 if target.is_some() { self.emit_ln(&format!("{} = arca_lin_alloc((int64_t)({}));", tn, n)); }
                 else { self.emit_ln(&format!("(void)arca_lin_alloc((int64_t)({}));", n)); }
             }
-            "arca_arena_mark" => {
+            "arca_arena_mark" | "arca_lin_mark" => {
                 if target.is_some() { self.emit_ln(&format!("{} = arca_lin_mark();", tn)); }
             }
-            "arca_arena_reset" => {
+            "arca_arena_reset" | "arca_lin_reset" => {
                 let m = self.arg_or(args, 0, "0");
                 self.emit_ln(&format!("arca_lin_reset((int64_t)({}));", m));
             }
@@ -95,27 +95,61 @@ impl CodeGenerator {
             }
             "arca_mem_zero" => {
                 let (p, n) = (self.arg_or(args, 0, "0"), self.arg_or(args, 1, "0"));
-                self.emit_ln(&format!("arca_mem_zero((int64_t)({}), (int64_t)({}));", p, n));
+                self.emit_ln(&format!("memset((void*)(uintptr_t)({}), 0, (size_t)({}));", p, n));
             }
             "arca_mem_copy" => {
                 let (d, s, n) = (self.arg_or(args, 0, "0"), self.arg_or(args, 1, "0"), self.arg_or(args, 2, "0"));
-                self.emit_ln(&format!("arca_mem_copy((int64_t)({}), (int64_t)({}), (int64_t)({}));", d, s, n));
+                self.emit_ln(&format!("memmove((void*)(uintptr_t)({}), (const void*)(uintptr_t)({}), (size_t)({}));", d, s, n));
             }
-            "arca_mem_store_f32" | "arca_mem_store_f64" => {
+            "arca_mem_store_f32" => {
                 let (p, v) = (self.arg_or(args, 0, "0"), self.arg_or(args, 1, "0.0"));
-                self.emit_ln(&format!("{}((int64_t)({}), (double)({}));", fn_name, p, v));
+                self.emit_ln(&format!("{{ float _mv = (float)({}); memcpy((void*)(uintptr_t)({}), &_mv, sizeof(float)); }}", v, p));
             }
-            "arca_mem_load_f32" | "arca_mem_load_f64" => {
+            "arca_mem_load_f32" => {
                 let p = self.arg_or(args, 0, "0");
-                if target.is_some() { self.emit_ln(&format!("{} = {}((int64_t)({}));", tn, fn_name, p)); }
+                if target.is_some() {
+                    self.emit_ln(&format!("{{ float _mv = 0.0f; memcpy(&_mv, (const void*)(uintptr_t)({}), sizeof(float)); {} = (double)_mv; }}", p, tn));
+                }
             }
-            "arca_mem_store_i32" | "arca_mem_store_u32" | "arca_mem_store_u8" => {
+            "arca_mem_store_f64" => {
+                let (p, v) = (self.arg_or(args, 0, "0"), self.arg_or(args, 1, "0.0"));
+                self.emit_ln(&format!("{{ double _mv = (double)({}); memcpy((void*)(uintptr_t)({}), &_mv, sizeof(double)); }}", v, p));
+            }
+            "arca_mem_load_f64" => {
+                let p = self.arg_or(args, 0, "0");
+                if target.is_some() {
+                    self.emit_ln(&format!("{{ double _mv = 0.0; memcpy(&_mv, (const void*)(uintptr_t)({}), sizeof(double)); {} = _mv; }}", p, tn));
+                }
+            }
+            "arca_mem_store_i32" => {
                 let (p, v) = (self.arg_or(args, 0, "0"), self.arg_or(args, 1, "0"));
-                self.emit_ln(&format!("{}((int64_t)({}), (int64_t)({}));", fn_name, p, v));
+                self.emit_ln(&format!("{{ int32_t _mv = (int32_t)({}); memcpy((void*)(uintptr_t)({}), &_mv, sizeof(int32_t)); }}", v, p));
             }
-            "arca_mem_load_i32" | "arca_mem_load_u32" | "arca_mem_load_u8" => {
+            "arca_mem_load_i32" => {
                 let p = self.arg_or(args, 0, "0");
-                if target.is_some() { self.emit_ln(&format!("{} = {}((int64_t)({}));", tn, fn_name, p)); }
+                if target.is_some() {
+                    self.emit_ln(&format!("{{ int32_t _mv = 0; memcpy(&_mv, (const void*)(uintptr_t)({}), sizeof(int32_t)); {} = (int64_t)_mv; }}", p, tn));
+                }
+            }
+            "arca_mem_store_u32" => {
+                let (p, v) = (self.arg_or(args, 0, "0"), self.arg_or(args, 1, "0"));
+                self.emit_ln(&format!("{{ uint32_t _mv = (uint32_t)({}); memcpy((void*)(uintptr_t)({}), &_mv, sizeof(uint32_t)); }}", v, p));
+            }
+            "arca_mem_load_u32" => {
+                let p = self.arg_or(args, 0, "0");
+                if target.is_some() {
+                    self.emit_ln(&format!("{{ uint32_t _mv = 0; memcpy(&_mv, (const void*)(uintptr_t)({}), sizeof(uint32_t)); {} = (int64_t)_mv; }}", p, tn));
+                }
+            }
+            "arca_mem_store_u8" => {
+                let (p, v) = (self.arg_or(args, 0, "0"), self.arg_or(args, 1, "0"));
+                self.emit_ln(&format!("*((uint8_t*)(uintptr_t)({})) = (uint8_t)(({}) & 0xFF);", p, v));
+            }
+            "arca_mem_load_u8" => {
+                let p = self.arg_or(args, 0, "0");
+                if target.is_some() {
+                    self.emit_ln(&format!("{} = (int64_t)(*((const uint8_t*)(uintptr_t)({})));", tn, p));
+                }
             }
             "arca_f32_bits" => {
                 let v = self.arg_or(args, 0, "0.0");

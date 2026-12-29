@@ -7,23 +7,23 @@ import { clamp_f, clamp_i, two_pi, pi } from "./geom"
 import { Pixmap, premul_channel, pixmap_get_premul_rgba } from "./pixmap"
 
 // Shader kind constants
-export fn shader_kind_solid() -> i64 { return 0 }
-export fn shader_kind_linear() -> i64 { return 1 }
-export fn shader_kind_radial() -> i64 { return 2 }
-export fn shader_kind_sweep() -> i64 { return 3 }
-export fn shader_kind_pattern() -> i64 { return 4 }
+export function shader_kind_solid(): i64 { return 0 }
+export function shader_kind_linear(): i64 { return 1 }
+export function shader_kind_radial(): i64 { return 2 }
+export function shader_kind_sweep(): i64 { return 3 }
+export function shader_kind_pattern(): i64 { return 4 }
 
 // TileMode constants
-export fn tile_clamp() -> i64 { return 0 }
-export fn tile_repeat() -> i64 { return 1 }
-export fn tile_mirror() -> i64 { return 2 }
+export function tile_clamp(): i64 { return 0 }
+export function tile_repeat(): i64 { return 1 }
+export function tile_mirror(): i64 { return 2 }
 
 export struct GradStop {
     pos: f64,
     rgba: i64 // straight 0xRRGGBBAA
 }
 
-export fn grad_stop(pos: f64, rgba: i64) -> GradStop {
+export function grad_stop(pos: f64, rgba: i64): GradStop {
     return GradStop { pos: clamp_f(pos, 0.0, 1.0), rgba: rgba }
 }
 
@@ -43,38 +43,38 @@ export struct Shader {
     pattern: Pixmap
 }
 
-fn dummy_buf() -> ByteBuf {
+function dummy_buf(): ByteBuf {
     return ByteBuf.alloc_zero(0)
 }
 
-fn eval_stops_premul(stops: List<GradStop>, t: f64) -> i64 {
-    let n = stops.len()
+function eval_stops_premul(stops: List<GradStop>, t: f64): i64 {
+    const n = stops.len()
     if n == 0 { return 0 }
-    let s0 = stops.get(0)
+    const s0 = stops.get(0)
     if t <= s0.pos || n == 1 {
-        let a = unpack_a(s0.rgba)
+        const a = unpack_a(s0.rgba)
         return pack_rgba(premul_channel(unpack_r(s0.rgba), a), premul_channel(unpack_g(s0.rgba), a), premul_channel(unpack_b(s0.rgba), a), a)
     }
-    let sl = stops.get(n - 1)
+    const sl = stops.get(n - 1)
     if t >= sl.pos {
-        let a = unpack_a(sl.rgba)
+        const a = unpack_a(sl.rgba)
         return pack_rgba(premul_channel(unpack_r(sl.rgba), a), premul_channel(unpack_g(sl.rgba), a), premul_channel(unpack_b(sl.rgba), a), a)
     }
-    let mut i: i64 = 0
+    let i: i64 = 0
     while i + 1 < n {
-        let a = stops.get(i)
-        let b = stops.get(i + 1)
+        const a = stops.get(i)
+        const b = stops.get(i + 1)
         if t >= a.pos && t <= b.pos {
-            let span = b.pos - a.pos
-            let f = if span > 0.0000001 { (t - a.pos) / span } else { 0.0 }
-            let aa = to_f64(unpack_a(a.rgba))
-            let ba = to_f64(unpack_a(b.rgba))
-            let ar = to_f64(premul_channel(unpack_r(a.rgba), unpack_a(a.rgba)))
-            let ag = to_f64(premul_channel(unpack_g(a.rgba), unpack_a(a.rgba)))
-            let ab = to_f64(premul_channel(unpack_b(a.rgba), unpack_a(a.rgba)))
-            let br = to_f64(premul_channel(unpack_r(b.rgba), unpack_a(b.rgba)))
-            let bg = to_f64(premul_channel(unpack_g(b.rgba), unpack_a(b.rgba)))
-            let bb = to_f64(premul_channel(unpack_b(b.rgba), unpack_a(b.rgba)))
+            const span = b.pos - a.pos
+            const f = if span > 0.0000001 { (t - a.pos) / span } else { 0.0 }
+            const aa = to_f64(unpack_a(a.rgba))
+            const ba = to_f64(unpack_a(b.rgba))
+            const ar = to_f64(premul_channel(unpack_r(a.rgba), unpack_a(a.rgba)))
+            const ag = to_f64(premul_channel(unpack_g(a.rgba), unpack_a(a.rgba)))
+            const ab = to_f64(premul_channel(unpack_b(a.rgba), unpack_a(a.rgba)))
+            const br = to_f64(premul_channel(unpack_r(b.rgba), unpack_a(b.rgba)))
+            const bg = to_f64(premul_channel(unpack_g(b.rgba), unpack_a(b.rgba)))
+            const bb = to_f64(premul_channel(unpack_b(b.rgba), unpack_a(b.rgba)))
             return pack_rgba(
                 to_i64(f_round(ar + (br - ar) * f)),
                 to_i64(f_round(ag + (bg - ag) * f)),
@@ -87,9 +87,9 @@ fn eval_stops_premul(stops: List<GradStop>, t: f64) -> i64 {
     return 0
 }
 
-fn build_lut(stops: List<GradStop>) -> List<i64> {
-    let lut = List<i64>.new()
-    let mut i: i64 = 0
+function build_lut(stops: List<GradStop>): List<i64> {
+    const lut = List<i64>.new()
+    let i: i64 = 0
     while i < 256 {
         lut.push(eval_stops_premul(stops, to_f64(i) / 255.0))
         i = i + 1
@@ -97,23 +97,23 @@ fn build_lut(stops: List<GradStop>) -> List<i64> {
     return lut
 }
 
-fn apply_tile(t: f64, mode: i64) -> f64 {
+function apply_tile(t: f64, mode: i64): f64 {
     if mode == 1 { // Repeat
-        let mut v = t - f_floor(t)
+        let v = t - f_floor(t)
         if v < 0.0 { v = v + 1.0 }
         return v
     }
     if mode == 2 { // Mirror
-        let m = t - 2.0 * f_floor(t * 0.5)
+        const m = t - 2.0 * f_floor(t * 0.5)
         if m > 1.0 { return 2.0 - m }
         return m
     }
     return clamp_f(t, 0.0, 1.0)
 }
 
-export fn shader_solid(straight_rgba: i64) -> Shader {
-    let a = unpack_a(straight_rgba)
-    let pm_c = pack_rgba(
+export function shader_solid(straight_rgba: i64): Shader {
+    const a = unpack_a(straight_rgba)
+    const pm_c = pack_rgba(
         premul_channel(unpack_r(straight_rgba), a),
         premul_channel(unpack_g(straight_rgba), a),
         premul_channel(unpack_b(straight_rgba), a),
@@ -127,7 +127,7 @@ export fn shader_solid(straight_rgba: i64) -> Shader {
     }
 }
 
-export fn shader_linear_gradient(x0: f64, y0: f64, x1: f64, y1: f64, stops: List<GradStop>, tile_mode: i64) -> Shader {
+export function shader_linear_gradient(x0: f64, y0: f64, x1: f64, y1: f64, stops: List<GradStop>, tile_mode: i64): Shader {
     return Shader {
         kind: 1, solid_premul: 0,
         x0: x0, y0: y0, x1: x1, y1: y1, r0: 0.0, r1: 0.0,
@@ -136,7 +136,7 @@ export fn shader_linear_gradient(x0: f64, y0: f64, x1: f64, y1: f64, stops: List
     }
 }
 
-export fn shader_radial_gradient(cx: f64, cy: f64, rx: f64, ry: f64, stops: List<GradStop>, tile_mode: i64) -> Shader {
+export function shader_radial_gradient(cx: f64, cy: f64, rx: f64, ry: f64, stops: List<GradStop>, tile_mode: i64): Shader {
     return Shader {
         kind: 2, solid_premul: 0,
         x0: cx, y0: cy, x1: 0.0, y1: 0.0,
@@ -148,7 +148,7 @@ export fn shader_radial_gradient(cx: f64, cy: f64, rx: f64, ry: f64, stops: List
 }
 
 /// Conic / sweep gradient centered at `(cx, cy)` starting at `start_deg` (0° = top, clockwise).
-export fn shader_sweep_gradient(cx: f64, cy: f64, start_deg: f64, stops: List<GradStop>, tile_mode: i64) -> Shader {
+export function shader_sweep_gradient(cx: f64, cy: f64, start_deg: f64, stops: List<GradStop>, tile_mode: i64): Shader {
     return Shader {
         kind: 3, solid_premul: 0,
         x0: cx, y0: cy, x1: 0.0, y1: 0.0, r0: 0.0, r1: 0.0,
@@ -158,7 +158,7 @@ export fn shader_sweep_gradient(cx: f64, cy: f64, start_deg: f64, stops: List<Gr
     }
 }
 
-export fn shader_pattern(pm: Pixmap, ox: f64, oy: f64, tile_mode: i64) -> Shader {
+export function shader_pattern(pm: Pixmap, ox: f64, oy: f64, tile_mode: i64): Shader {
     return Shader {
         kind: 4, solid_premul: 0,
         x0: ox, y0: oy, x1: 0.0, y1: 0.0, r0: 0.0, r1: 0.0,
@@ -168,37 +168,37 @@ export fn shader_pattern(pm: Pixmap, ox: f64, oy: f64, tile_mode: i64) -> Shader
 }
 
 /// Evaluates the shader at pixel center `(x, y)` returning premultiplied `0xRRGGBBAA`.
-export fn shader_sample(sh: Shader, x: f64, y: f64) -> i64 {
+export function shader_sample(sh: Shader, x: f64, y: f64): i64 {
     if sh.kind == 0 {
         return sh.solid_premul
     }
     if sh.kind == 1 { // Linear
-        let dx = sh.x1 - sh.x0
-        let dy = sh.y1 - sh.y0
-        let len2 = dx * dx + dy * dy
+        const dx = sh.x1 - sh.x0
+        const dy = sh.y1 - sh.y0
+        const len2 = dx * dx + dy * dy
         let raw_t = if len2 > 0.00000001 { ((x - sh.x0) * dx + (y - sh.y0) * dy) / len2 } else { 0.0 }
-        let t = apply_tile(raw_t, sh.tile_mode)
-        let idx = clamp_i(to_i64(f_round(t * 255.0)), 0, 255)
+        const t = apply_tile(raw_t, sh.tile_mode)
+        const idx = clamp_i(to_i64(f_round(t * 255.0)), 0, 255)
         return sh.lut.get(idx)
     }
     if sh.kind == 2 { // Radial
-        let nx = (x - sh.x0) / sh.r0
-        let ny = (y - sh.y0) / sh.r1
-        let t = apply_tile(f_sqrt(nx * nx + ny * ny), sh.tile_mode)
-        let idx = clamp_i(to_i64(f_round(t * 255.0)), 0, 255)
+        const nx = (x - sh.x0) / sh.r0
+        const ny = (y - sh.y0) / sh.r1
+        const t = apply_tile(f_sqrt(nx * nx + ny * ny), sh.tile_mode)
+        const idx = clamp_i(to_i64(f_round(t * 255.0)), 0, 255)
         return sh.lut.get(idx)
     }
     if sh.kind == 3 { // Sweep / conic
-        let ang = f_atan2(y - sh.y0, x - sh.x0) - sh.angle_rad
-        let mut raw_t = ang / two_pi()
+        const ang = f_atan2(y - sh.y0, x - sh.x0) - sh.angle_rad
+        let raw_t = ang / two_pi()
         raw_t = raw_t - f_floor(raw_t)
-        let t = apply_tile(raw_t, sh.tile_mode)
-        let idx = clamp_i(to_i64(f_round(t * 255.0)), 0, 255)
+        const t = apply_tile(raw_t, sh.tile_mode)
+        const idx = clamp_i(to_i64(f_round(t * 255.0)), 0, 255)
         return sh.lut.get(idx)
     }
     if sh.kind == 4 && sh.has_pattern && sh.pattern.width > 0 && sh.pattern.height > 0 {
-        let mut px = to_i64(f_floor(x - sh.x0))
-        let mut py = to_i64(f_floor(y - sh.y0))
+        let px = to_i64(f_floor(x - sh.x0))
+        let py = to_i64(f_floor(y - sh.y0))
         if sh.tile_mode == 1 {
             px = px % sh.pattern.width
             py = py % sh.pattern.height

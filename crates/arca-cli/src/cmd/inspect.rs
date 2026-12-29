@@ -176,15 +176,17 @@ TOPICS:
         "language" => {
             println!(
                 "{}",
-                r#"# Arca Language Quick Reference
-- Functions: `fn add(a: i32, b: i32) -> i32 { return a + b }`
-- Errors: `fn main() -> i32 ! string` with `?` propagation and `defer`
-- Mutability: `let x = 1` (immutable), `let mut y = 2` (mutable; `+=`, `-=`, `*=`, `/=`)
-- Templates: `` `hello ${name}` `` (auto-converts primitives)
-- Generics: `struct Box<T> { val: T }`, `fn id<T>(x: T) -> T { return x }`
-- Effects: `fn read_cfg() -> string needs { Fs } ! string`
-- Scoped services: `provide { MemFs } { ... }`
-- Derives: `@derive(Json, Eq, Show) struct User { id: i64, name: string }`
+                r#"# Arca Language Quick Reference (TS-Native Systems Syntax)
+- Functions: `function add(a: i32, b: i32): i32 { return a + b }`
+- Mutability: `const x = 1` (immutable), `let y = 2` (mutable; `++`, `--`, `+=`, `-=`, `*=`, `/=`)
+- Types: `i32`, `i64`, `u8`, `u32`, `u64`, `f32`, `f64` (`number`), `boolean`, `string`, `T | null`, `T[]`
+- Classes & Interfaces: `class User implements Show { id: i64; show(): string { return `${this.id}` } }`
+- Loops & Control: `for (let i = 0; i < n; i++)`, `for (const x of xs)`, `switch (x) { case 1: ... default: ... }`, `===`, `!==`
+- Errors: `function main(): i32 ! string` with `?` propagation, `fail`, and `defer`
+- Templates & Output: `console.log(`hello ${name}`)`
+- Capabilities: `@needs(Fs)` or `needs { Fs }`, scoped testing with `provide { MemFs } { ... }`
+- Derives: `@derive(Json, Eq, Show) class User { id: i64; name: string }`
+- Legacy migration: `arca fmt --migrate-ts <path>` converts `fn`/`let mut`/`->`/`none` to TS-native syntax
 "#
             );
         }
@@ -298,14 +300,22 @@ fn extract_symbols(file: &str, content: &str) -> Vec<SymbolEntry> {
             .or_else(|| line.strip_prefix("export "))
             .unwrap_or(line);
 
-        let parsed = if let Some(rest) = stripped.strip_prefix("fn ") {
+        let parsed = if let Some(rest) = stripped.strip_prefix("function ") {
+            extract_ident(rest).map(|n| ("fn", n))
+        } else if let Some(rest) = stripped.strip_prefix("extern function ") {
+            extract_ident(rest).map(|n| ("fn", n))
+        } else if let Some(rest) = stripped.strip_prefix("fn ") {
             extract_ident(rest).map(|n| ("fn", n))
         } else if let Some(rest) = stripped.strip_prefix("extern fn ") {
             extract_ident(rest).map(|n| ("fn", n))
+        } else if let Some(rest) = stripped.strip_prefix("class ") {
+            extract_ident(rest).map(|n| ("struct", n))
         } else if let Some(rest) = stripped.strip_prefix("struct ") {
             extract_ident(rest).map(|n| ("struct", n))
         } else if let Some(rest) = stripped.strip_prefix("enum ") {
             extract_ident(rest).map(|n| ("enum", n))
+        } else if let Some(rest) = stripped.strip_prefix("interface ") {
+            extract_ident(rest).map(|n| ("cap", n))
         } else if let Some(rest) = stripped.strip_prefix("capability ") {
             extract_ident(rest).map(|n| ("cap", n))
         } else if let Some(rest) = stripped.strip_prefix("service ") {

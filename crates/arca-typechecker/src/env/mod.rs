@@ -102,11 +102,11 @@ impl TypeEnv {
             "u32" => Type::Primitive(PrimitiveType::U32),
             "u64" => Type::Primitive(PrimitiveType::U64),
             "f32" => Type::Primitive(PrimitiveType::F32),
-            "f64" => Type::Primitive(PrimitiveType::F64),
-            "bool" => Type::Primitive(PrimitiveType::Bool),
+            "f64" | "number" => Type::Primitive(PrimitiveType::F64),
+            "bool" | "boolean" => Type::Primitive(PrimitiveType::Bool),
             "string" => Type::Primitive(PrimitiveType::String),
             "char" => Type::Primitive(PrimitiveType::Char),
-            "void" => Type::Primitive(PrimitiveType::Void),
+            "void" | "null" => Type::Primitive(PrimitiveType::Void),
             "Self" => {
                 if let Some(sname) = &self.current_struct {
                     self.structs.get(sname).cloned().unwrap_or(Type::Unknown)

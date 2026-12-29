@@ -56,7 +56,7 @@ export struct ReactPaintResult {
     content_h: f64
 }
 
-fn font_face_for(weight: i64, family: i64) -> i64 {
+function font_face_for(weight: i64, family: i64): i64 {
     if family == 2 { return 4 } // Monospace
     if weight >= 700 { return 3 } // Bold
     if weight >= 600 { return 2 } // Semibold
@@ -64,7 +64,7 @@ fn font_face_for(weight: i64, family: i64) -> i64 {
     return 0 // Regular
 }
 
-fn paint_boxes(
+function paint_boxes(
     win: i64,
     boxes: List<LayoutBox>,
     mx: f64,
@@ -72,22 +72,22 @@ fn paint_boxes(
     mouse_down: bool,
     theme: Theme,
     icon_lookup: (string) -> i64
-) -> i64 needs { Ui } {
-    let hover_id = react_hit_test(boxes, mx, my)
-    let n = boxes.len()
-    let mut i = 0
+): i64 needs { Ui } {
+    const hover_id = react_hit_test(boxes, mx, my)
+    const n = boxes.len()
+    let i = 0
     while i < n {
-        let b = boxes.get(i)
-        let node = el_get(b.el_id)
-        let tw = tw_effective(node.tw, node.class_name)
-        let is_hov = hit_rect(mx, my, b.x, b.y, b.w, b.h)
+        const b = boxes.get(i)
+        const node = el_get(b.el_id)
+        const tw = tw_effective(node.tw, node.class_name)
+        const is_hov = hit_rect(mx, my, b.x, b.y, b.w, b.h)
             && hit_rect(mx, my, b.clip_x, b.clip_y, b.clip_w, b.clip_h)
 
         if is_hov && tw.cursor > 0 {
             want_cursor(win, tw.cursor)
         }
 
-        let mut fill_code = tw.bg
+        let fill_code = tw.bg
         if node.active && tw.active_bg != 0 {
             fill_code = tw.active_bg
         } else if is_hov && mouse_down && tw.active_bg != 0 {
@@ -96,23 +96,23 @@ fn paint_boxes(
             fill_code = tw.hover_bg
         }
 
-        let mut border_code = tw.border_color
+        let border_code = tw.border_color
         if node.focused && tw.focus_border_color != 0 {
             border_code = tw.focus_border_color
         } else if is_hov && tw.hover_border_color != 0 {
             border_code = tw.hover_border_color
         }
 
-        let fill_rgba = tw_resolve_color(fill_code, theme)
-        let border_rgba = tw_resolve_color(border_code, theme)
-        let radius = tw.radius >= 0.0 ? (tw.radius > 9000.0 ? (b.h * 0.5) : tw.radius) : 0.0
-        let bw = tw.border_w > 0.0 ? tw.border_w : 0.0
+        const fill_rgba = tw_resolve_color(fill_code, theme)
+        const border_rgba = tw_resolve_color(border_code, theme)
+        const radius = tw.radius >= 0.0 ? (tw.radius > 9000.0 ? (b.h * 0.5) : tw.radius) : 0.0
+        const bw = tw.border_w > 0.0 ? tw.border_w : 0.0
 
         push_clip(win, b.clip_x, b.clip_y, b.clip_w, b.clip_h)
 
         // Subtle elevation shadow for floating panels / modals / context menus
         if tw.shadow > 0 {
-            let spread = to_f64(tw.shadow) * 2.5
+            const spread = to_f64(tw.shadow) * 2.5
             push_quad(win, b.x - spread * 0.4, b.y + spread * 0.8, b.w + spread * 0.8, b.h + spread * 0.6, radius + 2.0, 0x00000044)
         }
 
@@ -132,86 +132,86 @@ fn paint_boxes(
             if tw.border_right_w > 0.0 { push_quad(win, b.x + b.w - tw.border_right_w, b.y, tw.border_right_w, b.h, 0.0, border_rgba) }
         }
 
-        let txt_code = (is_hov && tw.hover_text_color != 0) ? tw.hover_text_color : tw.text_color
-        let txt_rgba = tw_resolve_color(txt_code != 0 ? txt_code : -15, theme)
-        let fs = tw.font_size > 0.0 ? tw.font_size : 13.0
-        let face = font_face_for(tw.font_weight, tw.font_family)
-        let pl = tw.pl >= 0.0 ? tw.pl : 0.0
-        let pt = tw.pt >= 0.0 ? tw.pt : 0.0
+        const txt_code = (is_hov && tw.hover_text_color != 0) ? tw.hover_text_color : tw.text_color
+        const txt_rgba = tw_resolve_color(txt_code != 0 ? txt_code : -15, theme)
+        const fs = tw.font_size > 0.0 ? tw.font_size : 13.0
+        const face = font_face_for(tw.font_weight, tw.font_family)
+        const pl = tw.pl >= 0.0 ? tw.pl : 0.0
+        const pt = tw.pt >= 0.0 ? tw.pt : 0.0
 
         if str_eq(node.tag, "Switch") {
-            let knob_sz = b.h - 4.0
-            let kx = node.checked ? (b.x + b.w - knob_sz - 2.0) : (b.x + 2.0)
+            const knob_sz = b.h - 4.0
+            const kx = node.checked ? (b.x + b.w - knob_sz - 2.0) : (b.x + 2.0)
             push_quad(win, kx, b.y + 2.0, knob_sz, knob_sz, knob_sz * 0.5, 0xFFFFFFFF)
         } else if str_eq(node.tag, "ProgressBar") {
-            let pct = node.progress < 0.0 ? 0.0 : (node.progress > 1.0 ? 1.0 : node.progress)
-            let fw = b.w * pct
+            const pct = node.progress < 0.0 ? 0.0 : (node.progress > 1.0 ? 1.0 : node.progress)
+            const fw = b.w * pct
             if fw > 1.0 {
                 push_quad(win, b.x, b.y, fw, b.h, radius, txt_rgba)
             }
         } else if str_eq(node.tag, "Image") && node.tex_id >= 0 {
             if node.img_w > 0 && node.img_h > 0 {
-                let fw = to_f64(node.img_w)
-                let fh = to_f64(node.img_h)
-                let sx = (b.w - 16.0) / fw
-                let sy = (b.h - 16.0) / fh
-                let fit = sx < sy ? sx : sy
-                let base_sc = fit < 1.0 ? fit : 1.0
-                let eff_sc = base_sc * (node.zoom > 0.05 ? node.zoom : 1.0)
-                let dw = fw * eff_sc
-                let dh = fh * eff_sc
-                let dx = b.x + (b.w - dw) * 0.5
-                let dy = b.y + (b.h - dh) * 0.5
+                const fw = to_f64(node.img_w)
+                const fh = to_f64(node.img_h)
+                const sx = (b.w - 16.0) / fw
+                const sy = (b.h - 16.0) / fh
+                const fit = sx < sy ? sx : sy
+                const base_sc = fit < 1.0 ? fit : 1.0
+                const eff_sc = base_sc * (node.zoom > 0.05 ? node.zoom : 1.0)
+                const dw = fw * eff_sc
+                const dh = fh * eff_sc
+                const dx = b.x + (b.w - dw) * 0.5
+                const dy = b.y + (b.h - dh) * 0.5
                 draw_tex(win, node.tex_id, dx, dy, dw, dh, 0xFFFFFFFF)
             } else {
                 draw_tex(win, node.tex_id, b.x, b.y, b.w, b.h, 0xFFFFFFFF)
             }
         } else if str_eq(node.tag, "Icon") || str_eq(node.tag, "IconButton") {
-            let iid = node.icon_id >= 0 ? node.icon_id : (str_len(node.icon) > 0 ? icon_lookup(node.icon) : -1)
+            const iid = node.icon_id >= 0 ? node.icon_id : (str_len(node.icon) > 0 ? icon_lookup(node.icon) : -1)
             if iid >= 0 {
-                let isz = b.w < b.h ? b.w : b.h
-                let req_sz = str_eq(node.tag, "IconButton")
+                const isz = b.w < b.h ? b.w : b.h
+                const req_sz = str_eq(node.tag, "IconButton")
                     ? (tw.font_size > 0.0 ? tw.font_size : (isz - 12.0))
                     : isz
-                let max_sz = isz - 4.0
-                let draw_sz = req_sz > max_sz && max_sz > 6.0 ? max_sz : req_sz
-                let ix = b.x + (b.w - draw_sz) * 0.5
-                let iy = b.y + (b.h - draw_sz) * 0.5
+                const max_sz = isz - 4.0
+                const draw_sz = req_sz > max_sz && max_sz > 6.0 ? max_sz : req_sz
+                const ix = b.x + (b.w - draw_sz) * 0.5
+                const iy = b.y + (b.h - draw_sz) * 0.5
                 draw_icon(win, iid, ix, iy, draw_sz, txt_rgba)
             }
         } else if str_eq(node.tag, "Input") || str_eq(node.tag, "TextArea") {
-            let shown = str_len(node.value) > 0 ? node.value : node.placeholder
-            let c = str_len(node.value) > 0 ? txt_rgba : tw_resolve_color(-17, theme)
+            const shown = str_len(node.value) > 0 ? node.value : node.placeholder
+            const c = str_len(node.value) > 0 ? txt_rgba : tw_resolve_color(-17, theme)
             let tx = b.x + pl
-            let ty = str_eq(node.tag, "Input") ? (b.y + (b.h - fs) * 0.5 - 1.0) : (b.y + pt)
+            const ty = str_eq(node.tag, "Input") ? (b.y + (b.h - fs) * 0.5 - 1.0) : (b.y + pt)
             if str_eq(node.tag, "TextArea") {
-                let _ = draw_text_wrapped(win, shown, tx, ty, b.w - pl * 2.0, fs, face, fs * 1.45, c)
+                const _ = draw_text_wrapped(win, shown, tx, ty, b.w - pl * 2.0, fs, face, fs * 1.45, c)
             } else {
                 draw_text(win, shown, tx, ty, fs, face, c)
             }
             if node.focused {
-                let caret_x = tx + to_f64(str_len(node.value)) * fs * 0.54
+                const caret_x = tx + to_f64(str_len(node.value)) * fs * 0.54
                 push_quad(win, caret_x, ty, 1.5, fs + 2.0, 0.0, tw_resolve_color(-12, theme))
             }
         } else if str_len(node.text) > 0 || (str_eq(node.tag, "Button") && node.icon_id >= 0) {
-            let mut tx = b.x + pl
+            let tx = b.x + pl
             if str_eq(node.tag, "Button") && node.icon_id >= 0 {
-                let isz = fs + 1.0
+                const isz = fs + 1.0
                 draw_icon(win, node.icon_id, tx, b.y + (b.h - isz) * 0.5, isz, txt_rgba)
                 tx = tx + isz + 6.0
             }
             if str_len(node.text) > 0 {
-                let pb = tw.pb >= 0.0 ? tw.pb : 0.0
-                let inner_h = b.h - pt - pb
-                let ty = (str_eq(node.tag, "Markdown") || str_eq(node.tag, "CodeBlock"))
+                const pb = tw.pb >= 0.0 ? tw.pb : 0.0
+                const inner_h = b.h - pt - pb
+                const ty = (str_eq(node.tag, "Markdown") || str_eq(node.tag, "CodeBlock"))
                     ? (b.y + pt)
                     : (b.y + pt + (inner_h - fs) * 0.5 - 1.0)
                 if str_eq(node.tag, "Markdown") || str_eq(node.tag, "CodeBlock") {
-                    let _ = draw_text_wrapped(win, node.text, tx, ty, b.w - pl * 2.0, fs, face, fs * 1.45, txt_rgba)
+                    const _ = draw_text_wrapped(win, node.text, tx, ty, b.w - pl * 2.0, fs, face, fs * 1.45, txt_rgba)
                 } else {
                     draw_text(win, node.text, tx, ty, fs, face, txt_rgba)
                     if tw.underline || (is_hov && tw.hover_underline) {
-                        let uw = to_f64(str_len(node.text)) * fs * 0.54
+                        const uw = to_f64(str_len(node.text)) * fs * 0.54
                         push_quad(win, tx, ty + fs + 1.0, uw, 1.0, 0.0, txt_rgba)
                     }
                 }
@@ -226,7 +226,7 @@ fn paint_boxes(
 
 /// Paint any `.arcax` `Element` subtree inside `[rx, ry, rw, rh]` of an existing Metal window
 /// and optionally dispatch click / right-click events directly to the hit element's closures.
-export fn paint_react_region(
+export function paint_react_region(
     win: i64,
     root: Element,
     rx: f64,
@@ -240,19 +240,19 @@ export fn paint_react_region(
     right_clicked: bool,
     theme: Theme,
     icon_lookup: (string) -> i64
-) -> ReactPaintResult needs { Ui } {
-    let boxes = react_layout_region(root, rx, ry, rw, rh)
-    let mut max_bottom = ry
-    let mut bi = 0
+): ReactPaintResult needs { Ui } {
+    const boxes = react_layout_region(root, rx, ry, rw, rh)
+    let max_bottom = ry
+    let bi = 0
     while bi < boxes.len() {
-        let bx = boxes.get(bi)
+        const bx = boxes.get(bi)
         if bx.y + bx.h > max_bottom {
             max_bottom = bx.y + bx.h
         }
         bi = bi + 1
     }
-    let hover_id = paint_boxes(win, boxes, mx, my, mouse_down, theme, icon_lookup)
-    let mut clicked_id = -1
+    const hover_id = paint_boxes(win, boxes, mx, my, mouse_down, theme, icon_lookup)
+    let clicked_id = -1
     if clicked && hover_id >= 0 {
         clicked_id = hover_id
         react_dispatch_click(hover_id)
@@ -265,7 +265,7 @@ export fn paint_react_region(
 
 /// Mount a root `.arcax` component into a native macOS Metal desktop window with a
 /// zero-idle-CPU event loop (only re-renders on state/store updates or user events).
-export fn mount_app(
+export function mount_app(
     root: () -> Element,
     title: string,
     width: i64,
@@ -273,18 +273,18 @@ export fn mount_app(
     theme: Theme = dark_theme(),
     icon_lookup: (string) -> i64 = (_name: string) => -1
 ) needs { Ui } {
-    let win = window_open(title, width, height)
+    const win = window_open(title, width, height)
     if win == 0 { return }
 
-    let mut running = true
-    let mut mx = -1.0
-    let mut my = -1.0
-    let mut mouse_down = false
-    let mut cur_tree = react_render(root)
-    let mut needs_paint = true
+    let running = true
+    let mx = -1.0
+    let my = -1.0
+    let mouse_down = false
+    let cur_tree = react_render(root)
+    let needs_paint = true
 
     while running {
-        let ev = poll_event(win)
+        const ev = poll_event(win)
         if ev == 1 {
             running = false
         } else if ev == 2 {
@@ -295,8 +295,8 @@ export fn mount_app(
             mx = ev_x(win)
             my = ev_y(win)
             mouse_down = true
-            let boxes = react_layout_region(cur_tree, 0.0, 0.0, win_width(win), win_height(win))
-            let hit = react_hit_test(boxes, mx, my)
+            const boxes = react_layout_region(cur_tree, 0.0, 0.0, win_width(win), win_height(win))
+            const hit = react_hit_test(boxes, mx, my)
             if hit >= 0 {
                 if ev_clicks(win) >= 2 {
                     react_dispatch_double_click(hit)
@@ -311,16 +311,16 @@ export fn mount_app(
         } else if ev == 5 {
             mx = ev_x(win)
             my = ev_y(win)
-            let boxes = react_layout_region(cur_tree, 0.0, 0.0, win_width(win), win_height(win))
-            let hit = react_hit_test(boxes, mx, my)
+            const boxes = react_layout_region(cur_tree, 0.0, 0.0, win_width(win), win_height(win))
+            const hit = react_hit_test(boxes, mx, my)
             if hit >= 0 {
                 react_dispatch_right_click(hit)
             }
             needs_paint = true
         } else if ev == 6 {
-            let dy = ev_dy(win)
-            let boxes = react_layout_region(cur_tree, 0.0, 0.0, win_width(win), win_height(win))
-            let hit = react_hit_test(boxes, mx, my)
+            const dy = ev_dy(win)
+            const boxes = react_layout_region(cur_tree, 0.0, 0.0, win_width(win), win_height(win))
+            const hit = react_hit_test(boxes, mx, my)
             if hit >= 0 {
                 react_dispatch_scroll(hit, dy)
             }
@@ -335,11 +335,11 @@ export fn mount_app(
         }
 
         if needs_paint {
-            let ww = win_width(win)
-            let wh = win_height(win)
+            const ww = win_width(win)
+            const wh = win_height(win)
             begin_frame(win, theme.bg)
-            let boxes = react_layout_region(cur_tree, 0.0, 0.0, ww, wh)
-            let _ = paint_boxes(win, boxes, mx, my, mouse_down, theme, icon_lookup)
+            const boxes = react_layout_region(cur_tree, 0.0, 0.0, ww, wh)
+            const _ = paint_boxes(win, boxes, mx, my, mouse_down, theme, icon_lookup)
             end_frame(win)
             needs_paint = false
         }

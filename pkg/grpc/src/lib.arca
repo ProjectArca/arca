@@ -3,29 +3,29 @@
 import { ByteBuf } from "std/bytes"
 import { connect, send, recv, close } from "std/net"
 
-export fn content_type() -> string {
+export function content_type(): string {
     return "application/grpc"
 }
 
-export fn http2_client_preface() -> string {
+export function http2_client_preface(): string {
     return "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
 }
 
 /// Frame a protobuf payload with the canonical 5-byte gRPC prefix (`compressed: u8, len: u32_be`).
-export fn encode_frame(payload: ByteBuf, compressed: bool) -> ByteBuf {
-    let out = ByteBuf.new()
+export function encode_frame(payload: ByteBuf, compressed: bool): ByteBuf {
+    const out = ByteBuf.new()
     out.write_u8(if compressed { 1 } else { 0 })
     out.write_u32_be(payload.len())
     out.append(payload)
     return out
 }
 
-export fn decode_frame_compressed(frame: ByteBuf) -> bool {
+export function decode_frame_compressed(frame: ByteBuf): bool {
     if frame.len() < 5 { return false }
     return frame.at(0) != 0
 }
 
-export fn decode_frame_len(frame: ByteBuf) -> i64 {
+export function decode_frame_len(frame: ByteBuf): i64 {
     if frame.len() < 5 { return 0 }
     return ((frame.at(1)) << 24)
         | ((frame.at(2)) << 16)
@@ -33,25 +33,25 @@ export fn decode_frame_len(frame: ByteBuf) -> i64 {
         | (frame.at(4))
 }
 
-export fn decode_frame_payload(frame: ByteBuf) -> ByteBuf {
+export function decode_frame_payload(frame: ByteBuf): ByteBuf {
     if frame.len() < 5 { return ByteBuf.new() }
-    let plen = decode_frame_len(frame)
+    const plen = decode_frame_len(frame)
     if 5 + plen > frame.len() { return ByteBuf.new() }
     return frame.slice(5, 5 + plen)
 }
 
-export fn grpc_dial(host: string, port: i32) -> i32 needs { Net } {
-    let fd = connect(host, port)
+export function grpc_dial(host: string, port: i32): i32 needs { Net } {
+    const fd = connect(host, port)
     if fd >= 0 {
         send(fd, http2_client_preface())
     }
     return fd
 }
 
-export fn grpc_recv(fd: i32) -> string needs { Net } {
+export function grpc_recv(fd: i32): string needs { Net } {
     return recv(fd)
 }
 
-export fn grpc_close(fd: i32) -> i32 needs { Net } {
+export function grpc_close(fd: i32): i32 needs { Net } {
     return close(fd)
 }

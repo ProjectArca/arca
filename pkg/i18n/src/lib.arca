@@ -8,23 +8,23 @@ export struct Catalog {
     messages: Dict<string>
 }
 
-export fn catalog_new(default_locale: string) -> Catalog {
+export function catalog_new(default_locale: string): Catalog {
     return Catalog {
         default_locale: default_locale,
         messages: Dict<string>.new()
     }
 }
 
-export fn catalog_set(cat: Catalog, locale: string, key: string, msg: string) {
+export function catalog_set(cat: Catalog, locale: string, key: string, msg: string) {
     cat.messages.set(`${locale}:${key}`, msg)
 }
 
-export fn catalog_t(cat: Catalog, locale: string, key: string) -> string {
-    let lk = `${locale}:${key}`
+export function catalog_t(cat: Catalog, locale: string, key: string): string {
+    const lk = `${locale}:${key}`
     if cat.messages.has(lk) {
         return cat.messages.get(lk)
     }
-    let dk = `${cat.default_locale}:${key}`
+    const dk = `${cat.default_locale}:${key}`
     if cat.messages.has(dk) {
         return cat.messages.get(dk)
     }
@@ -32,28 +32,28 @@ export fn catalog_t(cat: Catalog, locale: string, key: string) -> string {
 }
 
 /// Interpolate a `{name}` placeholder inside a translated string.
-export fn interpolate(template: string, name: string, val: string) -> string {
+export function interpolate(template: string, name: string, val: string): string {
     return replace(template, `{${name}}`, val)
 }
 
-export fn catalog_t1(cat: Catalog, locale: string, key: string, name: string, val: string) -> string {
+export function catalog_t1(cat: Catalog, locale: string, key: string, name: string, val: string): string {
     return interpolate(catalog_t(cat, locale, key), name, val)
 }
 
 /// English plural selector: returns `singular` when `n == 1`, else `plural`.
-export fn plural_en(n: i64, singular: string, plural: string) -> string {
+export function plural_en(n: i64, singular: string, plural: string): string {
     if n == 1 { return `${n} ${singular}` }
     return `${n} ${plural}`
 }
 
 /// Format relative seconds into a human-readable string (`"just now"`, `"5s ago"`, `"2m ago"`, `"1h ago"`, `"3d ago"`).
-export fn relative_seconds(secs: i64) -> string {
+export function relative_seconds(secs: i64): string {
     if secs < 5 { return "just now" }
     if secs < 60 { return `${secs}s ago` }
-    let mins = secs / 60
+    const mins = secs / 60
     if mins < 60 { return `${mins}m ago` }
-    let hrs = mins / 60
+    const hrs = mins / 60
     if hrs < 24 { return `${hrs}h ago` }
-    let days = hrs / 24
+    const days = hrs / 24
     return `${days}d ago`
 }

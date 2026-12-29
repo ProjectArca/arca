@@ -3,32 +3,32 @@
 
 import { ByteBuf } from "std/bytes"
 
-export fn is_elf_magic(b0: i64, b1: i64, b2: i64, b3: i64) -> bool {
+export function is_elf_magic(b0: i64, b1: i64, b2: i64, b3: i64): bool {
     return b0 == 127 && b1 == 69 && b2 == 76 && b3 == 70
 }
 
-export fn is_macho64_le(b0: i64, b1: i64, b2: i64, b3: i64) -> bool {
+export function is_macho64_le(b0: i64, b1: i64, b2: i64, b3: i64): bool {
     return b0 == 207 && b1 == 250 && b2 == 237 && b3 == 254
 }
 
-export fn is_macho64_be(b0: i64, b1: i64, b2: i64, b3: i64) -> bool {
+export function is_macho64_be(b0: i64, b1: i64, b2: i64, b3: i64): bool {
     return b0 == 254 && b1 == 237 && b2 == 250 && b3 == 207
 }
 
-export fn is_pe_magic(b0: i64, b1: i64) -> bool {
+export function is_pe_magic(b0: i64, b1: i64): bool {
     return b0 == 77 && b1 == 90
 }
 
-export fn is_wasm_magic(b0: i64, b1: i64, b2: i64, b3: i64) -> bool {
+export function is_wasm_magic(b0: i64, b1: i64, b2: i64, b3: i64): bool {
     return b0 == 0 && b1 == 97 && b2 == 115 && b3 == 109
 }
 
-export fn detect_format(buf: ByteBuf) -> string {
+export function detect_format(buf: ByteBuf): string {
     if buf.len() < 4 { return "unknown" }
-    let b0 = buf.at(0)
-    let b1 = buf.at(1)
-    let b2 = buf.at(2)
-    let b3 = buf.at(3)
+    const b0 = buf.at(0)
+    const b1 = buf.at(1)
+    const b2 = buf.at(2)
+    const b3 = buf.at(3)
     if is_elf_magic(b0, b1, b2, b3) {
         if buf.len() > 4 && buf.at(4) == 2 { return "elf64" }
         return "elf32"
@@ -45,20 +45,20 @@ export fn detect_format(buf: ByteBuf) -> string {
     return "unknown"
 }
 
-export fn elf_machine_name(buf: ByteBuf) -> string {
+export function elf_machine_name(buf: ByteBuf): string {
     if buf.len() < 20 || detect_format(buf) != "elf64" { return "unknown" }
-    let m = (buf.at(18)) | ((buf.at(19)) << 8)
+    const m = (buf.at(18)) | ((buf.at(19)) << 8)
     if m == 62 { return "x86_64" }
     if m == 183 { return "aarch64" }
     if m == 243 { return "riscv64" }
     return `machine(${m})`
 }
 
-export fn macho_cpu_name(buf: ByteBuf) -> string {
+export function macho_cpu_name(buf: ByteBuf): string {
     if buf.len() < 8 || !is_macho64_le(buf.at(0), buf.at(1), buf.at(2), buf.at(3)) {
         return "unknown"
     }
-    let c = (buf.at(4)) | ((buf.at(5)) << 8) | ((buf.at(6)) << 16) | ((buf.at(7)) << 24)
+    const c = (buf.at(4)) | ((buf.at(5)) << 8) | ((buf.at(6)) << 16) | ((buf.at(7)) << 24)
     if c == 16777228 { return "arm64" }
     if c == 16777223 { return "x86_64" }
     return `cputype(${c})`

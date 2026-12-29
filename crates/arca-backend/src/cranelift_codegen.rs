@@ -35,12 +35,12 @@ pub(crate) fn cl_type(ty: &Type, ptr_ty: types::Type) -> Option<types::Type> {
 pub(crate) fn ann_to_cl(ann: &TypeAnnotation, ptr_ty: types::Type) -> Option<types::Type> {
     match ann {
         TypeAnnotation::Named(n) => match n.as_str() {
-            "void" => None,
-            "bool" | "i8" | "u8" | "char" => Some(types::I8),
+            "void" | "null" => None,
+            "bool" | "boolean" | "i8" | "u8" | "char" => Some(types::I8),
             "i16" | "u16" => Some(types::I16),
             "i32" | "u32" => Some(types::I32),
             "f32" => Some(types::F32),
-            "f64" => Some(types::F64),
+            "f64" | "number" => Some(types::F64),
             "i64" | "u64" | "string" | "str" => Some(ptr_ty),
             _ => Some(ptr_ty),
         },

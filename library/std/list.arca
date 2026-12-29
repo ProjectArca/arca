@@ -4,59 +4,59 @@
 /// user-defined `struct`s (`List<Session>`, `List<Message>`), `enum`s, and nested `List<U>`.
 /// Automatically freed at scope exit via `drop(self)` — zero manual `.free()` needed!
 
-extern fn arca_glist_new(elem_size: i64) -> i64
-extern fn arca_glist_len(h: i64) -> i64
-extern fn arca_glist_remove_at(h: i64, idx: i64)
-extern fn arca_glist_clear(h: i64)
-extern fn arca_glist_free(h: i64)
+extern function arca_glist_new(elem_size: i64): i64
+extern function arca_glist_len(h: i64): i64
+extern function arca_glist_remove_at(h: i64, idx: i64)
+extern function arca_glist_clear(h: i64)
+extern function arca_glist_free(h: i64)
 
 export struct List<T> {
     handle: i64
 }
 
 extend List<T> {
-    export fn new() -> List<T> {
+    export function new(): List<T> {
         return List<T> { handle: arca_glist_new(__arca_sizeof<T>()) }
     }
 
-    export fn push(self, item: T) {
+    export function push(self, item: T) {
         __arca_glist_push<T>(self.handle, item)
     }
 
-    export fn get(self, index: i64) -> T {
+    export function get(self, index: i64): T {
         return __arca_glist_get<T>(self.handle, index)
     }
 
-    export fn set(self, index: i64, item: T) {
+    export function set(self, index: i64, item: T) {
         __arca_glist_set<T>(self.handle, index, item)
     }
 
-    export fn pop(self) -> T {
+    export function pop(self): T {
         return __arca_glist_pop<T>(self.handle)
     }
 
-    export fn remove(self, index: i64) {
+    export function remove(self, index: i64) {
         arca_glist_remove_at(self.handle, index)
     }
 
-    export fn len(self) -> i64 {
+    export function len(self): i64 {
         return arca_glist_len(self.handle)
     }
 
-    export fn is_empty(self) -> bool {
+    export function is_empty(self): bool {
         return arca_glist_len(self.handle) == 0
     }
 
-    export fn clear(self) {
+    export function clear(self) {
         arca_glist_clear(self.handle)
     }
 
-    export fn filter(self, pred: (T) -> bool) -> List<T> {
-        let out = List<T>.new()
-        let n = self.len()
-        let mut i = 0
+    export function filter(self, pred: (T) -> bool): List<T> {
+        const out = List<T>.new()
+        const n = self.len()
+        let i = 0
         while i < n {
-            let item = self.get(i)
+            const item = self.get(i)
             if pred(item) {
                 out.push(item)
             }
@@ -65,9 +65,9 @@ extend List<T> {
         return out
     }
 
-    export fn find_index(self, pred: (T) -> bool) -> i64 {
-        let n = self.len()
-        let mut i = 0
+    export function find_index(self, pred: (T) -> bool): i64 {
+        const n = self.len()
+        let i = 0
         while i < n {
             if pred(self.get(i)) {
                 return i
@@ -77,20 +77,20 @@ extend List<T> {
         return -1
     }
 
-    export fn any(self, pred: (T) -> bool) -> bool {
+    export function any(self, pred: (T) -> bool): bool {
         return self.find_index(pred) >= 0
     }
 
     /// Invoked automatically by Arca v2 RAII when a local `List<T>` leaves scope.
-    export fn drop(self) {
+    export function drop(self) {
         arca_glist_free(self.handle)
     }
 }
 
-export fn list_map<T, U>(xs: List<T>, f: (T) -> U) -> List<U> {
-    let out = List<U>.new()
-    let n = xs.len()
-    let mut i = 0
+export function list_map<T, U>(xs: List<T>, f: (T) -> U): List<U> {
+    const out = List<U>.new()
+    const n = xs.len()
+    let i = 0
     while i < n {
         out.push(f(xs.get(i)))
         i = i + 1
@@ -98,10 +98,10 @@ export fn list_map<T, U>(xs: List<T>, f: (T) -> U) -> List<U> {
     return out
 }
 
-export fn list_map_indexed<T, U>(xs: List<T>, f: (T, i64) -> U) -> List<U> {
-    let out = List<U>.new()
-    let n = xs.len()
-    let mut i = 0
+export function list_map_indexed<T, U>(xs: List<T>, f: (T, i64) -> U): List<U> {
+    const out = List<U>.new()
+    const n = xs.len()
+    let i = 0
     while i < n {
         out.push(f(xs.get(i), i))
         i = i + 1

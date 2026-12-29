@@ -68,7 +68,7 @@ export struct TwStyle {
     cursor: i64
 }
 
-export fn tw_empty() -> TwStyle {
+export function tw_empty(): TwStyle {
     return TwStyle {
         display: 0,
         flex_dir: 0,
@@ -128,7 +128,7 @@ export fn tw_empty() -> TwStyle {
 }
 
 /// Overlay `over` onto `base`, keeping any unset fields from `base`.
-export fn tw_merge(base: TwStyle, over: TwStyle) -> TwStyle {
+export function tw_merge(base: TwStyle, over: TwStyle): TwStyle {
     return TwStyle {
         display: over.display != 0 ? over.display : base.display,
         flex_dir: over.flex_dir != 0 ? over.flex_dir : base.flex_dir,

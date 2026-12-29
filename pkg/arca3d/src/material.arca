@@ -5,29 +5,29 @@ import { mem_alloc, mem_zero, store_f32_at, load_f32_at, store_u32_at, load_u32_
 import { v3, v3_norm, mat4_look_at, mat4_ortho_zo, mat4_ortho_gl, mat4_mul } from "./math3d"
 
 // Material flags
-export fn mat_flag_double_sided() -> i64 { return 1 }
-export fn mat_flag_unlit() -> i64 { return 2 }
-export fn mat_flag_wireframe() -> i64 { return 4 }
-export fn mat_flag_receive_shadow() -> i64 { return 8 }
-export fn mat_flag_ground_grid() -> i64 { return 16 }
-export fn mat_flag_toon() -> i64 { return 32 }
+export function mat_flag_double_sided(): i64 { return 1 }
+export function mat_flag_unlit(): i64 { return 2 }
+export function mat_flag_wireframe(): i64 { return 4 }
+export function mat_flag_receive_shadow(): i64 { return 8 }
+export function mat_flag_ground_grid(): i64 { return 16 }
+export function mat_flag_toon(): i64 { return 32 }
 
 // Procedural PBR surface detail modes (bits 8..11 of mat.flags, zero-texture micro-bump + SSS)
-export fn mat_surf_skin() -> i64      { return 256 }   // 1<<8: Realistic skin + SSS wrap + pores
-export fn mat_surf_steel() -> i64     { return 512 }   // 2<<8: Hammered forged Viking steel + scratches
-export fn mat_surf_leather() -> i64   { return 768 }   // 3<<8: Weathered pebbled grain leather
-export fn mat_surf_woven() -> i64     { return 1024 }  // 4<<8: Herringbone & Nordic braided textile weave
-export fn mat_surf_fur() -> i64       { return 1280 }  // 5<<8: Multi-tone wolf fur & anisotropic hair strands
-export fn mat_surf_horn() -> i64      { return 1536 }  // 6<<8: Ridged ram horn annular keratin rings
-export fn mat_surf_rune_skin() -> i64 { return 1792 }  // 7<<8: Realistic SSS skin + glowing Norse rune lattice
+export function mat_surf_skin(): i64      { return 256 }   // 1<<8: Realistic skin + SSS wrap + pores
+export function mat_surf_steel(): i64     { return 512 }   // 2<<8: Hammered forged Viking steel + scratches
+export function mat_surf_leather(): i64   { return 768 }   // 3<<8: Weathered pebbled grain leather
+export function mat_surf_woven(): i64     { return 1024 }  // 4<<8: Herringbone & Nordic braided textile weave
+export function mat_surf_fur(): i64       { return 1280 }  // 5<<8: Multi-tone wolf fur & anisotropic hair strands
+export function mat_surf_horn(): i64      { return 1536 }  // 6<<8: Ridged ram horn annular keratin rings
+export function mat_surf_rune_skin(): i64 { return 1792 }  // 7<<8: Realistic SSS skin + glowing Norse rune lattice
 
 // GPU Texture & Skeletal Skinning flags (bits 12..28 of mat.flags — zero struct size change!)
 //   bits 12..19: albedo_tex_id (0 = none, 1..255 = bound GPU texture)
 //   bits 20..27: normal_tex_id (0 = none, 1..255 = bound tangent/screen-space normal map)
 //   bit  28:     GPU skeletal skinning (JOINTS_0 / WEIGHTS_0 + bone matrix palette)
-export fn mat_flag_albedo_tex(tex_id: i64) -> i64 { return (tex_id & 255) << 12 }
-export fn mat_flag_normal_tex(tex_id: i64) -> i64 { return (tex_id & 255) << 20 }
-export fn mat_flag_skinned() -> i64               { return 1 << 28 }
+export function mat_flag_albedo_tex(tex_id: i64): i64 { return (tex_id & 255) << 12 }
+export function mat_flag_normal_tex(tex_id: i64): i64 { return (tex_id & 255) << 20 }
+export function mat_flag_skinned(): i64               { return 1 << 28 }
 
 // Each PBR Material occupies 48 bytes (12 f32/u32 words, 16-byte aligned for Metal):
 //  0..3: albedo (r, g, b, a)
@@ -39,39 +39,39 @@ export struct MaterialTable {
     max_mats: i64
 }
 
-export fn material_table_create(max_mats: i64) -> MaterialTable {
-    let cap = if max_mats < 16 { 16 } else { max_mats }
-    let p = mem_alloc(cap * 48)
+export function material_table_create(max_mats: i64): MaterialTable {
+    const cap = if max_mats < 16 { 16 } else { max_mats }
+    const p = mem_alloc(cap * 48)
     mem_zero(p, cap * 48)
-    let meta = mem_alloc(16)
+    const meta = mem_alloc(16)
     mem_zero(meta, 16)
     store_i32_at(meta, 0, 0)
     store_i32_at(meta, 1, cap)
-    let tbl = MaterialTable { ptr: p, meta_ptr: meta, max_mats: cap }
+    const tbl = MaterialTable { ptr: p, meta_ptr: meta, max_mats: cap }
     // Material 0: default studio matte clay
-    let _m0 = material_add(tbl, 0.82, 0.84, 0.88, 1.0, 0.05, 0.55, 1.0, 0.0, 0.0, 0.0, 0.0, mat_flag_receive_shadow())
+    const _m0 = material_add(tbl, 0.82, 0.84, 0.88, 1.0, 0.05, 0.55, 1.0, 0.0, 0.0, 0.0, 0.0, mat_flag_receive_shadow())
     return tbl
 }
 
-export fn material_count(tbl: MaterialTable) -> i64 {
+export function material_count(tbl: MaterialTable): i64 {
     return load_i32_at(tbl.meta_ptr, 0)
 }
 
-export fn material_add(
+export function material_add(
     tbl: MaterialTable,
     r: f64, g: f64, b: f64, a: f64,
     metallic: f64, roughness: f64, ao: f64,
     er: f64, eg: f64, eb: f64, e_strength: f64,
     flags: i64
-) -> i64 {
-    let idx = load_i32_at(tbl.meta_ptr, 0)
+): i64 {
+    const idx = load_i32_at(tbl.meta_ptr, 0)
     if idx >= tbl.max_mats { return 0 }
     material_set(tbl, idx, r, g, b, a, metallic, roughness, ao, er, eg, eb, e_strength, flags)
     store_i32_at(tbl.meta_ptr, 0, idx + 1)
     return idx
 }
 
-export fn material_set(
+export function material_set(
     tbl: MaterialTable,
     idx: i64,
     r: f64, g: f64, b: f64, a: f64,
@@ -80,7 +80,7 @@ export fn material_set(
     flags: i64
 ) {
     if idx < 0 || idx >= tbl.max_mats { return }
-    let w = idx * 12
+    const w = idx * 12
     store_f32_at(tbl.ptr, w + 0, r)
     store_f32_at(tbl.ptr, w + 1, g)
     store_f32_at(tbl.ptr, w + 2, b)
@@ -95,12 +95,12 @@ export fn material_set(
     store_f32_at(tbl.ptr, w + 11, e_strength)
 }
 
-export fn material_set_flags(tbl: MaterialTable, idx: i64, flags: i64) {
+export function material_set_flags(tbl: MaterialTable, idx: i64, flags: i64) {
     if idx < 0 || idx >= tbl.max_mats { return }
     store_u32_at(tbl.ptr, idx * 12 + 7, flags)
 }
 
-export fn material_get_flags(tbl: MaterialTable, idx: i64) -> i64 {
+export function material_get_flags(tbl: MaterialTable, idx: i64): i64 {
     if idx < 0 || idx >= tbl.max_mats { return 0 }
     return load_u32_at(tbl.ptr, idx * 12 + 7)
 }
@@ -125,10 +125,10 @@ export struct LightRig {
     tmp_proj: i64
 }
 
-export fn light_rig_create() -> LightRig {
-    let p = mem_alloc(104 * 4)
+export function light_rig_create(): LightRig {
+    const p = mem_alloc(104 * 4)
     mem_zero(p, 104 * 4)
-    let rig = LightRig {
+    const rig = LightRig {
         ptr: p,
         tmp_view: mem_alloc(64),
         tmp_proj: mem_alloc(64)
@@ -140,8 +140,8 @@ export fn light_rig_create() -> LightRig {
     return rig
 }
 
-export fn light_set_sun(rig: LightRig, dx: f64, dy: f64, dz: f64, r: f64, g: f64, b: f64, intensity: f64) {
-    let d = v3_norm(v3(dx, dy, dz))
+export function light_set_sun(rig: LightRig, dx: f64, dy: f64, dz: f64, r: f64, g: f64, b: f64, intensity: f64) {
+    const d = v3_norm(v3(dx, dy, dz))
     store_f32_at(rig.ptr, 0, d.x)
     store_f32_at(rig.ptr, 1, d.y)
     store_f32_at(rig.ptr, 2, d.z)
@@ -152,7 +152,7 @@ export fn light_set_sun(rig: LightRig, dx: f64, dy: f64, dz: f64, r: f64, g: f64
     store_f32_at(rig.ptr, 15, 0.0018)
 }
 
-export fn light_set_hemisphere(rig: LightRig, sr: f64, sg: f64, sb: f64, gr: f64, gg: f64, gb: f64) {
+export function light_set_hemisphere(rig: LightRig, sr: f64, sg: f64, sb: f64, gr: f64, gg: f64, gb: f64) {
     store_f32_at(rig.ptr, 8, sr)
     store_f32_at(rig.ptr, 9, sg)
     store_f32_at(rig.ptr, 10, sb)
@@ -161,20 +161,20 @@ export fn light_set_hemisphere(rig: LightRig, sr: f64, sg: f64, sb: f64, gr: f64
     store_f32_at(rig.ptr, 14, gb)
 }
 
-export fn light_set_fog(rig: LightRig, density: f64, r: f64, g: f64, b: f64) {
+export function light_set_fog(rig: LightRig, density: f64, r: f64, g: f64, b: f64) {
     store_f32_at(rig.ptr, 7, density)
     store_f32_at(rig.ptr, 16, r)
     store_f32_at(rig.ptr, 17, g)
     store_f32_at(rig.ptr, 18, b)
 }
 
-export fn light_clear_points(rig: LightRig) {
+export function light_clear_points(rig: LightRig) {
     store_u32_at(rig.ptr, 11, 0)
 }
 
-export fn light_set_point(rig: LightRig, idx: i64, px: f64, py: f64, pz: f64, radius: f64, r: f64, g: f64, b: f64, intensity: f64) {
+export function light_set_point(rig: LightRig, idx: i64, px: f64, py: f64, pz: f64, radius: f64, r: f64, g: f64, b: f64, intensity: f64) {
     if idx < 0 || idx >= 8 { return }
-    let w = 36 + idx * 8
+    const w = 36 + idx * 8
     store_f32_at(rig.ptr, w + 0, px)
     store_f32_at(rig.ptr, w + 1, py)
     store_f32_at(rig.ptr, w + 2, pz)
@@ -183,17 +183,17 @@ export fn light_set_point(rig: LightRig, idx: i64, px: f64, py: f64, pz: f64, ra
     store_f32_at(rig.ptr, w + 5, g)
     store_f32_at(rig.ptr, w + 6, b)
     store_f32_at(rig.ptr, w + 7, intensity)
-    let cur = load_u32_at(rig.ptr, 11)
+    const cur = load_u32_at(rig.ptr, 11)
     if idx + 1 > cur {
         store_u32_at(rig.ptr, 11, idx + 1)
     }
 }
 
-export fn light_update_shadow_matrix(rig: LightRig, focus_x: f64, focus_y: f64, focus_z: f64, extent: f64, depth_zo: i64) {
-    let dx = load_f32_at(rig.ptr, 0)
-    let dy = load_f32_at(rig.ptr, 1)
-    let dz = load_f32_at(rig.ptr, 2)
-    let dist = extent * 1.8
+export function light_update_shadow_matrix(rig: LightRig, focus_x: f64, focus_y: f64, focus_z: f64, extent: f64, depth_zo: i64) {
+    const dx = load_f32_at(rig.ptr, 0)
+    const dy = load_f32_at(rig.ptr, 1)
+    const dz = load_f32_at(rig.ptr, 2)
+    const dist = extent * 1.8
     mat4_look_at(
         focus_x + dx * dist, focus_y + dy * dist, focus_z + dz * dist,
         focus_x, focus_y, focus_z,

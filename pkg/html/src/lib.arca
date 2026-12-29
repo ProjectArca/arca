@@ -2,38 +2,38 @@
 
 import { len, sub, replace, lower, trim } from "std/string"
 
-export fn escape(s: string) -> string {
-    let a = replace(s, "&", "&amp;")
-    let b = replace(a, "<", "&lt;")
-    let c = replace(b, ">", "&gt;")
-    let d = replace(c, "\"", "&quot;")
+export function escape(s: string): string {
+    const a = replace(s, "&", "&amp;")
+    const b = replace(a, "<", "&lt;")
+    const c = replace(b, ">", "&gt;")
+    const d = replace(c, "\"", "&quot;")
     return replace(d, "'", "&#39;")
 }
 
-export fn unescape(s: string) -> string {
-    let a = replace(s, "&#39;", "'")
-    let b = replace(a, "&quot;", "\"")
-    let c = replace(b, "&gt;", ">")
-    let d = replace(c, "&lt;", "<")
+export function unescape(s: string): string {
+    const a = replace(s, "&#39;", "'")
+    const b = replace(a, "&quot;", "\"")
+    const c = replace(b, "&gt;", ">")
+    const d = replace(c, "&lt;", "<")
     return replace(d, "&amp;", "&")
 }
 
-export fn is_void_tag(name: string) -> bool {
-    let t = lower(trim(name))
+export function is_void_tag(name: string): bool {
+    const t = lower(trim(name))
     return t == "area" || t == "base" || t == "br" || t == "col" || t == "embed"
         || t == "hr" || t == "img" || t == "input" || t == "link" || t == "meta"
         || t == "param" || t == "source" || t == "track" || t == "wbr"
 }
 
-export fn tag(name: string, text: string) -> string {
+export function tag(name: string, text: string): string {
     if is_void_tag(name) {
         return `<${name}>`
     }
     return `<${name}>${text}</${name}>`
 }
 
-export fn tag_attrs(name: string, attrs: string, inner: string) -> string {
-    let a = trim(attrs)
+export function tag_attrs(name: string, attrs: string, inner: string): string {
+    const a = trim(attrs)
     if is_void_tag(name) {
         return if len(a) > 0 { `<${name} ${a}>` } else { `<${name}>` }
     }
@@ -44,13 +44,13 @@ export fn tag_attrs(name: string, attrs: string, inner: string) -> string {
 }
 
 /// Remove HTML tags and unescape entities to extract plain text.
-export fn strip_tags(src: string) -> string {
-    let n = len(src)
-    let mut out = ""
-    let mut in_tag = false
-    let mut i = 0
+export function strip_tags(src: string): string {
+    const n = len(src)
+    let out = ""
+    let in_tag = false
+    let i = 0
     while i < n {
-        let ch = sub(src, i, i + 1)
+        const ch = sub(src, i, i + 1)
         if ch == "<" {
             in_tag = true
         } else if ch == ">" {

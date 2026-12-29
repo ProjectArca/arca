@@ -4,52 +4,52 @@
 
 import { NativeViewport } from "arca3d_native"
 
-extern fn arca_jsc_available() -> i64
-extern fn arca_jsc_create(vp_handle: i64) -> i64
-extern fn arca_jsc_destroy(vm: i64)
-extern fn arca_jsc_eval(vm: i64, code: string, filename: string) -> i64
-extern fn arca_jsc_eval_file(vm: i64, path: string) -> i64
-extern fn arca_jsc_dispatch_event(vm: i64, kind: i64, code: i64, x: f64, y: f64)
-extern fn arca_jsc_tick_raf(vm: i64, now_ms: f64) -> i64
-extern fn arca_jsc_arena_used(vm: i64) -> i64
-extern fn arca_jsc_should_quit(vm: i64) -> i64
+extern function arca_jsc_available(): i64
+extern function arca_jsc_create(vp_handle: i64): i64
+extern function arca_jsc_destroy(vm: i64)
+extern function arca_jsc_eval(vm: i64, code: string, filename: string): i64
+extern function arca_jsc_eval_file(vm: i64, path: string): i64
+extern function arca_jsc_dispatch_event(vm: i64, kind: i64, code: i64, x: f64, y: f64)
+extern function arca_jsc_tick_raf(vm: i64, now_ms: f64): i64
+extern function arca_jsc_arena_used(vm: i64): i64
+extern function arca_jsc_should_quit(vm: i64): i64
 
 export struct JscRuntime {
     handle: i64
 }
 
-export fn jsc_available() -> bool {
+export function jsc_available(): bool {
     return arca_jsc_available() != 0
 }
 
-export fn jsc_create(vp: NativeViewport) -> JscRuntime {
+export function jsc_create(vp: NativeViewport): JscRuntime {
     return JscRuntime { handle: arca_jsc_create(vp.handle) }
 }
 
-export fn jsc_destroy(vm: JscRuntime) {
+export function jsc_destroy(vm: JscRuntime) {
     if vm.handle > 0 { arca_jsc_destroy(vm.handle) }
 }
 
-export fn jsc_eval(vm: JscRuntime, code: string, filename: string) -> bool {
+export function jsc_eval(vm: JscRuntime, code: string, filename: string): bool {
     return arca_jsc_eval(vm.handle, code, filename) != 0
 }
 
-export fn jsc_eval_file(vm: JscRuntime, path: string) -> bool {
+export function jsc_eval_file(vm: JscRuntime, path: string): bool {
     return arca_jsc_eval_file(vm.handle, path) != 0
 }
 
-export fn jsc_dispatch_event(vm: JscRuntime, kind: i64, code: i64, x: f64, y: f64) {
+export function jsc_dispatch_event(vm: JscRuntime, kind: i64, code: i64, x: f64, y: f64) {
     arca_jsc_dispatch_event(vm.handle, kind, code, x, y)
 }
 
-export fn jsc_tick_raf(vm: JscRuntime, now_ms: f64) -> bool {
+export function jsc_tick_raf(vm: JscRuntime, now_ms: f64): bool {
     return arca_jsc_tick_raf(vm.handle, now_ms) != 0
 }
 
-export fn jsc_arena_used(vm: JscRuntime) -> i64 {
+export function jsc_arena_used(vm: JscRuntime): i64 {
     return arca_jsc_arena_used(vm.handle)
 }
 
-export fn jsc_should_quit(vm: JscRuntime) -> bool {
+export function jsc_should_quit(vm: JscRuntime): bool {
     return arca_jsc_should_quit(vm.handle) != 0
 }

@@ -5,6 +5,6 @@
 
 /// Task scheduler capability contract.
 capability Tasks {
-    fn sleep_ms(ms: i64) -> bool
-    fn yield_now() -> bool
+    function sleep_ms(ms: i64): bool
+    function yield_now(): bool
 }

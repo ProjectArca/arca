@@ -24,15 +24,15 @@ export struct Point {
     is_inf: bool
 }
 
-export fn field_p() -> U256 {
+export function field_p(): U256 {
     return u256_from_hex("fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f")
 }
 
-export fn group_n() -> U256 {
+export function group_n(): U256 {
     return u256_from_hex("fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141")
 }
 
-export fn generator_g() -> Point {
+export function generator_g(): Point {
     return Point {
         x: u256_from_hex("79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"),
         y: u256_from_hex("483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8"),
@@ -40,65 +40,65 @@ export fn generator_g() -> Point {
     }
 }
 
-export fn point_inf() -> Point {
+export function point_inf(): Point {
     return Point { x: u256_zero(), y: u256_zero(), is_inf: true }
 }
 
 /// Modular inverse in `GF(p)` via Fermat's Little Theorem (`a^(p-2) mod p`).
-export fn field_inv(a: U256) -> U256 {
-    let p = field_p()
-    let exp = u256_from_hex("fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2d")
+export function field_inv(a: U256): U256 {
+    const p = field_p()
+    const exp = u256_from_hex("fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2d")
     return u256_pow_mod(a, exp, p)
 }
 
 /// Verify that an affine point `(x, y)` lies on `y^2 == x^3 + 7 (mod p)`.
-export fn is_on_curve(pt: Point) -> bool {
+export function is_on_curve(pt: Point): bool {
     if pt.is_inf { return true }
-    let p = field_p()
-    let y2 = u256_mul_mod(pt.y, pt.y, p)
-    let x2 = u256_mul_mod(pt.x, pt.x, p)
-    let x3 = u256_mul_mod(x2, pt.x, p)
-    let rhs = u256_add_mod(x3, u256_from_u64(7), p)
+    const p = field_p()
+    const y2 = u256_mul_mod(pt.y, pt.y, p)
+    const x2 = u256_mul_mod(pt.x, pt.x, p)
+    const x3 = u256_mul_mod(x2, pt.x, p)
+    const rhs = u256_add_mod(x3, u256_from_u64(7), p)
     return u256_cmp(y2, rhs) == 0
 }
 
-export fn point_double(pt: Point) -> Point {
+export function point_double(pt: Point): Point {
     if pt.is_inf || u256_is_zero(pt.y) { return point_inf() }
-    let p = field_p()
-    let three = u256_from_u64(3)
-    let two = u256_from_u64(2)
-    let num = u256_mul_mod(three, u256_mul_mod(pt.x, pt.x, p), p)
-    let den = u256_mul_mod(two, pt.y, p)
-    let lam = u256_mul_mod(num, field_inv(den), p)
-    let lam2 = u256_mul_mod(lam, lam, p)
-    let x3 = u256_sub_mod(lam2, u256_add_mod(pt.x, pt.x, p), p)
-    let y3 = u256_sub_mod(u256_mul_mod(lam, u256_sub_mod(pt.x, x3, p), p), pt.y, p)
+    const p = field_p()
+    const three = u256_from_u64(3)
+    const two = u256_from_u64(2)
+    const num = u256_mul_mod(three, u256_mul_mod(pt.x, pt.x, p), p)
+    const den = u256_mul_mod(two, pt.y, p)
+    const lam = u256_mul_mod(num, field_inv(den), p)
+    const lam2 = u256_mul_mod(lam, lam, p)
+    const x3 = u256_sub_mod(lam2, u256_add_mod(pt.x, pt.x, p), p)
+    const y3 = u256_sub_mod(u256_mul_mod(lam, u256_sub_mod(pt.x, x3, p), p), pt.y, p)
     return Point { x: x3, y: y3, is_inf: false }
 }
 
-export fn point_add(a: Point, b: Point) -> Point {
+export function point_add(a: Point, b: Point): Point {
     if a.is_inf { return b }
     if b.is_inf { return a }
-    let p = field_p()
+    const p = field_p()
     if u256_cmp(a.x, b.x) == 0 {
         if u256_cmp(a.y, b.y) == 0 {
             return point_double(a)
         }
         return point_inf()
     }
-    let num = u256_sub_mod(b.y, a.y, p)
-    let den = u256_sub_mod(b.x, a.x, p)
-    let lam = u256_mul_mod(num, field_inv(den), p)
-    let lam2 = u256_mul_mod(lam, lam, p)
-    let x3 = u256_sub_mod(u256_sub_mod(lam2, a.x, p), b.x, p)
-    let y3 = u256_sub_mod(u256_mul_mod(lam, u256_sub_mod(a.x, x3, p), p), a.y, p)
+    const num = u256_sub_mod(b.y, a.y, p)
+    const den = u256_sub_mod(b.x, a.x, p)
+    const lam = u256_mul_mod(num, field_inv(den), p)
+    const lam2 = u256_mul_mod(lam, lam, p)
+    const x3 = u256_sub_mod(u256_sub_mod(lam2, a.x, p), b.x, p)
+    const y3 = u256_sub_mod(u256_mul_mod(lam, u256_sub_mod(a.x, x3, p), p), a.y, p)
     return Point { x: x3, y: y3, is_inf: false }
 }
 
-export fn scalar_mul(k: U256, pt: Point) -> Point {
-    let mut res = point_inf()
-    let mut addend = pt
-    let mut i = 0
+export function scalar_mul(k: U256, pt: Point): Point {
+    let res = point_inf()
+    let addend = pt
+    let i = 0
     while i < 256 {
         if u256_get_bit(k, i) == 1 {
             res = point_add(res, addend)
@@ -110,9 +110,9 @@ export fn scalar_mul(k: U256, pt: Point) -> Point {
 }
 
 /// Derive compressed SEC1 public key hex (`02...` / `03...`) from a 256-bit private key hex.
-export fn pubkey_compressed_hex(privkey_hex: string) -> string {
-    let k = u256_from_hex(privkey_hex)
-    let pub_pt = scalar_mul(k, generator_g())
-    let prefix = if u256_get_bit(pub_pt.y, 0) == 0 { "02" } else { "03" }
+export function pubkey_compressed_hex(privkey_hex: string): string {
+    const k = u256_from_hex(privkey_hex)
+    const pub_pt = scalar_mul(k, generator_g())
+    const prefix = if u256_get_bit(pub_pt.y, 0) == 0 { "02" } else { "03" }
     return prefix + u256_to_hex(pub_pt.x)
 }

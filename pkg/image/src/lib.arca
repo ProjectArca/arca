@@ -8,29 +8,29 @@ export struct ImageInfo {
     height: i64
 }
 
-export fn rgba_stride(width: i64) -> i64 {
+export function rgba_stride(width: i64): i64 {
     return width * 4
 }
 
-export fn rgba_buffer_size(width: i64, height: i64) -> i64 {
+export function rgba_buffer_size(width: i64, height: i64): i64 {
     if width <= 0 || height <= 0 { return 0 }
     return width * height * 4
 }
 
-fn read_u32_be(buf: ByteBuf, off: i64) -> i64 {
+function read_u32_be(buf: ByteBuf, off: i64): i64 {
     return ((buf.at(off)) << 24)
         | ((buf.at(off + 1)) << 16)
         | ((buf.at(off + 2)) << 8)
         | (buf.at(off + 3))
 }
 
-fn read_u16_le(buf: ByteBuf, off: i64) -> i64 {
+function read_u16_le(buf: ByteBuf, off: i64): i64 {
     return (buf.at(off)) | ((buf.at(off + 1)) << 8)
 }
 
 /// Detect image format (`png`, `gif`, `jpeg`, `webp`) and extract dimensions from header bytes.
-export fn inspect_header(buf: ByteBuf) -> ImageInfo {
-    let n = buf.len()
+export function inspect_header(buf: ByteBuf): ImageInfo {
+    const n = buf.len()
     // PNG: 89 50 4E 47 0D 0A 1A 0A, IHDR width/height at 16..24 BE
     if n >= 24 && buf.at(0) == 137 && buf.at(1) == 80 && buf.at(2) == 78 && buf.at(3) == 71 {
         return ImageInfo {
@@ -59,21 +59,21 @@ export fn inspect_header(buf: ByteBuf) -> ImageInfo {
 }
 
 /// Allocate a zeroed RGBA8 canvas buffer filled with a packed color.
-export fn new_rgba_canvas(width: i64, height: i64, fill_rgba: i64) -> ByteBuf {
-    let buf = ByteBuf.alloc_zero(rgba_buffer_size(width, height))
+export function new_rgba_canvas(width: i64, height: i64, fill_rgba: i64): ByteBuf {
+    const buf = ByteBuf.alloc_zero(rgba_buffer_size(width, height))
     buf.fill_rgba(width, height, fill_rgba)
     return buf
 }
 
 /// Compute aspect-fit destination dimensions `(out_w, out_h)` within `(box_w, box_h)`.
-export fn aspect_fit_width(img_w: f64, img_h: f64, box_w: f64, box_h: f64) -> f64 {
+export function aspect_fit_width(img_w: f64, img_h: f64, box_w: f64, box_h: f64): f64 {
     if img_w <= 0.0 || img_h <= 0.0 || box_w <= 0.0 || box_h <= 0.0 { return 0.0 }
-    let s = if box_w / img_w < box_h / img_h { box_w / img_w } else { box_h / img_h }
+    const s = if box_w / img_w < box_h / img_h { box_w / img_w } else { box_h / img_h }
     return img_w * s
 }
 
-export fn aspect_fit_height(img_w: f64, img_h: f64, box_w: f64, box_h: f64) -> f64 {
+export function aspect_fit_height(img_w: f64, img_h: f64, box_w: f64, box_h: f64): f64 {
     if img_w <= 0.0 || img_h <= 0.0 || box_w <= 0.0 || box_h <= 0.0 { return 0.0 }
-    let s = if box_w / img_w < box_h / img_h { box_w / img_w } else { box_h / img_h }
+    const s = if box_w / img_w < box_h / img_h { box_w / img_w } else { box_h / img_h }
     return img_h * s
 }

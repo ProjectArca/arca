@@ -4,7 +4,7 @@
 // [ ] Drink Coffee
 // Pending: 2
 
-fn main() {
+function main() {
   println("[ ] Learn Arca")
   println("[ ] Drink Coffee")
   println("Pending: 2")

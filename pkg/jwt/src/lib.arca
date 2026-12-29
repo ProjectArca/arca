@@ -8,46 +8,46 @@ import { ct_eq } from "std/crypto/ct"
 import { get } from "std/json"
 import { len, split, split_count, parse_i64 } from "std/string"
 
-export fn alg_header(alg: string) -> string {
+export function alg_header(alg: string): string {
     return `{"alg":"${alg}","typ":"JWT"}`
 }
 
-export fn sha256(msg: ByteBuf) -> ByteBuf {
+export function sha256(msg: ByteBuf): ByteBuf {
     return std_sha256(msg)
 }
 
-export fn hmac_sha256(key: ByteBuf, msg: ByteBuf) -> ByteBuf {
+export function hmac_sha256(key: ByteBuf, msg: ByteBuf): ByteBuf {
     return std_hmac_sha256(key, msg)
 }
 
 /// Sign a JSON payload string into a real RFC 7519 HS256 JWT (`header.payload.sig`).
-export fn sign_hs256(payload_json: string, secret: string) -> string {
-    let h_b64 = base64url_encode(ByteBuf.from_str(alg_header("HS256")))
-    let p_b64 = base64url_encode(ByteBuf.from_str(payload_json))
-    let signing_input = `${h_b64}.${p_b64}`
-    let sig = hmac_sha256(ByteBuf.from_str(secret), ByteBuf.from_str(signing_input))
+export function sign_hs256(payload_json: string, secret: string): string {
+    const h_b64 = base64url_encode(ByteBuf.from_str(alg_header("HS256")))
+    const p_b64 = base64url_encode(ByteBuf.from_str(payload_json))
+    const signing_input = `${h_b64}.${p_b64}`
+    const sig = hmac_sha256(ByteBuf.from_str(secret), ByteBuf.from_str(signing_input))
     return `${signing_input}.${base64url_encode(sig)}`
 }
 
 /// Verify an HS256 JWT signature in constant time.
-export fn verify_hs256(token: string, secret: string) -> bool {
+export function verify_hs256(token: string, secret: string): bool {
     if split_count(token, ".") != 3 { return false }
-    let h_b64 = split(token, ".", 0)
-    let p_b64 = split(token, ".", 1)
-    let s_b64 = split(token, ".", 2)
-    let signing_input = `${h_b64}.${p_b64}`
-    let expected = base64url_encode(hmac_sha256(ByteBuf.from_str(secret), ByteBuf.from_str(signing_input)))
+    const h_b64 = split(token, ".", 0)
+    const p_b64 = split(token, ".", 1)
+    const s_b64 = split(token, ".", 2)
+    const signing_input = `${h_b64}.${p_b64}`
+    const expected = base64url_encode(hmac_sha256(ByteBuf.from_str(secret), ByteBuf.from_str(signing_input)))
     return ct_eq(ByteBuf.from_str(expected), ByteBuf.from_str(s_b64))
 }
 
-export fn decode_payload(token: string) -> string {
+export function decode_payload(token: string): string {
     if split_count(token, ".") != 3 { return "" }
     return base64_decode_unchecked(split(token, ".", 1)).to_str()
 }
 
-export fn is_expired(token: string, now_unix_sec: i64) -> bool {
-    let payload = decode_payload(token)
-    let exp_s = get(payload, "exp")
+export function is_expired(token: string, now_unix_sec: i64): bool {
+    const payload = decode_payload(token)
+    const exp_s = get(payload, "exp")
     if len(exp_s) == 0 { return false }
     return now_unix_sec >= parse_i64(exp_s)
 }

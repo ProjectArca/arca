@@ -35,11 +35,11 @@ export struct RenderPlan {
 }
 
 /// Format a quad draw command as a deterministic debug string for snapshot tests.
-export fn describe_quad(x: f64, y: f64, w: f64, h: f64, radius: f64) -> string {
+export function describe_quad(x: f64, y: f64, w: f64, h: f64, radius: f64): string {
     return `quad(${x},${y},${w}x${h},r=${radius})`
 }
 
-export fn plan_new() -> RenderPlan {
+export function plan_new(): RenderPlan {
     return RenderPlan {
         quads: List<QuadCmd>.new(),
         texts: List<TextCmd>.new(),
@@ -47,28 +47,28 @@ export fn plan_new() -> RenderPlan {
     }
 }
 
-export fn plan_clear(p: RenderPlan) {
+export function plan_clear(p: RenderPlan) {
     p.quads.clear()
     p.texts.clear()
     p.clips.clear()
 }
 
-export fn plan_push_quad(p: RenderPlan, x: f64, y: f64, w: f64, h: f64, radius: f64, rgba: i64) {
+export function plan_push_quad(p: RenderPlan, x: f64, y: f64, w: f64, h: f64, radius: f64, rgba: i64) {
     p.quads.push(QuadCmd { x: x, y: y, w: w, h: h, radius: radius, rgba: rgba, border_w: 0.0, border_rgba: 0 })
 }
 
-export fn plan_push_quad_bordered(p: RenderPlan, x: f64, y: f64, w: f64, h: f64, radius: f64, rgba: i64, border_w: f64, border_rgba: i64) {
+export function plan_push_quad_bordered(p: RenderPlan, x: f64, y: f64, w: f64, h: f64, radius: f64, rgba: i64, border_w: f64, border_rgba: i64) {
     p.quads.push(QuadCmd { x: x, y: y, w: w, h: h, radius: radius, rgba: rgba, border_w: border_w, border_rgba: border_rgba })
 }
 
-export fn plan_push_text(p: RenderPlan, text: string, x: f64, y: f64, size: f64, rgba: i64) {
+export function plan_push_text(p: RenderPlan, text: string, x: f64, y: f64, size: f64, rgba: i64) {
     p.texts.push(TextCmd { text: text, x: x, y: y, size: size, rgba: rgba })
 }
 
-export fn plan_push_clip(p: RenderPlan, x: f64, y: f64, w: f64, h: f64) {
+export function plan_push_clip(p: RenderPlan, x: f64, y: f64, w: f64, h: f64) {
     p.clips.push(ClipRect { x: x, y: y, w: w, h: h })
 }
 
-export fn plan_command_count(p: RenderPlan) -> i64 {
+export function plan_command_count(p: RenderPlan): i64 {
     return p.quads.len() + p.texts.len() + p.clips.len()
 }

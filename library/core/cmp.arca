@@ -7,5 +7,5 @@ enum Ordering {
 }
 
 capability Ord {
-  fn cmp(&self, other: &Self) -> Ordering
+  function cmp(&self, other: &Self): Ordering
 }

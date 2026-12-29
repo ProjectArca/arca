@@ -98,7 +98,7 @@ fn test_lsp_daemon_jsonrpc_full_roundtrip_and_cross_file_def() {
         "method": "textDocument/didChange",
         "params": {
             "textDocument": { "uri": main_uri },
-            "contentChanges": [{ "text": "fn main() { let x = 1\n x = 2 }\n" }]
+            "contentChanges": [{ "text": "function main() { const x = 1\n x = 2 }\n" }]
         }
     }).to_string());
     assert!(bad[0].contains("E0213"), "{}", bad[0]);

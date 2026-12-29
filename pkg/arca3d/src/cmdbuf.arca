@@ -4,14 +4,14 @@
 
 import { store_u32_at, store_f32_at, load_f32_at } from "./mem"
 
-export fn cmd_magic() -> i64 { return 0x33444341 } // "ACD3"
-export fn cmd_version() -> i64 { return 1 }
+export function cmd_magic(): i64 { return 0x33444341 } // "ACD3"
+export function cmd_version(): i64 { return 1 }
 
-export fn op_clear() -> i64 { return 1 }
-export fn op_set_camera() -> i64 { return 2 }
-export fn op_set_light() -> i64 { return 3 }
-export fn op_upload_mesh() -> i64 { return 4 }
-export fn op_draw_instanced() -> i64 { return 5 }
+export function op_clear(): i64 { return 1 }
+export function op_set_camera(): i64 { return 2 }
+export function op_set_light(): i64 { return 3 }
+export function op_upload_mesh(): i64 { return 4 }
+export function op_draw_instanced(): i64 { return 5 }
 
 export struct CmdWriter {
     base: i64,
@@ -20,7 +20,7 @@ export struct CmdWriter {
     dirty_flags: i64
 }
 
-export fn cmdbuf_begin(base: i64) -> CmdWriter {
+export function cmdbuf_begin(base: i64): CmdWriter {
     return CmdWriter {
         base: base,
         cursor: 8,
@@ -29,8 +29,8 @@ export fn cmdbuf_begin(base: i64) -> CmdWriter {
     }
 }
 
-export fn cmdbuf_clear(w: CmdWriter, r: f64, g: f64, b: f64, a: f64) -> CmdWriter {
-    let c = w.cursor
+export function cmdbuf_clear(w: CmdWriter, r: f64, g: f64, b: f64, a: f64): CmdWriter {
+    const c = w.cursor
     store_u32_at(w.base, c + 0, op_clear())
     store_f32_at(w.base, c + 1, r)
     store_f32_at(w.base, c + 2, g)
@@ -39,15 +39,15 @@ export fn cmdbuf_clear(w: CmdWriter, r: f64, g: f64, b: f64, a: f64) -> CmdWrite
     return CmdWriter { base: w.base, cursor: c + 5, cmd_count: w.cmd_count + 1, dirty_flags: w.dirty_flags }
 }
 
-export fn cmdbuf_set_camera(
+export function cmdbuf_set_camera(
     w: CmdWriter,
     vp_ptr: i64,
     cam_x: f64, cam_y: f64, cam_z: f64,
     near: f64, far: f64
-) -> CmdWriter {
-    let c = w.cursor
+): CmdWriter {
+    const c = w.cursor
     store_u32_at(w.base, c + 0, op_set_camera())
-    let mut i = 0
+    let i = 0
     while i < 16 {
         store_f32_at(w.base, c + 1 + i, load_f32_at(vp_ptr, i))
         i = i + 1
@@ -60,15 +60,15 @@ export fn cmdbuf_set_camera(
     return CmdWriter { base: w.base, cursor: c + 22, cmd_count: w.cmd_count + 1, dirty_flags: w.dirty_flags }
 }
 
-export fn cmdbuf_set_light(
+export function cmdbuf_set_light(
     w: CmdWriter,
     dx: f64, dy: f64, dz: f64,
     cr: f64, cg: f64, cb: f64,
     ar: f64, ag: f64, ab: f64,
     fog_density: f64,
     fr: f64, fg: f64, fb: f64
-) -> CmdWriter {
-    let c = w.cursor
+): CmdWriter {
+    const c = w.cursor
     store_u32_at(w.base, c + 0, op_set_light())
     store_f32_at(w.base, c + 1, dx)
     store_f32_at(w.base, c + 2, dy)
@@ -86,15 +86,15 @@ export fn cmdbuf_set_light(
     return CmdWriter { base: w.base, cursor: c + 14, cmd_count: w.cmd_count + 1, dirty_flags: w.dirty_flags }
 }
 
-export fn cmdbuf_upload_mesh(
+export function cmdbuf_upload_mesh(
     w: CmdWriter,
     mesh_id: i64,
     vert_ptr: i64,
     vert_count: i64,
     idx_ptr: i64,
     idx_count: i64
-) -> CmdWriter {
-    let c = w.cursor
+): CmdWriter {
+    const c = w.cursor
     store_u32_at(w.base, c + 0, op_upload_mesh())
     store_u32_at(w.base, c + 1, mesh_id)
     store_u32_at(w.base, c + 2, vert_ptr)
@@ -109,17 +109,17 @@ export fn cmdbuf_upload_mesh(
     }
 }
 
-export fn cmdbuf_draw_instanced(
+export function cmdbuf_draw_instanced(
     w: CmdWriter,
     mesh_id: i64,
     instance_count: i64,
     matrices_ptr: i64,
     colors_ptr: i64
-) -> CmdWriter {
+): CmdWriter {
     if instance_count <= 0 {
         return w
     }
-    let c = w.cursor
+    const c = w.cursor
     store_u32_at(w.base, c + 0, op_draw_instanced())
     store_u32_at(w.base, c + 1, mesh_id)
     store_u32_at(w.base, c + 2, instance_count)
@@ -128,8 +128,8 @@ export fn cmdbuf_draw_instanced(
     return CmdWriter { base: w.base, cursor: c + 5, cmd_count: w.cmd_count + 1, dirty_flags: w.dirty_flags }
 }
 
-export fn cmdbuf_finish(w: CmdWriter, total_instances: i64, visible_instances: i64, redraw: bool) -> i64 {
-    let flags = if redraw { w.dirty_flags | 1 } else { w.dirty_flags }
+export function cmdbuf_finish(w: CmdWriter, total_instances: i64, visible_instances: i64, redraw: bool): i64 {
+    const flags = if redraw { w.dirty_flags | 1 } else { w.dirty_flags }
     store_u32_at(w.base, 0, cmd_magic())
     store_u32_at(w.base, 1, cmd_version())
     store_u32_at(w.base, 2, w.cmd_count)

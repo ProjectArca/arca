@@ -46,11 +46,42 @@ impl<'a> Parser<'a> {
         while self.current_token.kind != TokenKind::CloseBrace
             && self.current_token.kind != TokenKind::Eof
         {
-            if self.current_token.kind == TokenKind::Fn {
+            if self.current_token.kind == TokenKind::Export {
+                self.advance();
+            }
+            let is_static = matches!(&self.current_token.kind, TokenKind::Identifier(s) if s == "static");
+            if is_static {
+                self.advance();
+            }
+            if matches!(self.current_token.kind, TokenKind::Fn | TokenKind::Function) {
                 if let Some(method) = self.parse_fn_decl() {
                     methods.push(method);
                 }
+            } else if matches!(self.current_token.kind, TokenKind::Readonly) {
+                self.advance(); // skip TS `readonly` field modifier
             } else if let TokenKind::Identifier(field_name) = &self.current_token.kind {
+                if matches!(self.peek_token.kind, TokenKind::OpenParen | TokenKind::Less) {
+                    // TS-style method inside class/struct without `fn` keyword: `greet(): string { ... }`
+                    if let Some(mut method) = self.parse_fn_decl() {
+                        if !is_static
+                            && method.name != "new"
+                            && method.name != "constructor"
+                            && !method.params.first().map_or(false, |p| p.name == "self")
+                        {
+                            let mspan = method.span;
+                            method.params.insert(
+                                0,
+                                ParamDef {
+                                    name: "self".into(),
+                                    type_ann: TypeAnnotation::Named("Self".into()),
+                                    span: mspan,
+                                },
+                            );
+                        }
+                        methods.push(method);
+                    }
+                    continue;
+                }
                 let fname = field_name.clone();
                 let fspan = self.current_token.span;
                 self.advance();
@@ -77,7 +108,7 @@ impl<'a> Parser<'a> {
                     None => break,
                 };
                 fields.push(FieldDef { name: fname, type_ann, span: fspan });
-                if self.current_token.kind == TokenKind::Comma {
+                if matches!(self.current_token.kind, TokenKind::Comma | TokenKind::Semicolon) {
                     self.advance();
                 }
             } else {
@@ -135,7 +166,13 @@ impl<'a> Parser<'a> {
         while self.current_token.kind != TokenKind::CloseBrace
             && self.current_token.kind != TokenKind::Eof
         {
-            if self.current_token.kind == TokenKind::Fn {
+            if self.current_token.kind == TokenKind::Export {
+                self.advance();
+            }
+            if matches!(self.current_token.kind, TokenKind::Fn | TokenKind::Function)
+                || (matches!(self.current_token.kind, TokenKind::Identifier(_))
+                    && matches!(self.peek_token.kind, TokenKind::OpenParen | TokenKind::Less))
+            {
                 if let Some(method) = self.parse_fn_decl() {
                     methods.push(method);
                 }
@@ -182,7 +219,13 @@ impl<'a> Parser<'a> {
         while self.current_token.kind != TokenKind::CloseBrace
             && self.current_token.kind != TokenKind::Eof
         {
-            if self.current_token.kind == TokenKind::Fn {
+            if self.current_token.kind == TokenKind::Export {
+                self.advance();
+            }
+            if matches!(self.current_token.kind, TokenKind::Fn | TokenKind::Function)
+                || (matches!(self.current_token.kind, TokenKind::Identifier(_))
+                    && matches!(self.peek_token.kind, TokenKind::OpenParen | TokenKind::Less))
+            {
                 if let Some(method) = self.parse_fn_decl() {
                     methods.push(method);
                 }

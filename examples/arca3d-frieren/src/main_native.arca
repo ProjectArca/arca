@@ -23,45 +23,45 @@ import {
 } from "./frieren_app"
 import { expr_deadpan, expr_smug, expr_battle, expr_happy } from "./frieren_rig"
 
-fn anim_label(s: i64) -> string {
+function anim_label(s: i64): string {
     if s == anim_walk()     { return "WALK CYCLE" }
     if s == anim_zoltraak() { return "ACTION: ZOLTRAAK!" }
     if s == anim_apose()    { return "TURNAROUND A-POSE" }
     return "IDLE (HERO STAFF)"
 }
 
-fn expr_label(e: i64) -> string {
+function expr_label(e: i64): string {
     if e == expr_smug()   { return "SMUG (=w=)" }
     if e == expr_battle() { return "BATTLE" }
     if e == expr_happy()  { return "HAPPY" }
     return "DEADPAN"
 }
 
-fn main() -> i32 {
+function main(): i32 {
     if !native_metal_available() {
         println("[arca3d-frieren] Metal GPU not available on this host.")
         return 1
     }
 
-    let mut headless = false
-    let ac = arg_count()
-    let mut ai = 1
+    let headless = false
+    const ac = arg_count()
+    let ai = 1
     while ai < ac {
         if eq(args(ai), "--headless") { headless = true }
         ai = ai + 1
     }
 
-    let vp = viewport_open("Arca3D — Frieren Rigged Character & Action Showcase (Metal)", 1280, 720, headless)
+    const vp = viewport_open("Arca3D — Frieren Rigged Character & Action Showcase (Metal)", 1280, 720, headless)
     if vp.handle <= 0 {
         println("[arca3d-frieren] Failed to open Metal viewport.")
         return 1
     }
 
-    let app = frieren_create(viewport_width(vp), viewport_height(vp), 1)
-    let mut last_t = viewport_time_sec()
-    let mut fps_smooth = 60.0
-    let mut frames = 0
-    let mut running = true
+    const app = frieren_create(viewport_width(vp), viewport_height(vp), 1)
+    let last_t = viewport_time_sec()
+    let fps_smooth = 60.0
+    let frames = 0
+    let running = true
 
     while running {
         if !headless {
@@ -69,22 +69,22 @@ fn main() -> i32 {
             if input_key_pressed(app.eng.input, key_esc()) { running = false }
         }
 
-        let now_t = viewport_time_sec()
-        let raw_dt = if headless { 1.0 / 30.0 } else { now_t - last_t }
+        const now_t = viewport_time_sec()
+        const raw_dt = if headless { 1.0 / 30.0 } else { now_t - last_t }
         last_t = now_t
-        let dt = f_clamp(raw_dt, 0.001, 0.05)
+        const dt = f_clamp(raw_dt, 0.001, 0.05)
         fps_smooth = fps_smooth * 0.90 + (1.0 / dt) * 0.10
 
         camera_resize(app.eng.camera, viewport_width(vp), viewport_height(vp))
-        let cmd_ptr = frieren_step(app, dt)
+        const cmd_ptr = frieren_step(app, dt)
 
         if !headless && input_key_pressed(app.eng.input, key_e()) {
-            let glb = frieren_export_mesh(app, 2)
-            let ok = viewport_write_bytes("/tmp/frieren_crescent.glb", glb)
+            const glb = frieren_export_mesh(app, 2)
+            const ok = viewport_write_bytes("/tmp/frieren_crescent.glb", glb)
             if ok { println("[arca3d-frieren] Exported /tmp/frieren_crescent.glb (" + to_string(glb.len) + " bytes)") }
         }
 
-        let sh_lbl = if frieren_toon_on(app) != 0 { "ANIME TOON" } else { "STUDIO PBR" }
+        const sh_lbl = if frieren_toon_on(app) != 0 { "ANIME TOON" } else { "STUDIO PBR" }
         viewport_hud_clear(vp)
         viewport_hud_rect(vp, 16.0, 16.0, 336.0, 166.0, 12.0, 0x0B101CD8, 0xA78BFA77)
         viewport_hud_text(vp, "Arca3D — Frieren (Apple Metal " + sh_lbl + ")", 28.0, 26.0, 12.8, 0xEEF4FFFF)
@@ -95,37 +95,37 @@ fn main() -> i32 {
         viewport_hud_text(vp, "[C] Toon/PBR  [R] Spin  [Space] Mana Bench", 28.0, 126.0, 10.3, 0x94A3B8FF)
         viewport_hud_text(vp, "[1] Full [2] Face [3] Hands [4] Action  [G] Wire", 28.0, 143.0, 10.3, 0x94A3B8FF)
 
-        let _r = viewport_render_cmdbuf(vp, cmd_ptr)
+        const _r = viewport_render_cmdbuf(vp, cmd_ptr)
         input_end_frame(app.eng.input)
         frames = frames + 1
 
         // Headless 6-view GPU visual verification sequence
         if headless && frames == 6 {
-            let _s1 = viewport_save_png(vp, "/tmp/frieren_v3_idle.png")
+            const _s1 = viewport_save_png(vp, "/tmp/frieren_v3_idle.png")
             frieren_set_camera_preset(app, 2)
         }
         if headless && frames == 12 {
-            let _s2 = viewport_save_png(vp, "/tmp/frieren_v3_face_deadpan.png")
+            const _s2 = viewport_save_png(vp, "/tmp/frieren_v3_face_deadpan.png")
             frieren_set_expr(app, expr_smug())
         }
         if headless && frames == 16 {
-            let _s3 = viewport_save_png(vp, "/tmp/frieren_v3_face_smug.png")
+            const _s3 = viewport_save_png(vp, "/tmp/frieren_v3_face_smug.png")
             frieren_set_expr(app, expr_deadpan())
             // Side 3/4 profile close-up to inspect nose, jawline, eye sockets & layered hair!
             camera_set_orbit(app.eng.camera, 0.0, 1.56, 0.0, 0.65, 0.04, 1.15)
         }
         if headless && frames == 22 {
-            let _s4 = viewport_save_png(vp, "/tmp/frieren_v3_profile.png")
+            const _s4 = viewport_save_png(vp, "/tmp/frieren_v3_profile.png")
             frieren_set_anim(app, anim_walk())
             frieren_set_camera_preset(app, 1)
         }
         if headless && frames == 34 {
-            let _s5 = viewport_save_png(vp, "/tmp/frieren_v3_walk.png")
+            const _s5 = viewport_save_png(vp, "/tmp/frieren_v3_walk.png")
             frieren_set_anim(app, anim_zoltraak())
             frieren_set_camera_preset(app, 4)
         }
         if headless && frames >= 72 {
-            let saved = viewport_save_png(vp, "/tmp/frieren_v3_zoltraak.png")
+            const saved = viewport_save_png(vp, "/tmp/frieren_v3_zoltraak.png")
             println("[arca3d-frieren] 6 headless Metal renders saved (idle/face/smug/profile/walk/zoltraak), ok=" + (if saved { "true" } else { "false" }) + ", heap_bytes=" + to_string(heap_bytes()))
             running = false
         }

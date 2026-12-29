@@ -18,7 +18,7 @@ export struct Palette {
 }
 
 /// Standard spacing scale in logical pixels (step 0..6 -> 0, 4, 8, 12, 16, 24, 32).
-export fn space(step: i64) -> i64 {
+export function space(step: i64): i64 {
     if step <= 0 { return 0 }
     if step == 1 { return 4 }
     if step == 2 { return 8 }
@@ -29,14 +29,14 @@ export fn space(step: i64) -> i64 {
 }
 
 /// Standard corner radius token in logical pixels.
-export fn radius(size: i64) -> i64 {
+export function radius(size: i64): i64 {
     if size <= 0 { return 0 }
     if size == 1 { return 4 }
     if size == 2 { return 8 }
     return 12
 }
 
-export fn font_size_px(step: i64) -> f64 {
+export function font_size_px(step: i64): f64 {
     if step <= 0 { return 10.0 }
     if step == 1 { return 11.5 }
     if step == 2 { return 13.0 }
@@ -46,7 +46,7 @@ export fn font_size_px(step: i64) -> f64 {
     return 28.0
 }
 
-export fn dark_palette() -> Palette {
+export function dark_palette(): Palette {
     return Palette {
         bg_app: 0x0f0f12ff,
         bg_surface: 0x16161aff,
@@ -65,7 +65,7 @@ export fn dark_palette() -> Palette {
     }
 }
 
-export fn light_palette() -> Palette {
+export function light_palette(): Palette {
     return Palette {
         bg_app: 0xf8f9fbff,
         bg_surface: 0xffffffff,

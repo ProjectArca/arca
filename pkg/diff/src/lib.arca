@@ -10,25 +10,25 @@ export struct DiffStats {
 }
 
 /// Format an added line (`+line`).
-export fn added_line(line: string) -> string {
+export function added_line(line: string): string {
     return `+${line}`
 }
 
 /// Format a removed line (`-line`).
-export fn removed_line(line: string) -> string {
+export function removed_line(line: string): string {
     return `-${line}`
 }
 
 /// Format a unified diff hunk header.
-export fn hunk_header(old_start: i64, old_len: i64, new_start: i64, new_len: i64) -> string {
+export function hunk_header(old_start: i64, old_len: i64, new_start: i64, new_len: i64): string {
     return `@@ -${old_start},${old_len} +${new_start},${new_len} @@`
 }
 
-fn split_lines(text: string) -> List<string> {
+function split_lines(text: string): List<string> {
     let out = List<string>.new()
     if len(text) == 0 { return out }
-    let n = split_count(text, "\n")
-    let mut i = 0
+    const n = split_count(text, "\n")
+    let i = 0
     while i < n {
         out.push(split(text, "\n", i))
         i = i + 1
@@ -37,28 +37,28 @@ fn split_lines(text: string) -> List<string> {
 }
 
 /// Compute unified diff lines using exact LCS dynamic programming.
-export fn unified_diff(old_text: string, new_text: string) -> string {
-    let a = split_lines(old_text)
-    let b = split_lines(new_text)
-    let m = a.len()
-    let n = b.len()
-    let cols = n + 1
-    let dp = List<i64>.new()
-    let mut k = 0
+export function unified_diff(old_text: string, new_text: string): string {
+    const a = split_lines(old_text)
+    const b = split_lines(new_text)
+    const m = a.len()
+    const n = b.len()
+    const cols = n + 1
+    const dp = List<i64>.new()
+    let k = 0
     while k < (m + 1) * cols {
         dp.push(0)
         k = k + 1
     }
-    let mut i = m - 1
+    let i = m - 1
     while i >= 0 {
-        let mut j = n - 1
+        let j = n - 1
         while j >= 0 {
-            let idx = i * cols + j
+            const idx = i * cols + j
             if a.get(i) == b.get(j) {
                 dp.set(idx, dp.get((i + 1) * cols + (j + 1)) + 1)
             } else {
-                let d1 = dp.get((i + 1) * cols + j)
-                let d2 = dp.get(i * cols + (j + 1))
+                const d1 = dp.get((i + 1) * cols + j)
+                const d2 = dp.get(i * cols + (j + 1))
                 dp.set(idx, if d1 >= d2 { d1 } else { d2 })
             }
             j = j - 1
@@ -66,9 +66,9 @@ export fn unified_diff(old_text: string, new_text: string) -> string {
         i = i - 1
     }
 
-    let mut out = hunk_header(if m > 0 { 1 } else { 0 }, m, if n > 0 { 1 } else { 0 }, n) + "\n"
+    let out = hunk_header(if m > 0 { 1 } else { 0 }, m, if n > 0 { 1 } else { 0 }, n) + "\n"
     i = 0
-    let mut j = 0
+    let j = 0
     while i < m && j < n {
         if a.get(i) == b.get(j) {
             out = out + " " + a.get(i) + "\n"
@@ -93,34 +93,34 @@ export fn unified_diff(old_text: string, new_text: string) -> string {
     return out
 }
 
-export fn diff_stats(old_text: string, new_text: string) -> DiffStats {
-    let a = split_lines(old_text)
-    let b = split_lines(new_text)
-    let m = a.len()
-    let n = b.len()
-    let cols = n + 1
-    let dp = List<i64>.new()
-    let mut k = 0
+export function diff_stats(old_text: string, new_text: string): DiffStats {
+    const a = split_lines(old_text)
+    const b = split_lines(new_text)
+    const m = a.len()
+    const n = b.len()
+    const cols = n + 1
+    const dp = List<i64>.new()
+    let k = 0
     while k < (m + 1) * cols {
         dp.push(0)
         k = k + 1
     }
-    let mut i = m - 1
+    let i = m - 1
     while i >= 0 {
-        let mut j = n - 1
+        let j = n - 1
         while j >= 0 {
             if a.get(i) == b.get(j) {
                 dp.set(i * cols + j, dp.get((i + 1) * cols + (j + 1)) + 1)
             } else {
-                let d1 = dp.get((i + 1) * cols + j)
-                let d2 = dp.get(i * cols + (j + 1))
+                const d1 = dp.get((i + 1) * cols + j)
+                const d2 = dp.get(i * cols + (j + 1))
                 dp.set(i * cols + j, if d1 >= d2 { d1 } else { d2 })
             }
             j = j - 1
         }
         i = i - 1
     }
-    let same = dp.get(0)
+    const same = dp.get(0)
     return DiffStats {
         added: n - same,
         removed: m - same,

@@ -3,11 +3,11 @@
 struct Math {}
 
 extend Math {
-  fn sqrt(x: f64) -> f64 {
+  function sqrt(x: f64): f64 {
     x
   }
 
-  fn abs(x: f64) -> f64 {
+  function abs(x: f64): f64 {
     if x < 0.0 { 0.0 - x } else { x }
   }
 }

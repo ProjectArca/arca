@@ -3,43 +3,43 @@
 import { read_line, stdout_write } from "std/io"
 
 /// Return the alternate screen enter sequence.
-export fn enter_alt_screen() -> string needs { Tty } {
+export function enter_alt_screen(): string needs { Tty } {
     return "\x1b[?1049h"
 }
 
 /// Return the alternate screen leave sequence.
-export fn leave_alt_screen() -> string needs { Tty } {
+export function leave_alt_screen(): string needs { Tty } {
     return "\x1b[?1049l"
 }
 
-export fn enable_bracketed_paste() -> string needs { Tty } {
+export function enable_bracketed_paste(): string needs { Tty } {
     return "\x1b[?2004h"
 }
 
-export fn disable_bracketed_paste() -> string needs { Tty } {
+export function disable_bracketed_paste(): string needs { Tty } {
     return "\x1b[?2004l"
 }
 
-export fn enable_mouse() -> string needs { Tty } {
+export function enable_mouse(): string needs { Tty } {
     return "\x1b[?1000h\x1b[?1006h"
 }
 
-export fn disable_mouse() -> string needs { Tty } {
+export function disable_mouse(): string needs { Tty } {
     return "\x1b[?1006l\x1b[?1000l"
 }
 
-export fn write_frame(content: string) needs { Stdio } {
+export function write_frame(content: string) needs { Stdio } {
     stdout_write(content)
 }
 
-export fn read_input_line() -> string needs { Stdio } {
+export function read_input_line(): string needs { Stdio } {
     return read_line()
 }
 
-export fn open_alt_screen() needs { Tty, Stdio } {
+export function open_alt_screen() needs { Tty, Stdio } {
     stdout_write(enter_alt_screen())
 }
 
-export fn close_alt_screen() needs { Tty, Stdio } {
+export function close_alt_screen() needs { Tty, Stdio } {
     stdout_write(leave_alt_screen())
 }

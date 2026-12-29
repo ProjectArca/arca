@@ -13,12 +13,12 @@ export struct ArrowSchema {
     fields: List<ArrowField>
 }
 
-export fn field_desc(name: string, dtype: string) -> string {
+export function field_desc(name: string, dtype: string): string {
     return `${name}:${dtype}`
 }
 
-export fn dtype_byte_width(dtype: string) -> i64 {
-    let d = lower(dtype)
+export function dtype_byte_width(dtype: string): i64 {
+    const d = lower(dtype)
     if d == "i8" || d == "int8" || d == "u8" || d == "uint8" || d == "bool" { return 1 }
     if d == "i16" || d == "int16" || d == "u16" || d == "uint16" || d == "f16" { return 2 }
     if d == "i32" || d == "int32" || d == "u32" || d == "uint32" || d == "f32" || d == "date32" { return 4 }
@@ -28,30 +28,30 @@ export fn dtype_byte_width(dtype: string) -> i64 {
 }
 
 /// Align Arrow buffer length to canonical 64-byte SIMD boundary.
-export fn align_buffer_64(bytes: i64) -> i64 {
+export function align_buffer_64(bytes: i64): i64 {
     if bytes <= 0 { return 0 }
     return ((bytes + 63) / 64) * 64
 }
 
-export fn validity_bitmap_bytes(num_rows: i64) -> i64 {
+export function validity_bitmap_bytes(num_rows: i64): i64 {
     if num_rows <= 0 { return 0 }
     return align_buffer_64((num_rows + 7) / 8)
 }
 
-export fn schema_new() -> ArrowSchema {
+export function schema_new(): ArrowSchema {
     return ArrowSchema { fields: List<ArrowField>.new() }
 }
 
-export fn schema_add_field(s: ArrowSchema, name: string, dtype: string, nullable: bool) {
+export function schema_add_field(s: ArrowSchema, name: string, dtype: string, nullable: bool) {
     s.fields.push(ArrowField { name: name, dtype: dtype, nullable: nullable })
 }
 
-export fn schema_to_string(s: ArrowSchema) -> string {
-    let mut out = ""
-    let mut i = 0
+export function schema_to_string(s: ArrowSchema): string {
+    let out = ""
+    let i = 0
     while i < s.fields.len() {
         if i > 0 { out = out + ", " }
-        let f = s.fields.get(i)
+        const f = s.fields.get(i)
         out = out + field_desc(f.name, f.dtype)
         if f.nullable { out = out + "?" }
         i = i + 1
@@ -60,15 +60,15 @@ export fn schema_to_string(s: ArrowSchema) -> string {
 }
 
 /// Compute aligned fixed-width record batch memory footprint in bytes.
-export fn estimate_batch_bytes(s: ArrowSchema, num_rows: i64) -> i64 {
-    let mut total = 0
-    let mut i = 0
+export function estimate_batch_bytes(s: ArrowSchema, num_rows: i64): i64 {
+    let total = 0
+    let i = 0
     while i < s.fields.len() {
-        let f = s.fields.get(i)
+        const f = s.fields.get(i)
         if f.nullable {
             total = total + validity_bitmap_bytes(num_rows)
         }
-        let w = dtype_byte_width(f.dtype)
+        const w = dtype_byte_width(f.dtype)
         if w > 0 {
             total = total + align_buffer_64(num_rows * w)
         } else {

@@ -10,29 +10,29 @@ export struct Rgba {
     a: f64
 }
 
-fn clamp01(x: f64) -> f64 {
+function clamp01(x: f64): f64 {
     if x < 0.0 { return 0.0 }
     if x > 1.0 { return 1.0 }
     return x
 }
 
-fn clamp_byte(x: i64) -> i64 {
+function clamp_byte(x: i64): i64 {
     if x < 0 { return 0 }
     if x > 255 { return 255 }
     return x
 }
 
 /// Pack 8-bit RGBA channels (0..255) into a 32-bit integer `0xRRGGBBAA`.
-export fn pack_rgba(r: i64, g: i64, b: i64, a: i64) -> i64 {
+export function pack_rgba(r: i64, g: i64, b: i64, a: i64): i64 {
     return ((clamp_byte(r) * 256 + clamp_byte(g)) * 256 + clamp_byte(b)) * 256 + clamp_byte(a)
 }
 
-export fn unpack_r(rgba: i64) -> i64 { return (rgba >> 24) & 255 }
-export fn unpack_g(rgba: i64) -> i64 { return (rgba >> 16) & 255 }
-export fn unpack_b(rgba: i64) -> i64 { return (rgba >> 8) & 255 }
-export fn unpack_a(rgba: i64) -> i64 { return rgba & 255 }
+export function unpack_r(rgba: i64): i64 { return (rgba >> 24) & 255 }
+export function unpack_g(rgba: i64): i64 { return (rgba >> 16) & 255 }
+export function unpack_b(rgba: i64): i64 { return (rgba >> 8) & 255 }
+export function unpack_a(rgba: i64): i64 { return rgba & 255 }
 
-export fn from_packed(rgba: i64) -> Rgba {
+export function from_packed(rgba: i64): Rgba {
     return Rgba {
         r: to_f64(unpack_r(rgba)) / 255.0,
         g: to_f64(unpack_g(rgba)) / 255.0,
@@ -42,54 +42,54 @@ export fn from_packed(rgba: i64) -> Rgba {
 }
 
 /// Premultiply a color channel by alpha.
-export fn premul(c: f64, alpha: f64) -> f64 {
+export function premul(c: f64, alpha: f64): f64 {
     return c * alpha
 }
 
-export fn with_alpha(rgba: i64, alpha: f64) -> i64 {
-    let a = clamp_byte(to_i64(clamp01(alpha) * 255.0 + 0.5))
+export function with_alpha(rgba: i64, alpha: f64): i64 {
+    const a = clamp_byte(to_i64(clamp01(alpha) * 255.0 + 0.5))
     return pack_rgba(unpack_r(rgba), unpack_g(rgba), unpack_b(rgba), a)
 }
 
-export fn mix(c1: i64, c2: i64, t: f64) -> i64 {
-    let u = clamp01(t)
-    let r = to_f64(unpack_r(c1)) + (to_f64(unpack_r(c2)) - to_f64(unpack_r(c1))) * u
-    let g = to_f64(unpack_g(c1)) + (to_f64(unpack_g(c2)) - to_f64(unpack_g(c1))) * u
-    let b = to_f64(unpack_b(c1)) + (to_f64(unpack_b(c2)) - to_f64(unpack_b(c1))) * u
-    let a = to_f64(unpack_a(c1)) + (to_f64(unpack_a(c2)) - to_f64(unpack_a(c1))) * u
+export function mix(c1: i64, c2: i64, t: f64): i64 {
+    const u = clamp01(t)
+    const r = to_f64(unpack_r(c1)) + (to_f64(unpack_r(c2)) - to_f64(unpack_r(c1))) * u
+    const g = to_f64(unpack_g(c1)) + (to_f64(unpack_g(c2)) - to_f64(unpack_g(c1))) * u
+    const b = to_f64(unpack_b(c1)) + (to_f64(unpack_b(c2)) - to_f64(unpack_b(c1))) * u
+    const a = to_f64(unpack_a(c1)) + (to_f64(unpack_a(c2)) - to_f64(unpack_a(c1))) * u
     return pack_rgba(to_i64(r + 0.5), to_i64(g + 0.5), to_i64(b + 0.5), to_i64(a + 0.5))
 }
 
-export fn lighten(rgba: i64, amount: f64) -> i64 {
+export function lighten(rgba: i64, amount: f64): i64 {
     return mix(rgba, pack_rgba(255, 255, 255, unpack_a(rgba)), amount)
 }
 
-export fn darken(rgba: i64, amount: f64) -> i64 {
+export function darken(rgba: i64, amount: f64): i64 {
     return mix(rgba, pack_rgba(0, 0, 0, unpack_a(rgba)), amount)
 }
 
 /// Approximate relative luminance (0.0..1.0) using Rec. 709 linear weights.
-export fn relative_luminance(rgba: i64) -> f64 {
-    let r = to_f64(unpack_r(rgba)) / 255.0
-    let g = to_f64(unpack_g(rgba)) / 255.0
-    let b = to_f64(unpack_b(rgba)) / 255.0
+export function relative_luminance(rgba: i64): f64 {
+    const r = to_f64(unpack_r(rgba)) / 255.0
+    const g = to_f64(unpack_g(rgba)) / 255.0
+    const b = to_f64(unpack_b(rgba)) / 255.0
     // Gamma ~2.2 linearization without libm pow
-    let lr = r * r
-    let lg = g * g
-    let lb = b * b
+    const lr = r * r
+    const lg = g * g
+    const lb = b * b
     return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb
 }
 
 /// WCAG 2.1 contrast ratio in `[1.0, 21.0]`.
-export fn contrast_ratio(fg: i64, bg: i64) -> f64 {
-    let l1 = relative_luminance(fg)
-    let l2 = relative_luminance(bg)
-    let hi = if l1 >= l2 { l1 } else { l2 }
-    let lo = if l1 < l2 { l1 } else { l2 }
+export function contrast_ratio(fg: i64, bg: i64): f64 {
+    const l1 = relative_luminance(fg)
+    const l2 = relative_luminance(bg)
+    const hi = if l1 >= l2 { l1 } else { l2 }
+    const lo = if l1 < l2 { l1 } else { l2 }
     return (hi + 0.05) / (lo + 0.05)
 }
 
-fn hex_digit(ch: i64) -> i64 {
+function hex_digit(ch: i64): i64 {
     if ch >= 48 && ch <= 57 { return ch - 48 }
     if ch >= 65 && ch <= 70 { return ch - 55 }
     if ch >= 97 && ch <= 102 { return ch - 87 }
@@ -97,29 +97,29 @@ fn hex_digit(ch: i64) -> i64 {
 }
 
 /// Parse `#RGB`, `#RRGGBB`, or `#RRGGBBAA` into packed `0xRRGGBBAA`.
-export fn parse_hex(raw: string) -> i64 {
-    let s = if starts_with(raw, "#") { sub(raw, 1, len(raw)) } else { raw }
-    let b = ByteBuf.from_str(s)
+export function parse_hex(raw: string): i64 {
+    const s = if starts_with(raw, "#") { sub(raw, 1, len(raw)) } else { raw }
+    const b = ByteBuf.from_str(s)
     if b.len() == 3 {
-        let r = hex_digit(b.at(0)) * 17
-        let g = hex_digit(b.at(1)) * 17
-        let bl = hex_digit(b.at(2)) * 17
+        const r = hex_digit(b.at(0)) * 17
+        const g = hex_digit(b.at(1)) * 17
+        const bl = hex_digit(b.at(2)) * 17
         return pack_rgba(r, g, bl, 255)
     }
     if b.len() == 6 || b.len() == 8 {
-        let r = hex_digit(b.at(0)) * 16 + hex_digit(b.at(1))
-        let g = hex_digit(b.at(2)) * 16 + hex_digit(b.at(3))
-        let bl = hex_digit(b.at(4)) * 16 + hex_digit(b.at(5))
-        let a = if b.len() == 8 { hex_digit(b.at(6)) * 16 + hex_digit(b.at(7)) } else { 255 }
+        const r = hex_digit(b.at(0)) * 16 + hex_digit(b.at(1))
+        const g = hex_digit(b.at(2)) * 16 + hex_digit(b.at(3))
+        const bl = hex_digit(b.at(4)) * 16 + hex_digit(b.at(5))
+        const a = if b.len() == 8 { hex_digit(b.at(6)) * 16 + hex_digit(b.at(7)) } else { 255 }
         return pack_rgba(r, g, bl, a)
     }
     return pack_rgba(0, 0, 0, 255)
 }
 
-export fn to_hex(rgba: i64) -> string {
-    let hex = "0123456789abcdef"
-    let r = unpack_r(rgba); let g = unpack_g(rgba); let b = unpack_b(rgba); let a = unpack_a(rgba)
-    let mut out = "#"
+export function to_hex(rgba: i64): string {
+    const hex = "0123456789abcdef"
+    const r = unpack_r(rgba); const g = unpack_g(rgba); const b = unpack_b(rgba); const a = unpack_a(rgba)
+    let out = "#"
     out = out + sub(hex, r >> 4, (r >> 4) + 1) + sub(hex, r & 15, (r & 15) + 1)
     out = out + sub(hex, g >> 4, (g >> 4) + 1) + sub(hex, g & 15, (g & 15) + 1)
     out = out + sub(hex, b >> 4, (b >> 4) + 1) + sub(hex, b & 15, (b & 15) + 1)

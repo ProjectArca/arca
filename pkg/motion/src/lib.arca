@@ -10,64 +10,64 @@ export struct SpringState {
     vel: f64
 }
 
-fn clamp01(t: f64) -> f64 {
+function clamp01(t: f64): f64 {
     if t < 0.0 { return 0.0 }
     if t > 1.0 { return 1.0 }
     return t
 }
 
-export fn ease_linear(t: f64) -> f64 { return clamp01(t) }
-export fn ease_in_quad(t: f64) -> f64 { let u = clamp01(t); return u * u }
-export fn ease_out_quad(t: f64) -> f64 { let u = clamp01(t); return 1.0 - (1.0 - u) * (1.0 - u) }
-export fn ease_in_cubic(t: f64) -> f64 { let u = clamp01(t); return u * u * u }
+export function ease_linear(t: f64): f64 { return clamp01(t) }
+export function ease_in_quad(t: f64): f64 { const u = clamp01(t); return u * u }
+export function ease_out_quad(t: f64): f64 { const u = clamp01(t); return 1.0 - (1.0 - u) * (1.0 - u) }
+export function ease_in_cubic(t: f64): f64 { const u = clamp01(t); return u * u * u }
 
 /// Cubic ease-out curve for `t` in `[0.0, 1.0]`.
-export fn ease_out_cubic(t: f64) -> f64 {
-    let inv = 1.0 - clamp01(t)
+export function ease_out_cubic(t: f64): f64 {
+    const inv = 1.0 - clamp01(t)
     return 1.0 - inv * inv * inv
 }
 
-export fn ease_in_out_cubic(t: f64) -> f64 {
-    let u = clamp01(t)
+export function ease_in_out_cubic(t: f64): f64 {
+    const u = clamp01(t)
     if u < 0.5 { return 4.0 * u * u * u }
-    let inv = -2.0 * u + 2.0
+    const inv = -2.0 * u + 2.0
     return 1.0 - (inv * inv * inv) / 2.0
 }
 
 /// Evaluate 1D cubic Bezier curve `P0=0, P1=x1, P2=x2, P3=1`.
-export fn cubic_bezier_1d(p1: f64, p2: f64, t: f64) -> f64 {
-    let u = clamp01(t)
-    let inv = 1.0 - u
+export function cubic_bezier_1d(p1: f64, p2: f64, t: f64): f64 {
+    const u = clamp01(t)
+    const inv = 1.0 - u
     return 3.0 * inv * inv * u * p1 + 3.0 * inv * u * u * p2 + u * u * u
 }
 
 /// Compute one semi-implicit Euler spring acceleration step.
-export fn spring_accel(pos: f64, target: f64, vel: f64, stiffness: f64, damping: f64) -> f64 {
-    let force = (target - pos) * stiffness
-    let drag = vel * damping
+export function spring_accel(pos: f64, target: f64, vel: f64, stiffness: f64, damping: f64): f64 {
+    const force = (target - pos) * stiffness
+    const drag = vel * damping
     return force - drag
 }
 
 /// Advance a damped harmonic spring by `dt` seconds.
-export fn spring_step(st: SpringState, target: f64, sp: Spring, dt: f64) -> SpringState {
-    let acc = spring_accel(st.pos, target, st.vel, sp.stiffness, sp.damping)
-    let next_vel = st.vel + acc * dt
-    let next_pos = st.pos + next_vel * dt
+export function spring_step(st: SpringState, target: f64, sp: Spring, dt: f64): SpringState {
+    const acc = spring_accel(st.pos, target, st.vel, sp.stiffness, sp.damping)
+    const next_vel = st.vel + acc * dt
+    const next_pos = st.pos + next_vel * dt
     return SpringState { pos: next_pos, vel: next_vel }
 }
 
-export fn spring_settled(st: SpringState, target: f64, eps: f64) -> bool {
-    let dp = st.pos - target
-    let abs_dp = if dp < 0.0 { -dp } else { dp }
-    let abs_v = if st.vel < 0.0 { -st.vel } else { st.vel }
+export function spring_settled(st: SpringState, target: f64, eps: f64): bool {
+    const dp = st.pos - target
+    const abs_dp = if dp < 0.0 { -dp } else { dp }
+    const abs_v = if st.vel < 0.0 { -st.vel } else { st.vel }
     return abs_dp <= eps && abs_v <= eps
 }
 
 /// Linearly interpolate between keyframe values `(v0, v1)` over time range `[t0, t1]`.
-export fn keyframe_interp(t: f64, t0: f64, t1: f64, v0: f64, v1: f64) -> f64 {
+export function keyframe_interp(t: f64, t0: f64, t1: f64, v0: f64, v1: f64): f64 {
     if t <= t0 { return v0 }
     if t >= t1 { return v1 }
     if t1 == t0 { return v1 }
-    let u = (t - t0) / (t1 - t0)
+    const u = (t - t0) / (t1 - t0)
     return v0 + (v1 - v0) * u
 }

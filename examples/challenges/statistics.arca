@@ -5,35 +5,35 @@
 // Sum: 24
 // Average: 4
 
-fn min(arr: i64) -> i64 {
+function min(arr: i64): i64 {
   let result = Vec.get(arr, 0)
-  let n = Vec.len(arr)
+  const n = Vec.len(arr)
   let i = 1
   loop {
     if i >= n { break }
-    let val = Vec.get(arr, i)
+    const val = Vec.get(arr, i)
     if val < result { result = val }
     i = i + 1
   }
   result
 }
 
-fn max(arr: i64) -> i64 {
+function max(arr: i64): i64 {
   let result = Vec.get(arr, 0)
-  let n = Vec.len(arr)
+  const n = Vec.len(arr)
   let i = 1
   loop {
     if i >= n { break }
-    let val = Vec.get(arr, i)
+    const val = Vec.get(arr, i)
     if val > result { result = val }
     i = i + 1
   }
   result
 }
 
-fn sum(arr: i64) -> i64 {
+function sum(arr: i64): i64 {
   let total = 0
-  let n = Vec.len(arr)
+  const n = Vec.len(arr)
   let i = 0
   loop {
     if i >= n { break }
@@ -43,8 +43,8 @@ fn sum(arr: i64) -> i64 {
   total
 }
 
-fn main() {
-  let arr = [7, 2, 9, 1, 5]
+function main() {
+  const arr = [7, 2, 9, 1, 5]
   print("Min: ")
   println(min(arr))
   print("Max: ")

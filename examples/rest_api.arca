@@ -13,13 +13,13 @@
 
 import { serve, Response } from "std/http"
 
-fn user_json(id: i32, name: string, email: string) -> string {
+function user_json(id: i32, name: string, email: string): string {
   "{\"id\":" + id.to_string()
   + ",\"name\":\"" + name
   + "\",\"email\":\"" + email + "\"}"
 }
 
-fn list_users() -> string {
+function list_users(): string {
   "["
   + user_json(1, "Alice", "alice@example.com")
   + ","
@@ -27,14 +27,14 @@ fn list_users() -> string {
   + "]"
 }
 
-fn show_routes() {
+function show_routes() {
   println("Arca REST API running on http://localhost:3000")
   println("  GET /        — Welcome")
   println("  GET /users   — List users")
   println("  GET /users/1 — Get user by ID")
 }
 
-fn main() {
+function main() {
   show_routes()
   println("")
   println("Users:", list_users())

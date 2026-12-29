@@ -34,7 +34,10 @@ impl Precedence {
             TokenKind::Caret => Precedence::BitXor,
             TokenKind::Ampersand => Precedence::BitAnd,
 
-            TokenKind::Equal | TokenKind::NotEqual => Precedence::Equality,
+            TokenKind::Equal
+            | TokenKind::StrictEqual
+            | TokenKind::NotEqual
+            | TokenKind::StrictNotEqual => Precedence::Equality,
 
             TokenKind::Less
             | TokenKind::LessEqual

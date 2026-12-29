@@ -118,6 +118,17 @@ impl<'a> Parser<'a> {
                 if self.current_token.kind == TokenKind::Comma {
                     self.advance();
                 }
+            } else if self.current_token.kind == TokenKind::This {
+                let pspan = self.current_token.span;
+                self.advance();
+                params.push(ParamDef {
+                    name: "self".into(),
+                    type_ann: TypeAnnotation::Named("Self".into()),
+                    span: pspan,
+                });
+                if self.current_token.kind == TokenKind::Comma {
+                    self.advance();
+                }
             } else if let TokenKind::Identifier(pname) = &self.current_token.kind {
                 let pn = pname.clone();
                 let pspan = self.current_token.span;
@@ -230,11 +241,15 @@ impl<'a> Parser<'a> {
             });
         }
         match &self.current_token.kind {
+            TokenKind::Null | TokenKind::NoneKw => {
+                self.advance();
+                Some(TypeAnnotation::Named("null".into()))
+            }
             TokenKind::Identifier(name) => {
                 let n = name.clone();
                 self.advance();
 
-                let base = if self.current_token.kind == TokenKind::Less {
+                let mut base = if self.current_token.kind == TokenKind::Less {
                     self.advance();
                     let mut args = Vec::new();
                     while !matches!(self.current_token.kind, TokenKind::Greater | TokenKind::Shr | TokenKind::Eof) {
@@ -261,6 +276,16 @@ impl<'a> Parser<'a> {
                 } else {
                     Some(TypeAnnotation::Named(n))
                 };
+
+                // Support TypeScript `T[]` array shorthand
+                while self.current_token.kind == TokenKind::OpenBracket
+                    && self.peek_token.kind == TokenKind::CloseBracket
+                {
+                    self.advance(); // [
+                    self.advance(); // ]
+                    let inner = base?;
+                    base = Some(TypeAnnotation::Generic { name: "List".into(), args: vec![inner] });
+                }
 
                 if self.current_token.kind == TokenKind::Question {
                     self.advance();

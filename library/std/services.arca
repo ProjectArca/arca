@@ -5,22 +5,22 @@
 
 /// Filesystem capability contract.
 capability Fs {
-    fn read_text(path: string) -> string
-    fn write_text(path: string, content: string) -> bool
-    fn exists(path: string) -> bool
+    function read_text(path: string): string
+    function write_text(path: string, content: string): bool
+    function exists(path: string): bool
 }
 
 /// Clock capability contract.
 capability Clock {
-    fn now_ns() -> i64
+    function now_ns(): i64
 }
 
 /// Environment capability contract.
 capability Env {
-    fn get_var(key: string) -> string
+    function get_var(key: string): string
 }
 
 /// Standard I/O capability contract.
 capability Stdio {
-    fn write_out(text: string) -> bool
+    function write_out(text: string): bool
 }

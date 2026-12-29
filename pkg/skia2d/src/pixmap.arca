@@ -18,30 +18,30 @@ export struct Mask {
     data: ByteBuf
 }
 
-export fn premul_channel(c: i64, a: i64) -> i64 {
+export function premul_channel(c: i64, a: i64): i64 {
     if a >= 255 { return c }
     if a <= 0 { return 0 }
     return (c * a + 127) / 255
 }
 
-export fn unpremul_channel(c: i64, a: i64) -> i64 {
+export function unpremul_channel(c: i64, a: i64): i64 {
     if a >= 255 { return c }
     if a <= 0 { return 0 }
-    let v = (c * 255 + (a / 2)) / a
+    const v = (c * 255 + (a / 2)) / a
     return clamp_byte_i(v)
 }
 
-export fn pack_premul_from_straight(rgba: i64) -> i64 {
-    let r = unpack_r(rgba)
-    let g = unpack_g(rgba)
-    let b = unpack_b(rgba)
-    let a = unpack_a(rgba)
+export function pack_premul_from_straight(rgba: i64): i64 {
+    const r = unpack_r(rgba)
+    const g = unpack_g(rgba)
+    const b = unpack_b(rgba)
+    const a = unpack_a(rgba)
     return pack_rgba(premul_channel(r, a), premul_channel(g, a), premul_channel(b, a), a)
 }
 
-export fn pixmap_new(w: i64, h: i64) -> Pixmap {
-    let cw = if w > 0 { w } else { 1 }
-    let ch = if h > 0 { h } else { 1 }
+export function pixmap_new(w: i64, h: i64): Pixmap {
+    const cw = if w > 0 { w } else { 1 }
+    const ch = if h > 0 { h } else { 1 }
     return Pixmap {
         width: cw,
         height: ch,
@@ -49,7 +49,7 @@ export fn pixmap_new(w: i64, h: i64) -> Pixmap {
     }
 }
 
-export fn pixmap_clone(pm: Pixmap) -> Pixmap {
+export function pixmap_clone(pm: Pixmap): Pixmap {
     return Pixmap {
         width: pm.width,
         height: pm.height,
@@ -57,42 +57,42 @@ export fn pixmap_clone(pm: Pixmap) -> Pixmap {
     }
 }
 
-export fn pixmap_free(pm: Pixmap) {
+export function pixmap_free(pm: Pixmap) {
     pm.data.free()
 }
 
-export fn pixmap_clear(pm: Pixmap, straight_rgba: i64) {
-    let pr = premul_channel(unpack_r(straight_rgba), unpack_a(straight_rgba))
-    let pg = premul_channel(unpack_g(straight_rgba), unpack_a(straight_rgba))
-    let pb = premul_channel(unpack_b(straight_rgba), unpack_a(straight_rgba))
-    let pa = unpack_a(straight_rgba)
-    let packed = pack_rgba(pr, pg, pb, pa)
+export function pixmap_clear(pm: Pixmap, straight_rgba: i64) {
+    const pr = premul_channel(unpack_r(straight_rgba), unpack_a(straight_rgba))
+    const pg = premul_channel(unpack_g(straight_rgba), unpack_a(straight_rgba))
+    const pb = premul_channel(unpack_b(straight_rgba), unpack_a(straight_rgba))
+    const pa = unpack_a(straight_rgba)
+    const packed = pack_rgba(pr, pg, pb, pa)
     pm.data.fill_rgba(pm.width, pm.height, packed)
 }
 
-export fn pixmap_set_premul_px(pm: Pixmap, x: i64, y: i64, r: i64, g: i64, b: i64, a: i64) {
+export function pixmap_set_premul_px(pm: Pixmap, x: i64, y: i64, r: i64, g: i64, b: i64, a: i64) {
     if x < 0 || y < 0 || x >= pm.width || y >= pm.height { return }
-    let off = (y * pm.width + x) * 4
+    const off = (y * pm.width + x) * 4
     pm.data.set_u8(off, clamp_byte_i(r))
     pm.data.set_u8(off + 1, clamp_byte_i(g))
     pm.data.set_u8(off + 2, clamp_byte_i(b))
     pm.data.set_u8(off + 3, clamp_byte_i(a))
 }
 
-export fn pixmap_get_premul_rgba(pm: Pixmap, x: i64, y: i64) -> i64 {
+export function pixmap_get_premul_rgba(pm: Pixmap, x: i64, y: i64): i64 {
     if x < 0 || y < 0 || x >= pm.width || y >= pm.height { return 0 }
-    let off = (y * pm.width + x) * 4
-    let r = pm.data.at(off)
-    let g = pm.data.at(off + 1)
-    let b = pm.data.at(off + 2)
-    let a = pm.data.at(off + 3)
+    const off = (y * pm.width + x) * 4
+    const r = pm.data.at(off)
+    const g = pm.data.at(off + 1)
+    const b = pm.data.at(off + 2)
+    const a = pm.data.at(off + 3)
     return pack_rgba(r, g, b, a)
 }
 
 /// Returns straight (unpremultiplied) 0xRRGGBBAA color at `(x, y)`.
-export fn pixmap_get_pixel(pm: Pixmap, x: i64, y: i64) -> i64 {
-    let p = pixmap_get_premul_rgba(pm, x, y)
-    let a = unpack_a(p)
+export function pixmap_get_pixel(pm: Pixmap, x: i64, y: i64): i64 {
+    const p = pixmap_get_premul_rgba(pm, x, y)
+    const a = unpack_a(p)
     if a == 0 { return 0 }
     if a == 255 { return p }
     return pack_rgba(
@@ -104,16 +104,16 @@ export fn pixmap_get_pixel(pm: Pixmap, x: i64, y: i64) -> i64 {
 }
 
 /// Export a straight RGBA8 copy (e.g. for PNG writers or FFmpeg pipes).
-export fn pixmap_to_straight_rgba(pm: Pixmap) -> ByteBuf {
-    let n = pm.width * pm.height
-    let out = ByteBuf.alloc_zero(n * 4)
-    let mut i: i64 = 0
+export function pixmap_to_straight_rgba(pm: Pixmap): ByteBuf {
+    const n = pm.width * pm.height
+    const out = ByteBuf.alloc_zero(n * 4)
+    let i: i64 = 0
     while i < n {
-        let off = i * 4
-        let r = pm.data.at(off)
-        let g = pm.data.at(off + 1)
-        let b = pm.data.at(off + 2)
-        let a = pm.data.at(off + 3)
+        const off = i * 4
+        const r = pm.data.at(off)
+        const g = pm.data.at(off + 1)
+        const b = pm.data.at(off + 2)
+        const a = pm.data.at(off + 3)
         out.set_u8(off, unpremul_channel(r, a))
         out.set_u8(off + 1, unpremul_channel(g, a))
         out.set_u8(off + 2, unpremul_channel(b, a))
@@ -123,9 +123,9 @@ export fn pixmap_to_straight_rgba(pm: Pixmap) -> ByteBuf {
     return out
 }
 
-export fn mask_new(w: i64, h: i64) -> Mask {
-    let cw = if w > 0 { w } else { 1 }
-    let ch = if h > 0 { h } else { 1 }
+export function mask_new(w: i64, h: i64): Mask {
+    const cw = if w > 0 { w } else { 1 }
+    const ch = if h > 0 { h } else { 1 }
     return Mask {
         width: cw,
         height: ch,
@@ -133,10 +133,10 @@ export fn mask_new(w: i64, h: i64) -> Mask {
     }
 }
 
-export fn mask_new_full(w: i64, h: i64) -> Mask {
-    let m = mask_new(w, h)
-    let n = m.width * m.height
-    let mut i: i64 = 0
+export function mask_new_full(w: i64, h: i64): Mask {
+    const m = mask_new(w, h)
+    const n = m.width * m.height
+    let i: i64 = 0
     while i < n {
         m.data.set_u8(i, 255)
         i = i + 1
@@ -144,41 +144,41 @@ export fn mask_new_full(w: i64, h: i64) -> Mask {
     return m
 }
 
-export fn mask_clone(m: Mask) -> Mask {
+export function mask_clone(m: Mask): Mask {
     return Mask { width: m.width, height: m.height, data: m.data.clone() }
 }
 
-export fn mask_at(m: Mask, x: i64, y: i64) -> i64 {
+export function mask_at(m: Mask, x: i64, y: i64): i64 {
     if x < 0 || y < 0 || x >= m.width || y >= m.height { return 0 }
     return m.data.at(y * m.width + x)
 }
 
-export fn mask_set(m: Mask, x: i64, y: i64, v: i64) {
+export function mask_set(m: Mask, x: i64, y: i64, v: i64) {
     if x < 0 || y < 0 || x >= m.width || y >= m.height { return }
     m.data.set_u8(y * m.width + x, clamp_i(v, 0, 255))
 }
 
-export fn mask_intersect(dst: Mask, other: Mask) {
-    let n = dst.width * dst.height
+export function mask_intersect(dst: Mask, other: Mask) {
+    const n = dst.width * dst.height
     if other.width * other.height != n { return }
-    let mut i: i64 = 0
+    let i: i64 = 0
     while i < n {
-        let a = dst.data.at(i)
-        let b = other.data.at(i)
+        const a = dst.data.at(i)
+        const b = other.data.at(i)
         dst.data.set_u8(i, (a * b + 127) / 255)
         i = i + 1
     }
 }
 
-export fn mask_invert(m: Mask) {
-    let n = m.width * m.height
-    let mut i: i64 = 0
+export function mask_invert(m: Mask) {
+    const n = m.width * m.height
+    let i: i64 = 0
     while i < n {
         m.data.set_u8(i, 255 - m.data.at(i))
         i = i + 1
     }
 }
 
-export fn mask_free(m: Mask) {
+export function mask_free(m: Mask) {
     m.data.free()
 }

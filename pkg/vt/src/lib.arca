@@ -22,15 +22,15 @@ export struct VtGrid {
     cells: List<VtCell>
 }
 
-export fn cell_index(cols: i64, x: i64, y: i64) -> i64 {
+export function cell_index(cols: i64, x: i64, y: i64): i64 {
     return y * cols + x
 }
 
-export fn vt_new(cols: i64, rows: i64) -> VtGrid {
-    let c = if cols < 1 { 1 } else { cols }
-    let r = if rows < 1 { 1 } else { rows }
-    let cells = List<VtCell>.new()
-    let mut i = 0
+export function vt_new(cols: i64, rows: i64): VtGrid {
+    const c = if cols < 1 { 1 } else { cols }
+    const r = if rows < 1 { 1 } else { rows }
+    const cells = List<VtCell>.new()
+    let i = 0
     while i < c * r {
         cells.push(VtCell { ch: " ", fg: 7, bg: 0 })
         i = i + 1
@@ -48,10 +48,10 @@ export fn vt_new(cols: i64, rows: i64) -> VtGrid {
     }
 }
 
-export fn vt_row_text(g: VtGrid, row: i64) -> string {
+export function vt_row_text(g: VtGrid, row: i64): string {
     if row < 0 || row >= g.rows { return "" }
-    let mut out = ""
-    let mut x = 0
+    let out = ""
+    let x = 0
     while x < g.cols {
         out = out + g.cells.get(cell_index(g.cols, x, row)).ch
         x = x + 1
@@ -59,8 +59,8 @@ export fn vt_row_text(g: VtGrid, row: i64) -> string {
     return out
 }
 
-export fn vt_clear(g: VtGrid) {
-    let mut i = 0
+export function vt_clear(g: VtGrid) {
+    let i = 0
     while i < g.cells.len() {
         g.cells.set(i, VtCell { ch: " ", fg: g.cur_fg, bg: g.cur_bg })
         i = i + 1
@@ -69,32 +69,32 @@ export fn vt_clear(g: VtGrid) {
     g.cursor_y = 0
 }
 
-fn vt_scroll_up(g: VtGrid) {
+function vt_scroll_up(g: VtGrid) {
     // Archive scrolled-off top row into scrollback ring buffer
-    let top = vt_row_text(g, 0)
+    const top = vt_row_text(g, 0)
     if g.scrollback_lines.len() >= g.max_scrollback {
         g.scrollback_lines.remove(0)
     }
     g.scrollback_lines.push(top)
 
-    let mut y = 1
+    let y = 1
     while y < g.rows {
-        let mut x = 0
+        let x = 0
         while x < g.cols {
-            let src = g.cells.get(cell_index(g.cols, x, y))
+            const src = g.cells.get(cell_index(g.cols, x, y))
             g.cells.set(cell_index(g.cols, x, y - 1), src)
             x = x + 1
         }
         y = y + 1
     }
-    let mut x = 0
+    let x = 0
     while x < g.cols {
         g.cells.set(cell_index(g.cols, x, g.rows - 1), VtCell { ch: " ", fg: 7, bg: 0 })
         x = x + 1
     }
 }
 
-export fn vt_newline(g: VtGrid) {
+export function vt_newline(g: VtGrid) {
     g.cursor_x = 0
     g.cursor_y = g.cursor_y + 1
     if g.cursor_y >= g.rows {
@@ -103,39 +103,39 @@ export fn vt_newline(g: VtGrid) {
     }
 }
 
-export fn vt_put_char(g: VtGrid, ch: string) {
+export function vt_put_char(g: VtGrid, ch: string) {
     if ch == "\r" { g.cursor_x = 0; return }
     if ch == "\n" { vt_newline(g); return }
     if g.cursor_x >= g.cols { vt_newline(g) }
-    let idx = cell_index(g.cols, g.cursor_x, g.cursor_y)
+    const idx = cell_index(g.cols, g.cursor_x, g.cursor_y)
     if idx >= 0 && idx < g.cells.len() {
         g.cells.set(idx, VtCell { ch: ch, fg: g.cur_fg, bg: g.cur_bg })
     }
     g.cursor_x = g.cursor_x + 1
 }
 
-export fn vt_write(g: VtGrid, input: string) {
-    let buf = ByteBuf.from_str(input)
-    let n = buf.len()
-    let mut i = 0
+export function vt_write(g: VtGrid, input: string) {
+    const buf = ByteBuf.from_str(input)
+    const n = buf.len()
+    let i = 0
     while i < n {
-        let b = buf.at(i) & 255
+        const b = buf.at(i) & 255
         if b == 27 && i + 1 < n && buf.at(i + 1) == 91 {
-            let p_start = i + 2
-            let mut j = p_start
+            const p_start = i + 2
+            let j = p_start
             while j < n {
-                let fc = buf.at(j) & 255
+                const fc = buf.at(j) & 255
                 if fc >= 64 && fc <= 126 {
-                    let params = sub(input, p_start, j)
+                    const params = sub(input, p_start, j)
                     if fc == 72 {
-                        let r = parse_i64(params)
+                        const r = parse_i64(params)
                         g.cursor_y = if r > 0 { r - 1 } else { 0 }
                         if g.cursor_y >= g.rows { g.cursor_y = g.rows - 1 }
                         g.cursor_x = 0
                     } else if fc == 74 {
                         vt_clear(g)
                     } else if fc == 109 {
-                        let code = parse_i64(params)
+                        const code = parse_i64(params)
                         if params == "" || code == 0 {
                             g.cur_fg = 7; g.cur_bg = 0
                         } else if code >= 30 && code <= 37 {
@@ -158,17 +158,17 @@ export fn vt_write(g: VtGrid, input: string) {
 }
 
 /// Emit minimal ANSI cursor-positioned diff string transforming `prev` grid into `next`.
-export fn vt_diff_ansi(prev: VtGrid, next: VtGrid) -> string {
-    let mut out = ""
-    let rows = if prev.rows < next.rows { prev.rows } else { next.rows }
-    let cols = if prev.cols < next.cols { prev.cols } else { next.cols }
-    let mut y = 0
+export function vt_diff_ansi(prev: VtGrid, next: VtGrid): string {
+    let out = ""
+    const rows = if prev.rows < next.rows { prev.rows } else { next.rows }
+    const cols = if prev.cols < next.cols { prev.cols } else { next.cols }
+    let y = 0
     while y < rows {
-        let mut x = 0
+        let x = 0
         while x < cols {
-            let idx = cell_index(cols, x, y)
-            let oc = prev.cells.get(idx)
-            let nc = next.cells.get(idx)
+            const idx = cell_index(cols, x, y)
+            const oc = prev.cells.get(idx)
+            const nc = next.cells.get(idx)
             if oc.ch != nc.ch || oc.fg != nc.fg || oc.bg != nc.bg {
                 out = out + `\x1b[${y + 1};${x + 1}H\x1b[${30 + (nc.fg & 7)}m${nc.ch}`
             }

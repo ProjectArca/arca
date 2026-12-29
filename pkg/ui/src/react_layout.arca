@@ -21,46 +21,46 @@ export struct LayoutBox {
     z_index: i64
 }
 
-fn nz(v: f64, def: f64) -> f64 {
+function nz(v: f64, def: f64): f64 {
     if v >= 0.0 { return v }
     return def
 }
 
-fn max2(a: f64, b: f64) -> f64 {
+function max2(a: f64, b: f64): f64 {
     if a > b { return a }
     return b
 }
 
-fn min2(a: f64, b: f64) -> f64 {
+function min2(a: f64, b: f64): f64 {
     if a < b { return a }
     return b
 }
 
-fn clamp_size(v: f64, lo: f64, hi: f64) -> f64 {
-    let mut out = v
+function clamp_size(v: f64, lo: f64, hi: f64): f64 {
+    let out = v
     if lo >= 0.0 && out < lo { out = lo }
     if hi >= 0.0 && out > hi { out = hi }
     return out
 }
 
-fn estimate_text_w(text: string, font_size: f64) -> f64 {
-    let fs = font_size > 0.0 ? font_size : 13.0
+function estimate_text_w(text: string, font_size: f64): f64 {
+    const fs = font_size > 0.0 ? font_size : 13.0
     return to_f64(str_len(text)) * fs * 0.56
 }
 
-fn estimate_text_h(text: string, font_size: f64, avail_w: f64) -> f64 {
-    let fs = font_size > 0.0 ? font_size : 13.0
-    let line_h = fs * 1.45
+function estimate_text_h(text: string, font_size: f64, avail_w: f64): f64 {
+    const fs = font_size > 0.0 ? font_size : 13.0
+    const line_h = fs * 1.45
     if str_len(text) == 0 { return line_h }
-    let est_w = estimate_text_w(text, fs)
+    const est_w = estimate_text_w(text, fs)
     if avail_w > 20.0 && est_w > avail_w {
-        let lines = to_i64(est_w / avail_w) + 1
+        const lines = to_i64(est_w / avail_w) + 1
         return to_f64(lines) * line_h
     }
     return line_h
 }
 
-fn resolve_dim(spec: f64, avail: f64, intrinsic: f64) -> f64 {
+function resolve_dim(spec: f64, avail: f64, intrinsic: f64): f64 {
     if spec >= 0.0 { return spec }
     if spec == -2.0 || spec == -3.0 { return avail }
     if spec == -50.0 { return avail * 0.5 }
@@ -71,26 +71,26 @@ fn resolve_dim(spec: f64, avail: f64, intrinsic: f64) -> f64 {
     return intrinsic
 }
 
-fn measure_intrinsic_w(el_id: i64, avail_w: f64) -> f64 {
+function measure_intrinsic_w(el_id: i64, avail_w: f64): f64 {
     if el_id < 0 { return 0.0 }
-    let node = el_get(el_id)
-    let tw = tw_effective(node.tw, node.class_name)
+    const node = el_get(el_id)
+    const tw = tw_effective(node.tw, node.class_name)
     if tw.display == 2 { return 0.0 }
     if tw.w >= 0.0 { return clamp_size(tw.w, tw.min_w, tw.max_w) }
     if tw.w == -2.0 || tw.w == -3.0 { return clamp_size(avail_w, tw.min_w, tw.max_w) }
 
-    let pl = nz(tw.pl, 0.0)
-    let pr = nz(tw.pr, 0.0)
-    let gap = nz(tw.gap, 0.0)
+    const pl = nz(tw.pl, 0.0)
+    const pr = nz(tw.pr, 0.0)
+    const gap = nz(tw.gap, 0.0)
 
     if str_eq(node.tag, "Text") || str_eq(node.tag, "Badge") || str_eq(node.tag, "Tooltip") || str_eq(node.tag, "Select") {
-        let content = str_len(node.text) > 0 ? node.text : node.value
-        let tw_est = estimate_text_w(content, tw.font_size) + pl + pr
+        const content = str_len(node.text) > 0 ? node.text : node.value
+        const tw_est = estimate_text_w(content, tw.font_size) + pl + pr
         return clamp_size(min2(tw_est, avail_w), tw.min_w, tw.max_w)
     }
     if str_eq(node.tag, "Button") && el_children_len(node.children_handle) == 0 {
-        let icon_extra = node.icon_id >= 0 ? 20.0 : 0.0
-        let tw_est = estimate_text_w(node.text, tw.font_size) + pl + pr + icon_extra
+        const icon_extra = node.icon_id >= 0 ? 20.0 : 0.0
+        const tw_est = estimate_text_w(node.text, tw.font_size) + pl + pr + icon_extra
         return clamp_size(tw_est, tw.min_w, tw.max_w)
     }
     if str_eq(node.tag, "Icon") || str_eq(node.tag, "IconButton") || str_eq(node.tag, "Switch") || str_eq(node.tag, "Avatar") {
@@ -100,53 +100,53 @@ fn measure_intrinsic_w(el_id: i64, avail_w: f64) -> f64 {
         return clamp_size(avail_w, tw.min_w, tw.max_w)
     }
 
-    let n = el_children_len(node.children_handle)
+    const n = el_children_len(node.children_handle)
     if n == 0 {
         return clamp_size(pl + pr, tw.min_w, tw.max_w)
     }
-    let is_row = tw.flex_dir == 1 || str_eq(node.tag, "Row") || str_eq(node.tag, "SplitPane")
-    let inner_avail = max2(0.0, avail_w - pl - pr)
-    let mut sum = 0.0
-    let mut max_w = 0.0
-    let mut vis = 0
-    let mut i = 0
+    const is_row = tw.flex_dir == 1 || str_eq(node.tag, "Row") || str_eq(node.tag, "SplitPane")
+    const inner_avail = max2(0.0, avail_w - pl - pr)
+    let sum = 0.0
+    let max_w = 0.0
+    let vis = 0
+    let i = 0
     while i < n {
-        let cid = el_children_get(node.children_handle, i)
-        let cw = measure_intrinsic_w(cid, inner_avail)
+        const cid = el_children_get(node.children_handle, i)
+        const cw = measure_intrinsic_w(cid, inner_avail)
         sum = sum + cw
         if cw > max_w { max_w = cw }
         vis = vis + 1
         i = i + 1
     }
     if is_row {
-        let total = sum + (vis > 1 ? to_f64(vis - 1) * gap : 0.0) + pl + pr
+        const total = sum + (vis > 1 ? to_f64(vis - 1) * gap : 0.0) + pl + pr
         return clamp_size(total, tw.min_w, tw.max_w)
     }
     return clamp_size(max_w + pl + pr, tw.min_w, tw.max_w)
 }
 
-fn measure_intrinsic_h(el_id: i64, avail_w: f64, avail_h: f64) -> f64 {
+function measure_intrinsic_h(el_id: i64, avail_w: f64, avail_h: f64): f64 {
     if el_id < 0 { return 0.0 }
-    let node = el_get(el_id)
-    let tw = tw_effective(node.tw, node.class_name)
+    const node = el_get(el_id)
+    const tw = tw_effective(node.tw, node.class_name)
     if tw.display == 2 { return 0.0 }
     if tw.h >= 0.0 { return clamp_size(tw.h, tw.min_h, tw.max_h) }
     if tw.h == -2.0 || tw.h == -3.0 { return clamp_size(avail_h, tw.min_h, tw.max_h) }
 
-    let pt = nz(tw.pt, 0.0)
-    let pb = nz(tw.pb, 0.0)
-    let pl = nz(tw.pl, 0.0)
-    let pr = nz(tw.pr, 0.0)
-    let gap = nz(tw.gap, 0.0)
-    let inner_w = max2(0.0, avail_w - pl - pr)
+    const pt = nz(tw.pt, 0.0)
+    const pb = nz(tw.pb, 0.0)
+    const pl = nz(tw.pl, 0.0)
+    const pr = nz(tw.pr, 0.0)
+    const gap = nz(tw.gap, 0.0)
+    const inner_w = max2(0.0, avail_w - pl - pr)
 
     if str_eq(node.tag, "Text") || str_eq(node.tag, "Badge") || str_eq(node.tag, "Tooltip") || str_eq(node.tag, "Markdown") || str_eq(node.tag, "CodeBlock") {
-        let content = str_len(node.text) > 0 ? node.text : node.value
-        let th = estimate_text_h(content, tw.font_size, inner_w) + pt + pb
+        const content = str_len(node.text) > 0 ? node.text : node.value
+        const th = estimate_text_h(content, tw.font_size, inner_w) + pt + pb
         return clamp_size(th, tw.min_h, tw.max_h)
     }
     if str_eq(node.tag, "Button") && el_children_len(node.children_handle) == 0 {
-        let fs = tw.font_size > 0.0 ? tw.font_size : 12.0
+        const fs = tw.font_size > 0.0 ? tw.font_size : 12.0
         return clamp_size(fs * 1.4 + pt + pb, tw.min_h, tw.max_h)
     }
     if str_eq(node.tag, "Input") || str_eq(node.tag, "Select") {
@@ -159,18 +159,18 @@ fn measure_intrinsic_h(el_id: i64, avail_w: f64, avail_h: f64) -> f64 {
         return 1.0
     }
 
-    let n = el_children_len(node.children_handle)
+    const n = el_children_len(node.children_handle)
     if n == 0 {
         return clamp_size(pt + pb, tw.min_h, tw.max_h)
     }
-    let is_row = tw.flex_dir == 1 || str_eq(node.tag, "Row") || str_eq(node.tag, "SplitPane")
-    let mut sum = 0.0
-    let mut max_h = 0.0
-    let mut vis = 0
-    let mut i = 0
+    const is_row = tw.flex_dir == 1 || str_eq(node.tag, "Row") || str_eq(node.tag, "SplitPane")
+    let sum = 0.0
+    let max_h = 0.0
+    let vis = 0
+    let i = 0
     while i < n {
-        let cid = el_children_get(node.children_handle, i)
-        let ch = measure_intrinsic_h(cid, inner_w, avail_h)
+        const cid = el_children_get(node.children_handle, i)
+        const ch = measure_intrinsic_h(cid, inner_w, avail_h)
         sum = sum + ch
         if ch > max_h { max_h = ch }
         vis = vis + 1
@@ -179,11 +179,11 @@ fn measure_intrinsic_h(el_id: i64, avail_w: f64, avail_h: f64) -> f64 {
     if is_row {
         return clamp_size(max_h + pt + pb, tw.min_h, tw.max_h)
     }
-    let total = sum + (vis > 1 ? to_f64(vis - 1) * gap : 0.0) + pt + pb
+    const total = sum + (vis > 1 ? to_f64(vis - 1) * gap : 0.0) + pt + pb
     return clamp_size(total, tw.min_h, tw.max_h)
 }
 
-fn layout_node(
+function layout_node(
     el_id: i64,
     x: f64,
     y: f64,
@@ -196,18 +196,18 @@ fn layout_node(
     out: List<LayoutBox>
 ) {
     if el_id < 0 { return }
-    let node = el_get(el_id)
-    let tw = tw_effective(node.tw, node.class_name)
+    const node = el_get(el_id)
+    const tw = tw_effective(node.tw, node.class_name)
     if tw.display == 2 { return }
 
     // Fragments are transparent containers: pass parent box straight through to children.
     if str_eq(node.tag, "Fragment") {
-        let n = el_children_len(node.children_handle)
-        let mut cy_cur = y
-        let mut i = 0
+        const n = el_children_len(node.children_handle)
+        let cy_cur = y
+        let i = 0
         while i < n {
-            let cid = el_children_get(node.children_handle, i)
-            let ch_h = measure_intrinsic_h(cid, w, h)
+            const cid = el_children_get(node.children_handle, i)
+            const ch_h = measure_intrinsic_h(cid, w, h)
             layout_node(cid, x, cy_cur, w, ch_h, cx, cy, cw, ch, out)
             cy_cur = cy_cur + ch_h
             i = i + 1
@@ -215,8 +215,8 @@ fn layout_node(
         return
     }
 
-    let final_w = clamp_size(w, tw.min_w, tw.max_w)
-    let final_h = clamp_size(h, tw.min_h, tw.max_h)
+    const final_w = clamp_size(w, tw.min_w, tw.max_w)
+    const final_h = clamp_size(h, tw.min_h, tw.max_h)
 
     out.push(LayoutBox {
         el_id: el_id,
@@ -231,29 +231,29 @@ fn layout_node(
         z_index: tw.z_index
     })
 
-    let n = el_children_len(node.children_handle)
+    const n = el_children_len(node.children_handle)
     if n == 0 { return }
 
-    let pt = nz(tw.pt, 0.0)
-    let pr = nz(tw.pr, 0.0)
-    let pb = nz(tw.pb, 0.0)
-    let pl = nz(tw.pl, 0.0)
-    let gap = nz(tw.gap, 0.0)
+    const pt = nz(tw.pt, 0.0)
+    const pr = nz(tw.pr, 0.0)
+    const pb = nz(tw.pb, 0.0)
+    const pl = nz(tw.pl, 0.0)
+    const gap = nz(tw.gap, 0.0)
 
-    let inner_x = x + pl
-    let inner_y = y + pt - node.scroll_y
-    let inner_w = max2(0.0, final_w - pl - pr)
-    let inner_h = max2(0.0, final_h - pt - pb)
+    const inner_x = x + pl
+    const inner_y = y + pt - node.scroll_y
+    const inner_w = max2(0.0, final_w - pl - pr)
+    const inner_h = max2(0.0, final_h - pt - pb)
 
-    let mut next_cx = cx
-    let mut next_cy = cy
-    let mut next_cw = cw
-    let mut next_ch = ch
+    let next_cx = cx
+    let next_cy = cy
+    let next_cw = cw
+    let next_ch = ch
     if tw.overflow == 1 || tw.overflow == 2 || tw.overflow == 3 {
-        let rx0 = max2(cx, x)
-        let ry0 = max2(cy, y)
-        let rx1 = min2(cx + cw, x + final_w)
-        let ry1 = min2(cy + ch, y + final_h)
+        const rx0 = max2(cx, x)
+        const ry0 = max2(cy, y)
+        const rx1 = min2(cx + cw, x + final_w)
+        const ry1 = min2(cy + ch, y + final_h)
         next_cx = rx0
         next_cy = ry0
         next_cw = max2(0.0, rx1 - rx0)
@@ -261,15 +261,15 @@ fn layout_node(
     }
 
     if str_eq(node.tag, "Stack") {
-        let mut i = 0
+        let i = 0
         while i < n {
-            let cid = el_children_get(node.children_handle, i)
-            let cnode = el_get(cid)
-            let ctw = tw_effective(cnode.tw, cnode.class_name)
-            let cw_v = resolve_dim(ctw.w, inner_w, inner_w)
-            let ch_v = resolve_dim(ctw.h, inner_h, inner_h)
-            let mut ox = inner_x
-            let mut oy = inner_y
+            const cid = el_children_get(node.children_handle, i)
+            const cnode = el_get(cid)
+            const ctw = tw_effective(cnode.tw, cnode.class_name)
+            const cw_v = resolve_dim(ctw.w, inner_w, inner_w)
+            const ch_v = resolve_dim(ctw.h, inner_h, inner_h)
+            let ox = inner_x
+            let oy = inner_y
             if ctw.left > -99990.0 { ox = x + ctw.left }
             if ctw.top > -99990.0 { oy = y + ctw.top }
             layout_node(cid, ox, oy, cw_v, ch_v, next_cx, next_cy, next_cw, next_ch, out)
@@ -278,23 +278,23 @@ fn layout_node(
         return
     }
 
-    let is_row = tw.flex_dir == 1 || str_eq(node.tag, "Row") || str_eq(node.tag, "SplitPane")
+    const is_row = tw.flex_dir == 1 || str_eq(node.tag, "Row") || str_eq(node.tag, "SplitPane")
 
     // Pass 1: measure flow children vs absolute children, sum fixed sizes and total flex-grow.
-    let mut fixed_main = 0.0
-    let mut total_grow = 0.0
-    let mut flow_count = 0
-    let mut i = 0
+    let fixed_main = 0.0
+    let total_grow = 0.0
+    let flow_count = 0
+    let i = 0
     while i < n {
-        let cid = el_children_get(node.children_handle, i)
-        let cnode = el_get(cid)
-        let ctw = tw_effective(cnode.tw, cnode.class_name)
+        const cid = el_children_get(node.children_handle, i)
+        const cnode = el_get(cid)
+        const ctw = tw_effective(cnode.tw, cnode.class_name)
         if ctw.display != 2 && ctw.position != 2 {
-            let g = ctw.flex_grow > 0.0 ? ctw.flex_grow : 0.0
+            const g = ctw.flex_grow > 0.0 ? ctw.flex_grow : 0.0
             if g > 0.0 {
                 total_grow = total_grow + g
             } else {
-                let sz = is_row
+                const sz = is_row
                     ? resolve_dim(ctw.w, inner_w, measure_intrinsic_w(cid, inner_w))
                     : resolve_dim(ctw.h, inner_h, measure_intrinsic_h(cid, inner_w, inner_h))
                 fixed_main = fixed_main + sz
@@ -304,12 +304,12 @@ fn layout_node(
         i = i + 1
     }
 
-    let total_gaps = flow_count > 1 ? to_f64(flow_count - 1) * gap : 0.0
-    let main_avail = is_row ? inner_w : inner_h
-    let remaining = max2(0.0, main_avail - fixed_main - total_gaps)
+    const total_gaps = flow_count > 1 ? to_f64(flow_count - 1) * gap : 0.0
+    const main_avail = is_row ? inner_w : inner_h
+    const remaining = max2(0.0, main_avail - fixed_main - total_gaps)
 
-    let mut start_offset = 0.0
-    let mut extra_gap = gap
+    let start_offset = 0.0
+    let extra_gap = gap
     if total_grow <= 0.0 && remaining > 0.0 {
         if tw.justify == 2 {
             start_offset = remaining * 0.5
@@ -321,50 +321,50 @@ fn layout_node(
     }
 
     // Pass 2: assign bounds to flow children & absolute overlays.
-    let mut cursor = (is_row ? inner_x : inner_y) + start_offset
-    let mut j = 0
+    let cursor = (is_row ? inner_x : inner_y) + start_offset
+    let j = 0
     while j < n {
-        let cid = el_children_get(node.children_handle, j)
-        let cnode = el_get(cid)
-        let ctw = tw_effective(cnode.tw, cnode.class_name)
+        const cid = el_children_get(node.children_handle, j)
+        const cnode = el_get(cid)
+        const ctw = tw_effective(cnode.tw, cnode.class_name)
         if ctw.display == 2 {
             j = j + 1
             continue
         }
         if ctw.position == 2 {
             // Absolute / Modal overlay relative to parent box
-            let aw = (ctw.left > -99990.0 && ctw.right > -99990.0)
+            const aw = (ctw.left > -99990.0 && ctw.right > -99990.0)
                 ? max2(0.0, final_w - ctw.left - ctw.right)
                 : resolve_dim(ctw.w, final_w, measure_intrinsic_w(cid, final_w))
-            let ah = (ctw.top > -99990.0 && ctw.bottom > -99990.0)
+            const ah = (ctw.top > -99990.0 && ctw.bottom > -99990.0)
                 ? max2(0.0, final_h - ctw.top - ctw.bottom)
                 : resolve_dim(ctw.h, final_h, measure_intrinsic_h(cid, aw, final_h))
-            let ax = ctw.left > -99990.0 ? (x + ctw.left) : (ctw.right > -99990.0 ? (x + final_w - ctw.right - aw) : x)
-            let ay = ctw.top > -99990.0 ? (y + ctw.top) : (ctw.bottom > -99990.0 ? (y + final_h - ctw.bottom - ah) : y)
+            const ax = ctw.left > -99990.0 ? (x + ctw.left) : (ctw.right > -99990.0 ? (x + final_w - ctw.right - aw) : x)
+            const ay = ctw.top > -99990.0 ? (y + ctw.top) : (ctw.bottom > -99990.0 ? (y + final_h - ctw.bottom - ah) : y)
             layout_node(cid, ax, ay, aw, ah, cx, cy, cw, ch, out)
             j = j + 1
             continue
         }
 
-        let g = ctw.flex_grow > 0.0 ? ctw.flex_grow : 0.0
+        const g = ctw.flex_grow > 0.0 ? ctw.flex_grow : 0.0
         if is_row {
-            let cw_v = g > 0.0
+            const cw_v = g > 0.0
                 ? (remaining * (g / total_grow))
                 : resolve_dim(ctw.w, inner_w, measure_intrinsic_w(cid, inner_w))
-            let default_h = (tw.align_items == 4 || tw.align_items == 0) ? inner_h : measure_intrinsic_h(cid, cw_v, inner_h)
-            let ch_v = resolve_dim(ctw.h, inner_h, default_h)
-            let mut cy_v = inner_y
+            const default_h = (tw.align_items == 4 || tw.align_items == 0) ? inner_h : measure_intrinsic_h(cid, cw_v, inner_h)
+            const ch_v = resolve_dim(ctw.h, inner_h, default_h)
+            let cy_v = inner_y
             if tw.align_items == 2 { cy_v = inner_y + max2(0.0, (inner_h - ch_v) * 0.5) }
             else if tw.align_items == 3 { cy_v = inner_y + max2(0.0, inner_h - ch_v) }
             layout_node(cid, cursor, cy_v, cw_v, ch_v, next_cx, next_cy, next_cw, next_ch, out)
             cursor = cursor + cw_v + extra_gap
         } else {
-            let default_w = (tw.align_items == 4 || tw.align_items == 0) ? inner_w : measure_intrinsic_w(cid, inner_w)
-            let cw_v = resolve_dim(ctw.w, inner_w, default_w)
-            let ch_v = g > 0.0
+            const default_w = (tw.align_items == 4 || tw.align_items == 0) ? inner_w : measure_intrinsic_w(cid, inner_w)
+            const cw_v = resolve_dim(ctw.w, inner_w, default_w)
+            const ch_v = g > 0.0
                 ? (remaining * (g / total_grow))
                 : resolve_dim(ctw.h, inner_h, measure_intrinsic_h(cid, cw_v, inner_h))
-            let mut cx_v = inner_x
+            let cx_v = inner_x
             if tw.align_items == 2 { cx_v = inner_x + max2(0.0, (inner_w - cw_v) * 0.5) }
             else if tw.align_items == 3 { cx_v = inner_x + max2(0.0, inner_w - cw_v) }
             layout_node(cid, cx_v, cursor, cw_v, ch_v, next_cx, next_cy, next_cw, next_ch, out)
@@ -375,8 +375,8 @@ fn layout_node(
 }
 
 /// Solve 2-pass Flexbox layout for `root` inside `[ox, oy, width, height]`.
-export fn react_layout_region(root: Element, ox: f64, oy: f64, width: f64, height: f64) -> List<LayoutBox> {
-    let boxes = List<LayoutBox>.new()
+export function react_layout_region(root: Element, ox: f64, oy: f64, width: f64, height: f64): List<LayoutBox> {
+    const boxes = List<LayoutBox>.new()
     if root.id >= 0 {
         layout_node(root.id, ox, oy, width, height, ox, oy, width, height, boxes)
     }
@@ -384,21 +384,21 @@ export fn react_layout_region(root: Element, ox: f64, oy: f64, width: f64, heigh
 }
 
 /// Solve 2-pass Flexbox layout for `root` across the full viewport `[0, 0, width, height]`.
-export fn react_layout_tree(root: Element, width: f64, height: f64) -> List<LayoutBox> {
+export function react_layout_tree(root: Element, width: f64, height: f64): List<LayoutBox> {
     return react_layout_region(root, 0.0, 0.0, width, height)
 }
 
 /// Hit-test a laid-out `List<LayoutBox>` in reverse paint order (topmost wins),
 /// returning the `el_id` of the hit element or `-1`.
-export fn react_hit_test(boxes: List<LayoutBox>, mx: f64, my: f64) -> i64 {
-    let mut i = boxes.len() - 1
+export function react_hit_test(boxes: List<LayoutBox>, mx: f64, my: f64): i64 {
+    let i = boxes.len() - 1
     while i >= 0 {
-        let b = boxes.get(i)
-        let in_clip = mx >= b.clip_x && mx <= b.clip_x + b.clip_w && my >= b.clip_y && my <= b.clip_y + b.clip_h
-        let in_box = mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h
+        const b = boxes.get(i)
+        const in_clip = mx >= b.clip_x && mx <= b.clip_x + b.clip_w && my >= b.clip_y && my <= b.clip_y + b.clip_h
+        const in_box = mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h
         if in_clip && in_box {
-            let node = el_get(b.el_id)
-            let tw = tw_effective(node.tw, node.class_name)
+            const node = el_get(b.el_id)
+            const tw = tw_effective(node.tw, node.class_name)
             if tw.cursor != 0
                 || str_eq(node.tag, "Button")
                 || str_eq(node.tag, "IconButton")

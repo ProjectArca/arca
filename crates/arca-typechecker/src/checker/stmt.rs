@@ -125,7 +125,7 @@ impl TypeChecker {
                         self.diagnostics.push(
                             Diagnostic::error(format!("Cannot assign to immutable variable '{}'", target))
                                 .with_code("E0213")
-                                .with_hint(format!("Declare '{}' as `let mut {} = ...`", target, target)),
+                                .with_hint(format!("Declare '{}' with `let {} = ...` instead of `const`", target, target)),
                         );
                     }
                     if !val_ty.is_assignable_to(&prev) && !prev.is_assignable_to(&val_ty) {

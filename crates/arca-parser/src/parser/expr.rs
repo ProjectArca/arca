@@ -67,7 +67,9 @@ impl<'a> Parser<'a> {
                 | TokenKind::Slash
                 | TokenKind::Percent
                 | TokenKind::Equal
+                | TokenKind::StrictEqual
                 | TokenKind::NotEqual
+                | TokenKind::StrictNotEqual
                 | TokenKind::LessEqual
                 | TokenKind::Greater
                 | TokenKind::GreaterEqual
@@ -110,7 +112,9 @@ impl<'a> Parser<'a> {
             | TokenKind::Shl
             | TokenKind::Shr
             | TokenKind::Equal
+            | TokenKind::StrictEqual
             | TokenKind::NotEqual
+            | TokenKind::StrictNotEqual
             | TokenKind::Less
             | TokenKind::LessEqual
             | TokenKind::Greater
@@ -131,8 +135,8 @@ impl<'a> Parser<'a> {
                     TokenKind::Caret => BinaryOp::BitXor,
                     TokenKind::Shl => BinaryOp::Shl,
                     TokenKind::Shr => BinaryOp::Shr,
-                    TokenKind::Equal => BinaryOp::Equal,
-                    TokenKind::NotEqual => BinaryOp::NotEqual,
+                    TokenKind::Equal | TokenKind::StrictEqual => BinaryOp::Equal,
+                    TokenKind::NotEqual | TokenKind::StrictNotEqual => BinaryOp::NotEqual,
                     TokenKind::Less => BinaryOp::Less,
                     TokenKind::LessEqual => BinaryOp::LessEqual,
                     TokenKind::Greater => BinaryOp::Greater,

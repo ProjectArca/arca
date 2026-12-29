@@ -897,14 +897,14 @@ fn lower_intrinsic_call(
             }
             return Ok(true);
         }
-        "arca_alloc" => {
+        "arca_alloc" | "arca_lin_alloc" => {
             let (v, vt) = if let Some(a0) = args.first() { lctx.lower_val(builder, a0)? } else { (builder.ins().iconst(types::I64, 0), types::I64) };
             let n = lctx.coerce(builder, v, vt, types::I64);
             let res = lctx.call_c_import(builder, "arca_lin_alloc", &[types::I64], Some(types::I64), &[n])?.unwrap();
             if let Some(t) = target { lctx.set_reg(builder, *t, res, types::I64); }
             return Ok(true);
         }
-        "arca_arena_mark" => {
+        "arca_arena_mark" | "arca_lin_mark" => {
             let res = lctx.call_c_import(builder, "arca_lin_mark", &[], Some(types::I64), &[])?.unwrap();
             if let Some(t) = target { lctx.set_reg(builder, *t, res, types::I64); }
             return Ok(true);
@@ -914,7 +914,7 @@ fn lower_intrinsic_call(
             if let Some(t) = target { lctx.set_reg(builder, *t, res, types::I64); }
             return Ok(true);
         }
-        "arca_arena_reset" if !lctx.extern_sigs.contains_key("arca_arena_reset") => {
+        "arca_arena_reset" | "arca_lin_reset" if !lctx.extern_sigs.contains_key("arca_arena_reset") => {
             if let Some(a0) = args.first() {
                 let (v, vt) = lctx.lower_val(builder, a0)?;
                 let m = lctx.coerce(builder, v, vt, types::I64);

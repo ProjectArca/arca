@@ -5,13 +5,13 @@ import { List } from "std/list"
 import { Dict } from "std/dict"
 import { len, split, split_count, parse_i64, trim } from "std/string"
 
-export fn lua_version_byte() -> i64 {
+export function lua_version_byte(): i64 {
     return 81
 }
 
 /// Build the canonical 12-byte Lua 5.1 bytecode chunk header (`\x1bLua`, v0x51, LE, 8-byte int/size_t/num).
-export fn build_chunk_header() -> ByteBuf {
-    let out = ByteBuf.new()
+export function build_chunk_header(): ByteBuf {
+    const out = ByteBuf.new()
     out.write_u8(27)  // ESC
     out.write_str("Lua")
     out.write_u8(81)  // 0x51 = Lua 5.1
@@ -25,42 +25,42 @@ export fn build_chunk_header() -> ByteBuf {
     return out
 }
 
-export fn is_luac51_header(buf: ByteBuf) -> bool {
+export function is_luac51_header(buf: ByteBuf): bool {
     if buf.len() < 12 { return false }
     return buf.at(0) == 27 && buf.at(1) == 76 && buf.at(2) == 117 && buf.at(3) == 97
         && buf.at(4) == lua_version_byte()
 }
 
 /// Execute a sandboxed stack-based bytecode program (`PUSH n`, `LOAD k`, `STORE k`, `ADD`, `SUB`, `MUL`, `DIV`, `RET`).
-export fn eval_script(program: string, globals: Dict<i64>) -> i64 {
-    let stack = List<i64>.new()
-    let lines = split_count(program, "\n")
-    let mut i = 0
+export function eval_script(program: string, globals: Dict<i64>): i64 {
+    const stack = List<i64>.new()
+    const lines = split_count(program, "\n")
+    let i = 0
     while i < lines {
-        let line = trim(split(program, "\n", i))
+        const line = trim(split(program, "\n", i))
         if len(line) == 0 {
             i = i + 1
             continue
         }
-        let op = split(line, " ", 0)
+        const op = split(line, " ", 0)
         if op == "PUSH" {
             stack.push(parse_i64(split(line, " ", 1)))
         } else if op == "LOAD" {
-            let k = split(line, " ", 1)
+            const k = split(line, " ", 1)
             stack.push(if globals.has(k) { globals.get(k) } else { 0 })
         } else if op == "STORE" {
-            let k = split(line, " ", 1)
+            const k = split(line, " ", 1)
             if !stack.is_empty() {
                 globals.set(k, stack.pop())
             }
         } else if op == "ADD" && stack.len() >= 2 {
-            let b = stack.pop(); let a = stack.pop(); stack.push(a + b)
+            const b = stack.pop(); const a = stack.pop(); stack.push(a + b)
         } else if op == "SUB" && stack.len() >= 2 {
-            let b = stack.pop(); let a = stack.pop(); stack.push(a - b)
+            const b = stack.pop(); const a = stack.pop(); stack.push(a - b)
         } else if op == "MUL" && stack.len() >= 2 {
-            let b = stack.pop(); let a = stack.pop(); stack.push(a * b)
+            const b = stack.pop(); const a = stack.pop(); stack.push(a * b)
         } else if op == "DIV" && stack.len() >= 2 {
-            let b = stack.pop(); let a = stack.pop()
+            const b = stack.pop(); const a = stack.pop()
             stack.push(if b != 0 { a / b } else { 0 })
         } else if op == "RET" {
             if !stack.is_empty() { return stack.pop() }

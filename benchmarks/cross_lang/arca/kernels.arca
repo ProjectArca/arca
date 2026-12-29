@@ -1,0 +1,193 @@
+// Six seeded compute kernels for cross-language benchmarking in canonical TS-native Arca:
+// sieve, heapsort, queens, collatz, matrix, mandel.
+// Zero GC, inline linear-memory ops, bit-exact unsigned 64-bit parity across C99 and Cranelift.
+
+function arca_sieve(seed: i64): i64 {
+    const n = 32768 + (seed & 32767)
+    const end = (n + 1) >> 1
+    const mark = arca_lin_mark()
+    const buf = arca_lin_alloc(32768)
+    arca_mem_zero(buf, end)
+    let p = 3
+    while (p * p <= n) {
+        if (arca_mem_load_u8(buf + (p >> 1)) === 0) {
+            for (let j = (p * p) >> 1; j < end; j += p) {
+                arca_mem_store_u8(buf + j, 1)
+            }
+        }
+        p += 2
+    }
+    let count = 0
+    for (let i = 0; i < end; i++) {
+        count += arca_mem_load_u8(buf + i)
+    }
+    arca_lin_reset(mark)
+    return end - count
+}
+
+function arca_heapsort(seed: i64): i64 {
+    const mark = arca_lin_mark()
+    const buf = arca_lin_alloc(8192)
+    let state = seed
+    for (let k = 0; k < 2048; k++) {
+        state = state * 6364136223846793005 + 1442695040888963407
+        const val = (state >> 32) & 4294967295
+        arca_mem_store_u32(buf + (k << 2), val)
+    }
+    let start = 1024
+    let end = 2048
+    while (end > 1) {
+        let v = 0
+        if (start > 0) {
+            start--
+            v = arca_mem_load_u32(buf + (start << 2))
+        } else {
+            end--
+            v = arca_mem_load_u32(buf + (end << 2))
+            const top = arca_mem_load_u32(buf)
+            arca_mem_store_u32(buf + (end << 2), top)
+        }
+        let i = start
+        while ((i << 1) + 1 < end) {
+            let j = (i << 1) + 1
+            let child = arca_mem_load_u32(buf + (j << 2))
+            if (j + 1 < end) {
+                const right = arca_mem_load_u32(buf + ((j + 1) << 2))
+                if (child < right) {
+                    j++
+                    child = right
+                }
+            }
+            if (v >= child) {
+                break
+            }
+            arca_mem_store_u32(buf + (i << 2), child)
+            i = j
+        }
+        arca_mem_store_u32(buf + (i << 2), v)
+    }
+    let sum = 0
+    for (let idx = 0; idx < 2048; idx++) {
+        sum += (idx + 1) * arca_mem_load_u32(buf + (idx << 2))
+    }
+    arca_lin_reset(mark)
+    return sum
+}
+
+function arca_place(cols: i64, left: i64, right: i64, avail: i64, rows: i64): i64 {
+    if (rows === 1) {
+        if (avail !== 0) {
+            return 1
+        }
+        return 0
+    }
+    let free = avail
+    let total = 0
+    while (free !== 0) {
+        const b = free & (0 - free)
+        free = free & (free - 1)
+        const c = cols | b
+        const l = (left | b) << 1
+        const r = (right | b) >> 1
+        const next = 1023 & ((c | l | r) ^ 1023)
+        total += arca_place(c, l, r, next, rows - 1)
+    }
+    return total
+}
+
+function arca_queens(seed: i64): i64 {
+    let rem = 0
+    if (seed >= 0) {
+        rem = seed % 10
+    } else {
+        rem = ((seed & 9223372036854775807) % 10 + 8) % 10
+    }
+    return arca_place(0, 0, 0, 1023 ^ (1 << rem), 10)
+}
+
+function arca_collatz(seed: i64): i64 {
+    let rem = 0
+    if (seed >= 0) {
+        rem = seed % 1000
+    } else {
+        rem = ((seed & 9223372036854775807) % 1000 + 808) % 1000
+    }
+    const first = rem + 1
+    const limit = first + 10000
+    let steps = 0
+    for (let start = first; start < limit; start++) {
+        let x = start
+        while (x > 1) {
+            if ((x & 1) !== 0) {
+                x = 3 * x + 1
+            } else {
+                x = x >> 1
+            }
+            steps++
+        }
+    }
+    return steps
+}
+
+function arca_matrix(seed: i64): i64 {
+    const mark = arca_lin_mark()
+    const a = arca_lin_alloc(16384)
+    const b = arca_lin_alloc(16384)
+    const c = arca_lin_alloc(16384)
+    arca_mem_zero(c, 16384)
+    let s = seed & 4294967295
+    for (let idx = 0; idx < 4096; idx++) {
+        s = (s * 1664525 + 1013904223) & 4294967295
+        arca_mem_store_u32(a + (idx << 2), (s >> 24) & 255)
+    }
+    for (let idx = 0; idx < 4096; idx++) {
+        s = (s * 1664525 + 1013904223) & 4294967295
+        arca_mem_store_u32(b + (idx << 2), (s >> 24) & 255)
+    }
+    for (let i = 0; i < 64; i++) {
+        const rowOff = i << 8
+        for (let k = 0; k < 64; k++) {
+            const v = arca_mem_load_u32(a + rowOff + (k << 2))
+            const bRow = k << 8
+            for (let j = 0; j < 64; j++) {
+                const j4 = j << 2
+                const cur = arca_mem_load_u32(c + rowOff + j4)
+                const bv = arca_mem_load_u32(b + bRow + j4)
+                arca_mem_store_u32(c + rowOff + j4, cur + v * bv)
+            }
+        }
+    }
+    let total = 0
+    for (let idx = 0; idx < 4096; idx++) {
+        total += arca_mem_load_u32(c + (idx << 2)) * (idx + 1)
+    }
+    arca_lin_reset(mark)
+    return total
+}
+
+function arca_mandel(seed: i64): i64 {
+    const x0 = -2.125 + to_f64(seed & 255) / 1024.0
+    const y0 = -1.1875 + to_f64((seed >> 8) & 255) / 2048.0
+    const step = 3.0 / 256.0
+    let total = 0
+    for (let row = 0; row < 192; row++) {
+        const cy = y0 + to_f64(row) * step
+        for (let col = 0; col < 256; col++) {
+            const cx = x0 + to_f64(col) * step
+            let x = 0.0
+            let y = 0.0
+            for (let iter = 0; iter < 100; iter++) {
+                const xx = x * x
+                const yy = y * y
+                if (xx + yy > 4.0) {
+                    break
+                }
+                const xy = x * y
+                x = (xx - yy) + cx
+                y = (xy + xy) + cy
+                total++
+            }
+        }
+    }
+    return total
+}

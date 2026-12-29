@@ -16,8 +16,8 @@ import {
     noop_f64
 } from "react"
 
-fn apply_overrides(base: TwStyle, bgColor: i64, fgColor: i64, borderColor: i64, w: f64, h: f64) -> TwStyle {
-    let mut out = base
+function apply_overrides(base: TwStyle, bgColor: i64, fgColor: i64, borderColor: i64, w: f64, h: f64): TwStyle {
+    const out = base
     if bgColor != 0 { out.bg = bgColor }
     if fgColor != 0 { out.text_color = fgColor }
     if borderColor != 0 { out.border_color = borderColor }
@@ -26,7 +26,7 @@ fn apply_overrides(base: TwStyle, bgColor: i64, fgColor: i64, borderColor: i64, 
     return out
 }
 
-export fn View(
+export function View(
     className: string = "",
     tw: TwStyle = tw_empty(),
     key: string = "",
@@ -41,8 +41,8 @@ export fn View(
     onDoubleClick: () -> void = noop,
     onRightClick: () -> void = noop,
     children: i64 = 0
-) -> Element {
-    let merged = apply_overrides(tw, bgColor, fgColor, borderColor, w, h)
+): Element {
+    const merged = apply_overrides(tw, bgColor, fgColor, borderColor, w, h)
     return el_create(
         "View",
         key: key,
@@ -57,7 +57,7 @@ export fn View(
     )
 }
 
-export fn Row(
+export function Row(
     className: string = "",
     tw: TwStyle = tw_empty(),
     key: string = "",
@@ -72,11 +72,11 @@ export fn Row(
     onDoubleClick: () -> void = noop,
     onRightClick: () -> void = noop,
     children: i64 = 0
-) -> Element {
-    let mut base = tw_empty()
+): Element {
+    const base = tw_empty()
     base.display = 1
     base.flex_dir = 1
-    let merged = apply_overrides(tw_merge(base, tw), bgColor, fgColor, borderColor, w, h)
+    const merged = apply_overrides(tw_merge(base, tw), bgColor, fgColor, borderColor, w, h)
     return el_create(
         "Row",
         key: key,
@@ -91,7 +91,7 @@ export fn Row(
     )
 }
 
-export fn Col(
+export function Col(
     className: string = "",
     tw: TwStyle = tw_empty(),
     key: string = "",
@@ -106,11 +106,11 @@ export fn Col(
     onDoubleClick: () -> void = noop,
     onRightClick: () -> void = noop,
     children: i64 = 0
-) -> Element {
-    let mut base = tw_empty()
+): Element {
+    const base = tw_empty()
     base.display = 1
     base.flex_dir = 2
-    let merged = apply_overrides(tw_merge(base, tw), bgColor, fgColor, borderColor, w, h)
+    const merged = apply_overrides(tw_merge(base, tw), bgColor, fgColor, borderColor, w, h)
     return el_create(
         "Col",
         key: key,
@@ -125,28 +125,28 @@ export fn Col(
     )
 }
 
-export fn Stack(
+export function Stack(
     className: string = "",
     tw: TwStyle = tw_empty(),
     key: string = "",
     children: i64 = 0
-) -> Element {
+): Element {
     return el_create("Stack", key: key, className: className, tw: tw, children: children)
 }
 
-export fn Scroll(
+export function Scroll(
     className: string = "",
     tw: TwStyle = tw_empty(),
     key: string = "",
     scrollY: f64 = 0.0,
     onScroll: (f64) -> void = noop_f64,
     children: i64 = 0
-) -> Element {
-    let mut base = tw_empty()
+): Element {
+    const base = tw_empty()
     base.display = 1
     base.flex_dir = 2
     base.overflow = 2
-    let merged = tw_merge(base, tw)
+    const merged = tw_merge(base, tw)
     return el_create(
         "Scroll",
         key: key,
@@ -158,49 +158,49 @@ export fn Scroll(
     )
 }
 
-export fn Spacer(className: string = "", tw: TwStyle = tw_empty()) -> Element {
-    let mut base = tw_empty()
+export function Spacer(className: string = "", tw: TwStyle = tw_empty()): Element {
+    const base = tw_empty()
     base.flex_grow = 1.0
     return el_create("Spacer", className: className, tw: tw_merge(base, tw))
 }
 
-export fn Divider(className: string = "", tw: TwStyle = tw_empty()) -> Element {
-    let mut base = tw_empty()
+export function Divider(className: string = "", tw: TwStyle = tw_empty()): Element {
+    const base = tw_empty()
     base.h = 1.0
     base.w = -2.0
     base.bg = -19
     return el_create("Divider", className: className, tw: tw_merge(base, tw))
 }
 
-export fn SplitPane(
+export function SplitPane(
     className: string = "",
     tw: TwStyle = tw_empty(),
     children: i64 = 0
-) -> Element {
-    let mut base = tw_empty()
+): Element {
+    const base = tw_empty()
     base.display = 1
     base.flex_dir = 1
     base.flex_grow = 1.0
     return el_create("SplitPane", className: className, tw: tw_merge(base, tw), children: children)
 }
 
-export fn Text(
+export function Text(
     text: string = "",
     className: string = "",
     tw: TwStyle = tw_empty(),
     key: string = "",
     fgColor: i64 = 0,
     onClick: () -> void = noop
-) -> Element {
-    let mut base = tw_empty()
+): Element {
+    const base = tw_empty()
     base.font_size = 13.0
     base.font_weight = 400
     base.text_color = -15
-    let merged = apply_overrides(tw_merge(base, tw), 0, fgColor, 0, -1.0, -1.0)
+    const merged = apply_overrides(tw_merge(base, tw), 0, fgColor, 0, -1.0, -1.0)
     return el_create("Text", key: key, text: text, className: className, tw: merged, onClick: onClick)
 }
 
-export fn Icon(
+export function Icon(
     name: string = "",
     iconId: i64 = -1,
     size: f64 = 16.0,
@@ -208,16 +208,16 @@ export fn Icon(
     className: string = "",
     tw: TwStyle = tw_empty(),
     key: string = ""
-) -> Element {
-    let mut base = tw_empty()
+): Element {
+    const base = tw_empty()
     base.w = size
     base.h = size
     base.text_color = -16
-    let merged = apply_overrides(tw_merge(base, tw), 0, fgColor, 0, -1.0, -1.0)
+    const merged = apply_overrides(tw_merge(base, tw), 0, fgColor, 0, -1.0, -1.0)
     return el_create("Icon", key: key, icon: name, icon_id: iconId, className: className, tw: merged)
 }
 
-export fn Image(
+export function Image(
     src: string = "",
     texId: i64 = -1,
     imgW: i64 = 0,
@@ -229,12 +229,12 @@ export fn Image(
     tw: TwStyle = tw_empty(),
     key: string = "",
     onClick: () -> void = noop
-) -> Element {
-    let merged = apply_overrides(tw, 0, 0, 0, w, h)
+): Element {
+    const merged = apply_overrides(tw, 0, 0, 0, w, h)
     return el_create("Image", key: key, src: src, tex_id: texId, img_w: imgW, img_h: imgH, zoom: zoom, className: className, tw: merged, onClick: onClick)
 }
 
-export fn Badge(
+export function Badge(
     label: string = "",
     bgColor: i64 = 0,
     fgColor: i64 = 0,
@@ -242,8 +242,8 @@ export fn Badge(
     className: string = "",
     tw: TwStyle = tw_empty(),
     key: string = ""
-) -> Element {
-    let mut base = tw_empty()
+): Element {
+    const base = tw_empty()
     base.pl = 8.0
     base.pr = 8.0
     base.pt = 3.0
@@ -255,18 +255,18 @@ export fn Badge(
     base.font_size = 11.0
     base.font_weight = 500
     base.text_color = -16
-    let merged = apply_overrides(tw_merge(base, tw), bgColor, fgColor, borderColor, -1.0, -1.0)
+    const merged = apply_overrides(tw_merge(base, tw), bgColor, fgColor, borderColor, -1.0, -1.0)
     return el_create("Badge", key: key, text: label, className: className, tw: merged)
 }
 
-export fn ProgressBar(
+export function ProgressBar(
     value: f64 = 0.0,
     fillColor: i64 = -12,
     className: string = "",
     tw: TwStyle = tw_empty(),
     key: string = ""
-) -> Element {
-    let mut base = tw_empty()
+): Element {
+    const base = tw_empty()
     base.w = -2.0
     base.h = 6.0
     base.radius = 9999.0
@@ -275,13 +275,13 @@ export fn ProgressBar(
     return el_create("ProgressBar", key: key, progress: value, className: className, tw: tw_merge(base, tw))
 }
 
-export fn Avatar(
+export function Avatar(
     label: string = "",
     className: string = "",
     tw: TwStyle = tw_empty(),
     key: string = ""
-) -> Element {
-    let mut base = tw_empty()
+): Element {
+    const base = tw_empty()
     base.w = 28.0
     base.h = 28.0
     base.radius = 9999.0
@@ -294,25 +294,25 @@ export fn Avatar(
     return el_create("Avatar", key: key, text: label, className: className, tw: tw_merge(base, tw))
 }
 
-export fn Markdown(
+export function Markdown(
     text: string = "",
     className: string = "",
     tw: TwStyle = tw_empty(),
     key: string = ""
-) -> Element {
-    let mut base = tw_empty()
+): Element {
+    const base = tw_empty()
     base.font_size = 13.0
     base.text_color = -15
     return el_create("Markdown", key: key, text: text, className: className, tw: tw_merge(base, tw))
 }
 
-export fn CodeBlock(
+export function CodeBlock(
     text: string = "",
     className: string = "",
     tw: TwStyle = tw_empty(),
     key: string = ""
-) -> Element {
-    let mut base = tw_empty()
+): Element {
+    const base = tw_empty()
     base.pl = 12.0
     base.pr = 12.0
     base.pt = 10.0
@@ -327,7 +327,7 @@ export fn CodeBlock(
     return el_create("CodeBlock", key: key, text: text, className: className, tw: tw_merge(base, tw))
 }
 
-export fn Button(
+export function Button(
     label: string = "",
     iconId: i64 = -1,
     bgColor: i64 = 0,
@@ -343,8 +343,8 @@ export fn Button(
     onClick: () -> void = noop,
     onRightClick: () -> void = noop,
     children: i64 = 0
-) -> Element {
-    let mut base = tw_empty()
+): Element {
+    const base = tw_empty()
     base.display = 1
     base.flex_dir = 1
     base.align_items = 2
@@ -363,7 +363,7 @@ export fn Button(
     base.font_weight = 500
     base.text_color = -15
     base.cursor = 1
-    let merged = apply_overrides(tw_merge(base, tw), bgColor, fgColor, borderColor, w, h)
+    const merged = apply_overrides(tw_merge(base, tw), bgColor, fgColor, borderColor, w, h)
     return el_create(
         "Button",
         key: key,
@@ -379,7 +379,7 @@ export fn Button(
     )
 }
 
-export fn IconButton(
+export function IconButton(
     icon: string = "",
     iconId: i64 = -1,
     size: f64 = 16.0,
@@ -393,8 +393,8 @@ export fn IconButton(
     disabled: bool = false,
     onClick: () -> void = noop,
     onRightClick: () -> void = noop
-) -> Element {
-    let mut base = tw_empty()
+): Element {
+    const base = tw_empty()
     base.w = size + 14.0
     base.h = size + 14.0
     base.font_size = size
@@ -402,7 +402,7 @@ export fn IconButton(
     base.hover_bg = -7
     base.text_color = -16
     base.cursor = 1
-    let merged = apply_overrides(tw_merge(base, tw), bgColor, fgColor, borderColor, -1.0, -1.0)
+    const merged = apply_overrides(tw_merge(base, tw), bgColor, fgColor, borderColor, -1.0, -1.0)
     return el_create(
         "IconButton",
         key: key,
@@ -417,7 +417,7 @@ export fn IconButton(
     )
 }
 
-export fn Input(
+export function Input(
     value: string = "",
     placeholder: string = "",
     className: string = "",
@@ -428,8 +428,8 @@ export fn Input(
     onClick: () -> void = noop,
     onChange: (string) -> void = noop_str,
     onKeyDown: (i64) -> void = noop_i64
-) -> Element {
-    let mut base = tw_empty()
+): Element {
+    const base = tw_empty()
     base.h = 34.0
     base.pl = 10.0
     base.pr = 10.0
@@ -457,7 +457,7 @@ export fn Input(
     )
 }
 
-export fn TextArea(
+export function TextArea(
     value: string = "",
     placeholder: string = "",
     className: string = "",
@@ -468,8 +468,8 @@ export fn TextArea(
     onClick: () -> void = noop,
     onChange: (string) -> void = noop_str,
     onKeyDown: (i64) -> void = noop_i64
-) -> Element {
-    let mut base = tw_empty()
+): Element {
+    const base = tw_empty()
     base.min_h = 84.0
     base.pl = 10.0
     base.pr = 10.0
@@ -497,15 +497,15 @@ export fn TextArea(
     )
 }
 
-export fn Switch(
+export function Switch(
     checked: bool = false,
     className: string = "",
     tw: TwStyle = tw_empty(),
     key: string = "",
     disabled: bool = false,
     onToggle: (bool) -> void = noop_bool
-) -> Element {
-    let mut base = tw_empty()
+): Element {
+    const base = tw_empty()
     base.w = 36.0
     base.h = 20.0
     base.radius = 9999.0
@@ -523,14 +523,14 @@ export fn Switch(
     )
 }
 
-export fn Select(
+export function Select(
     value: string = "",
     className: string = "",
     tw: TwStyle = tw_empty(),
     key: string = "",
     onClick: () -> void = noop
-) -> Element {
-    let mut base = tw_empty()
+): Element {
+    const base = tw_empty()
     base.h = 30.0
     base.pl = 10.0
     base.pr = 10.0
@@ -545,17 +545,17 @@ export fn Select(
     return el_create("Select", key: key, value: value, text: value, className: className, tw: tw_merge(base, tw), onClick: onClick)
 }
 
-export fn Modal(
+export function Modal(
     open: bool = true,
     className: string = "",
     tw: TwStyle = tw_empty(),
     onBackdropClick: () -> void = noop,
     children: i64 = 0
-) -> Element {
+): Element {
     if !open {
         return el_create("Fragment")
     }
-    let mut base = tw_empty()
+    const base = tw_empty()
     base.position = 2
     base.top = 0.0
     base.right = 0.0
@@ -569,12 +569,12 @@ export fn Modal(
     return el_create("Modal", className: className, tw: tw_merge(base, tw), children: children, onClick: onBackdropClick)
 }
 
-export fn Popover(
+export function Popover(
     className: string = "",
     tw: TwStyle = tw_empty(),
     children: i64 = 0
-) -> Element {
-    let mut base = tw_empty()
+): Element {
+    const base = tw_empty()
     base.position = 2
     base.display = 1
     base.flex_dir = 2
@@ -586,12 +586,12 @@ export fn Popover(
     return el_create("Popover", className: className, tw: tw_merge(base, tw), children: children)
 }
 
-export fn ContextMenu(
+export function ContextMenu(
     className: string = "",
     tw: TwStyle = tw_empty(),
     children: i64 = 0
-) -> Element {
-    let mut base = tw_empty()
+): Element {
+    const base = tw_empty()
     base.position = 2
     base.display = 1
     base.flex_dir = 2
@@ -607,12 +607,12 @@ export fn ContextMenu(
     return el_create("ContextMenu", className: className, tw: tw_merge(base, tw), children: children)
 }
 
-export fn Tooltip(
+export function Tooltip(
     text: string = "",
     className: string = "",
     tw: TwStyle = tw_empty()
-) -> Element {
-    let mut base = tw_empty()
+): Element {
+    const base = tw_empty()
     base.pl = 8.0
     base.pr = 8.0
     base.pt = 4.0

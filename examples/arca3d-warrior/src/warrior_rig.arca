@@ -26,79 +26,79 @@ export struct WarriorRig {
     fingers_ptr: i64
 }
 
-fn spawn_vis(eng: Engine3D, parent: i64, mesh_id: i64, mat_id: i64, r: f64, px: f64, py: f64, pz: f64, flags: i64) -> i64 {
-    let e = entity_spawn(eng.world, mesh_id, mat_id, r)
+function spawn_vis(eng: Engine3D, parent: i64, mesh_id: i64, mat_id: i64, r: f64, px: f64, py: f64, pz: f64, flags: i64): i64 {
+    const e = entity_spawn(eng.world, mesh_id, mat_id, r)
     if parent >= 0 { entity_set_parent(eng.world, e, parent) }
     entity_set_pos(eng.world, e, px, py, pz)
     entity_set_flags(eng.world, e, flags)
     return e
 }
 
-fn spawn_part(eng: Engine3D, parent: i64, mesh_id: i64, mat_id: i64, r: f64, px: f64, py: f64, pz: f64) -> i64 {
+function spawn_part(eng: Engine3D, parent: i64, mesh_id: i64, mat_id: i64, r: f64, px: f64, py: f64, pz: f64): i64 {
     return spawn_vis(eng, parent, mesh_id, mat_id, r, px, py, pz, ent_flag_visible() | ent_flag_cast_shadow() | ent_flag_pickable())
 }
 
-fn spawn_bone(eng: Engine3D, parent: i64, dummy_mesh: i64, px: f64, py: f64, pz: f64) -> i64 {
+function spawn_bone(eng: Engine3D, parent: i64, dummy_mesh: i64, px: f64, py: f64, pz: f64): i64 {
     return spawn_vis(eng, parent, dummy_mesh, 0, 0.01, px, py, pz, 0)
 }
 
-fn build_finger(
+function build_finger(
     eng: Engine3D, hand: i64, m_prox: i64, m_dist: i64, mat_skin: i64,
     px: f64, py: f64, pz: f64, prox_len: f64, f_ptr: i64, slot: i64
 ) {
-    let ep = spawn_part(eng, hand, m_prox, mat_skin, 0.05, px, py, pz)
-    let ed = spawn_part(eng, ep,   m_dist, mat_skin, 0.04, 0.0, -prox_len, 0.0)
+    const ep = spawn_part(eng, hand, m_prox, mat_skin, 0.05, px, py, pz)
+    const ed = spawn_part(eng, ep,   m_dist, mat_skin, 0.04, 0.0, -prox_len, 0.0)
     store_i32_at(f_ptr, slot * 2 + 0, ep)
     store_i32_at(f_ptr, slot * 2 + 1, ed)
 }
 
-fn add_boot_buckle(eng: Engine3D, parent: i64, m_cyl: i64, m_box: i64, mat_strap: i64, mat_brass: i64, py: f64, rad: f64, side: f64) {
-    let st = spawn_part(eng, parent, m_cyl, mat_strap, 0.10, 0.0, py, 0.0)
+function add_boot_buckle(eng: Engine3D, parent: i64, m_cyl: i64, m_box: i64, mat_strap: i64, mat_brass: i64, py: f64, rad: f64, side: f64) {
+    const st = spawn_part(eng, parent, m_cyl, mat_strap, 0.10, 0.0, py, 0.0)
     entity_set_scale(eng.world, st, rad, 0.022, rad)
-    let bk = spawn_part(eng, parent, m_box, mat_brass, 0.04, side * (rad + 0.004), py, 0.028)
+    const bk = spawn_part(eng, parent, m_box, mat_brass, 0.04, side * (rad + 0.004), py, 0.028)
     entity_set_scale(eng.world, bk, 0.014, 0.026, 0.028)
-    let bk2 = spawn_part(eng, parent, m_box, mat_strap, 0.03, side * (rad + 0.008), py, 0.028)
+    const bk2 = spawn_part(eng, parent, m_box, mat_strap, 0.03, side * (rad + 0.008), py, 0.028)
     entity_set_scale(eng.world, bk2, 0.010, 0.014, 0.016)
 }
 
-fn add_bracer_buckle(eng: Engine3D, parent: i64, m_cyl: i64, m_box: i64, mat_strap: i64, mat_brass: i64, py: f64, rad: f64) {
-    let st = spawn_part(eng, parent, m_cyl, mat_strap, 0.08, 0.0, py, 0.0)
+function add_bracer_buckle(eng: Engine3D, parent: i64, m_cyl: i64, m_box: i64, mat_strap: i64, mat_brass: i64, py: f64, rad: f64) {
+    const st = spawn_part(eng, parent, m_cyl, mat_strap, 0.08, 0.0, py, 0.0)
     entity_set_scale(eng.world, st, rad, 0.018, rad)
-    let bk = spawn_part(eng, parent, m_box, mat_brass, 0.03, 0.0, py, rad + 0.003)
+    const bk = spawn_part(eng, parent, m_box, mat_brass, 0.03, 0.0, py, rad + 0.003)
     entity_set_scale(eng.world, bk, 0.024, 0.020, 0.010)
 }
 
 /// Spawns 240+ layered overlapping 3D wolf-fur tufts across the shoulders, collar, and V-shaped back pelt!
 /// All tufts share ONE mesh (`m_fur_tuft`) and ONE material (`mat_fur`) -> rendered in 1 single instanced draw call!
-fn build_wolf_fur_mantle(eng: Engine3D, torso: i64, m_tuft: i64, mat_fur: i64) {
-    let vis = ent_flag_visible() | ent_flag_cast_shadow()
-    let tau = pi() * 2.0
+function build_wolf_fur_mantle(eng: Engine3D, torso: i64, m_tuft: i64, mat_fur: i64) {
+    const vis = ent_flag_visible() | ent_flag_cast_shadow()
+    const tau = pi() * 2.0
 
     // 1. Thick Wolf-Fur Collar Ring framing neck, shoulders & draping down upper back (3 concentric tiers)
-    let mut tier = 0
+    let tier = 0
     while tier < 3 {
-        let ft = to_f64(tier)
-        let count = 26 + tier * 6
-        let py = 0.505 - ft * 0.048
-        let rx_base = 0.145 + ft * 0.068
-        let rz_base = 0.118 + ft * 0.036
-        let mut i = 0
+        const ft = to_f64(tier)
+        const count = 26 + tier * 6
+        const py = 0.505 - ft * 0.048
+        const rx_base = 0.145 + ft * 0.068
+        const rz_base = 0.118 + ft * 0.036
+        let i = 0
         while i < count {
-            let u = to_f64(i) / to_f64(count)
-            let ang = u * tau // 0 = +Z (front chest), pi = -Z (back)
-            let sa = f_sin(ang)
-            let ca = f_cos(ang)
+            const u = to_f64(i) / to_f64(count)
+            const ang = u * tau // 0 = +Z (front chest), pi = -Z (back)
+            const sa = f_sin(ang)
+            const ca = f_cos(ang)
             // Keep wide open V-slot over front throat/bronze clasps/cuirass!
-            let skip_front = (ca > 0.55 - ft * 0.12) && (f_abs(sa) < 0.76 + ft * 0.08)
+            const skip_front = (ca > 0.55 - ft * 0.12) && (f_abs(sa) < 0.76 + ft * 0.08)
             if !skip_front {
-                let jitter = f_sin(to_f64(i * 17 + tier * 31) * 1.37)
-                let px = sa * (rx_base + jitter * 0.012)
-                let pz = ca * (rz_base + jitter * 0.010) - 0.012 * f_clamp(-ca, 0.0, 1.0)
-                let e = spawn_vis(eng, torso, m_tuft, mat_fur, 0.14, px, py + jitter * 0.008, pz, vis)
+                const jitter = f_sin(to_f64(i * 17 + tier * 31) * 1.37)
+                const px = sa * (rx_base + jitter * 0.012)
+                const pz = ca * (rz_base + jitter * 0.010) - 0.012 * f_clamp(-ca, 0.0, 1.0)
+                const e = spawn_vis(eng, torso, m_tuft, mat_fur, 0.14, px, py + jitter * 0.008, pz, vis)
                 // Outward flare pitch + radial yaw facing outward from spine!
-                let flare_x = -0.34 - ft * 0.10 + jitter * 0.10
+                const flare_x = -0.34 - ft * 0.10 + jitter * 0.10
                 entity_set_euler(eng.world, e, flare_x, ang + jitter * 0.14, jitter * 0.12)
-                let sc = (0.95 + ft * 0.18) * (0.92 + 0.16 * f_abs(jitter))
+                const sc = (0.95 + ft * 0.18) * (0.92 + 0.16 * f_abs(jitter))
                 entity_set_scale(eng.world, e, sc, sc * (1.05 + 0.15 * f_abs(sa)), sc)
             }
             i = i + 1
@@ -107,28 +107,28 @@ fn build_wolf_fur_mantle(eng: Engine3D, torso: i64, m_tuft: i64, mat_fur: i64) {
     }
 
     // 2. Dense Cascading V-Shaped Wolf-Pelt Back Mantle (7 shingled rows tapering to a shaggy V-tail!)
-    let mut row = 0
+    let row = 0
     while row < 7 {
-        let fr = to_f64(row) / 6.0 // 0=upper back shoulders, 1=lower back V-tip
-        let py = 0.44 - fr * 0.34
+        const fr = to_f64(row) / 6.0 // 0=upper back shoulders, 1=lower back V-tip
+        const py = 0.44 - fr * 0.34
         // Narrowing horizontal arc as it descends into the iconic V-tail (Screenshots #4 & #5!)
-        let half_span = (0.56 - fr * 0.38) * pi()
-        let count = 18 - row * 2
-        let mut i = 0
+        const half_span = (0.56 - fr * 0.38) * pi()
+        const count = 18 - row * 2
+        let i = 0
         while i < count {
-            let u = if count <= 1 { 0.5 } else { to_f64(i) / to_f64(count - 1) }
-            let ang = pi() + (u - 0.5) * 2.0 * half_span
-            let sa = f_sin(ang)
-            let ca = f_cos(ang)
-            let jitter = f_sin(to_f64(i * 23 + row * 41) * 1.91)
-            let rx = 0.255 * (1.0 - fr * 0.42)
-            let rz = 0.165 * (1.0 - fr * 0.18)
-            let px = sa * rx + jitter * 0.009
-            let pz = ca * rz - 0.015
-            let e = spawn_vis(eng, torso, m_tuft, mat_fur, 0.16, px, py + jitter * 0.010, pz, vis)
-            let pitch = -0.14 - 0.12 * (1.0 - fr) + jitter * 0.08
+            const u = if count <= 1 { 0.5 } else { to_f64(i) / to_f64(count - 1) }
+            const ang = pi() + (u - 0.5) * 2.0 * half_span
+            const sa = f_sin(ang)
+            const ca = f_cos(ang)
+            const jitter = f_sin(to_f64(i * 23 + row * 41) * 1.91)
+            const rx = 0.255 * (1.0 - fr * 0.42)
+            const rz = 0.165 * (1.0 - fr * 0.18)
+            const px = sa * rx + jitter * 0.009
+            const pz = ca * rz - 0.015
+            const e = spawn_vis(eng, torso, m_tuft, mat_fur, 0.16, px, py + jitter * 0.010, pz, vis)
+            const pitch = -0.14 - 0.12 * (1.0 - fr) + jitter * 0.08
             entity_set_euler(eng.world, e, pitch, ang + jitter * 0.12, jitter * 0.14)
-            let sc = (1.08 + 0.20 * fr) * (0.90 + 0.20 * f_abs(jitter))
+            const sc = (1.08 + 0.20 * fr) * (0.90 + 0.20 * f_abs(jitter))
             entity_set_scale(eng.world, e, sc, sc * 1.18, sc)
             i = i + 1
         }
@@ -136,20 +136,20 @@ fn build_wolf_fur_mantle(eng: Engine3D, torso: i64, m_tuft: i64, mat_fur: i64) {
     }
 
     // 3. Extra Lush Shoulder Crest Tufts flanking neck & hanging over front steel pauldrons (Screenshots #1 & #3!)
-    let mut side_idx = 0
+    let side_idx = 0
     while side_idx < 2 {
-        let sgn = if side_idx == 0 { 1.0 } else { -1.0 }
-        let mut k = 0
+        const sgn = if side_idx == 0 { 1.0 } else { -1.0 }
+        let k = 0
         while k < 14 {
-            let fk = to_f64(k) / 13.0
-            let jitter = f_sin(to_f64(k * 19 + side_idx * 53) * 1.63)
-            let px = sgn * (0.145 + fk * 0.145)
-            let py = 0.525 - fk * 0.065 + jitter * 0.010
-            let pz = 0.045 - fk * 0.055 + jitter * 0.025
-            let e = spawn_vis(eng, torso, m_tuft, mat_fur, 0.15, px, py, pz, vis)
-            let yaw = sgn * (0.55 + fk * 0.95) + jitter * 0.15
+            const fk = to_f64(k) / 13.0
+            const jitter = f_sin(to_f64(k * 19 + side_idx * 53) * 1.63)
+            const px = sgn * (0.145 + fk * 0.145)
+            const py = 0.525 - fk * 0.065 + jitter * 0.010
+            const pz = 0.045 - fk * 0.055 + jitter * 0.025
+            const e = spawn_vis(eng, torso, m_tuft, mat_fur, 0.15, px, py, pz, vis)
+            const yaw = sgn * (0.55 + fk * 0.95) + jitter * 0.15
             entity_set_euler(eng.world, e, -0.52 - fk * 0.22, yaw, -sgn * 0.25)
-            let sc = 1.05 + 0.22 * f_sin(fk * pi())
+            const sc = 1.05 + 0.22 * f_sin(fk * pi())
             entity_set_scale(eng.world, e, sc, sc * 1.10, sc)
             k = k + 1
         }
@@ -157,236 +157,236 @@ fn build_wolf_fur_mantle(eng: Engine3D, torso: i64, m_tuft: i64, mat_fur: i64) {
     }
 }
 
-export fn warrior_rig_build(eng: Engine3D) -> WarriorRig {
-    let sh = mat_flag_receive_shadow()
-    let ds = sh | mat_flag_double_sided()
+export function warrior_rig_build(eng: Engine3D): WarriorRig {
+    const sh = mat_flag_receive_shadow()
+    const ds = sh | mat_flag_double_sided()
 
     // --- High-Detail Procedural PBR Materials (zero textures, real micro-bump + SSS!) ---
-    let mat_floor        = material_add(eng.materials, 0.13, 0.135, 0.15, 1.0, 0.02, 0.90, 1.0, 0.0, 0.0, 0.0, 0.0, sh)
-    let mat_skin         = material_add(eng.materials, 0.78, 0.56, 0.46, 1.0, 0.00, 0.54, 1.0, 0.0, 0.0, 0.0, 0.0, sh | mat_surf_skin())
+    const mat_floor        = material_add(eng.materials, 0.13, 0.135, 0.15, 1.0, 0.02, 0.90, 1.0, 0.0, 0.0, 0.0, 0.0, sh)
+    const mat_skin         = material_add(eng.materials, 0.78, 0.56, 0.46, 1.0, 0.00, 0.54, 1.0, 0.0, 0.0, 0.0, 0.0, sh | mat_surf_skin())
     // Note: emissive RGB = (0,0,0), strength = 1.25 drives ONLY the procedural glowing rune lines!
-    let mat_rune_skin    = material_add(eng.materials, 0.78, 0.56, 0.46, 1.0, 0.00, 0.52, 1.0, 0.0, 0.0, 0.0, 1.25, sh | mat_surf_rune_skin())
-    let mat_hair         = material_add(eng.materials, 0.08, 0.065, 0.055, 1.0, 0.06, 0.52, 1.0, 0.0, 0.0, 0.0, 0.0, ds | mat_surf_leather())
-    let mat_beard        = material_add(eng.materials, 0.06, 0.050, 0.045, 1.0, 0.04, 0.62, 1.0, 0.0, 0.0, 0.0, 0.0, ds | mat_surf_leather())
-    let mat_horn         = material_add(eng.materials, 0.66, 0.58, 0.47, 1.0, 0.06, 0.48, 1.0, 0.0, 0.0, 0.0, 0.0, ds | mat_surf_horn())
-    let mat_fur          = material_add(eng.materials, 0.45, 0.43, 0.41, 1.0, 0.02, 0.74, 1.0, 0.0, 0.0, 0.0, 0.0, ds | mat_surf_fur())
-    let mat_fur_base     = material_add(eng.materials, 0.28, 0.27, 0.26, 1.0, 0.02, 0.84, 1.0, 0.0, 0.0, 0.0, 0.0, ds | mat_surf_fur())
-    let mat_steel        = material_add(eng.materials, 0.34, 0.35, 0.37, 1.0, 0.88, 0.32, 1.0, 0.0, 0.0, 0.0, 0.0, ds | mat_surf_steel())
-    let mat_steel_dark   = material_add(eng.materials, 0.22, 0.23, 0.25, 1.0, 0.84, 0.40, 1.0, 0.0, 0.0, 0.0, 0.0, ds | mat_surf_steel())
-    let mat_bronze       = material_add(eng.materials, 0.72, 0.54, 0.26, 1.0, 0.88, 0.28, 1.0, 0.0, 0.0, 0.0, 0.0, sh | mat_surf_steel())
-    let mat_silver       = material_add(eng.materials, 0.76, 0.78, 0.80, 1.0, 0.92, 0.22, 1.0, 0.0, 0.0, 0.0, 0.0, sh | mat_surf_steel())
-    let mat_leather      = material_add(eng.materials, 0.22, 0.13, 0.08, 1.0, 0.06, 0.58, 1.0, 0.0, 0.0, 0.0, 0.0, sh | mat_surf_leather())
-    let mat_leather_dark = material_add(eng.materials, 0.14, 0.09, 0.06, 1.0, 0.06, 0.64, 1.0, 0.0, 0.0, 0.0, 0.0, sh | mat_surf_leather())
-    let mat_glove        = material_add(eng.materials, 0.13, 0.11, 0.10, 1.0, 0.05, 0.70, 1.0, 0.0, 0.0, 0.0, 0.0, sh | mat_surf_leather())
-    let mat_trousers     = material_add(eng.materials, 0.13, 0.125, 0.12, 1.0, 0.02, 0.86, 1.0, 0.0, 0.0, 0.0, 0.0, sh | mat_surf_woven())
-    let mat_tabard       = material_add(eng.materials, 0.48, 0.35, 0.23, 1.0, 0.02, 0.80, 1.0, 0.0, 0.0, 0.0, 0.0, ds | mat_surf_woven())
-    let mat_tabard_dark  = material_add(eng.materials, 0.26, 0.18, 0.12, 1.0, 0.02, 0.86, 1.0, 0.0, 0.0, 0.0, 0.0, ds | mat_surf_woven())
-    let mat_sole         = material_add(eng.materials, 0.09, 0.08, 0.08, 1.0, 0.04, 0.85, 1.0, 0.0, 0.0, 0.0, 0.0, sh)
+    const mat_rune_skin    = material_add(eng.materials, 0.78, 0.56, 0.46, 1.0, 0.00, 0.52, 1.0, 0.0, 0.0, 0.0, 1.25, sh | mat_surf_rune_skin())
+    const mat_hair         = material_add(eng.materials, 0.08, 0.065, 0.055, 1.0, 0.06, 0.52, 1.0, 0.0, 0.0, 0.0, 0.0, ds | mat_surf_leather())
+    const mat_beard        = material_add(eng.materials, 0.06, 0.050, 0.045, 1.0, 0.04, 0.62, 1.0, 0.0, 0.0, 0.0, 0.0, ds | mat_surf_leather())
+    const mat_horn         = material_add(eng.materials, 0.66, 0.58, 0.47, 1.0, 0.06, 0.48, 1.0, 0.0, 0.0, 0.0, 0.0, ds | mat_surf_horn())
+    const mat_fur          = material_add(eng.materials, 0.45, 0.43, 0.41, 1.0, 0.02, 0.74, 1.0, 0.0, 0.0, 0.0, 0.0, ds | mat_surf_fur())
+    const mat_fur_base     = material_add(eng.materials, 0.28, 0.27, 0.26, 1.0, 0.02, 0.84, 1.0, 0.0, 0.0, 0.0, 0.0, ds | mat_surf_fur())
+    const mat_steel        = material_add(eng.materials, 0.34, 0.35, 0.37, 1.0, 0.88, 0.32, 1.0, 0.0, 0.0, 0.0, 0.0, ds | mat_surf_steel())
+    const mat_steel_dark   = material_add(eng.materials, 0.22, 0.23, 0.25, 1.0, 0.84, 0.40, 1.0, 0.0, 0.0, 0.0, 0.0, ds | mat_surf_steel())
+    const mat_bronze       = material_add(eng.materials, 0.72, 0.54, 0.26, 1.0, 0.88, 0.28, 1.0, 0.0, 0.0, 0.0, 0.0, sh | mat_surf_steel())
+    const mat_silver       = material_add(eng.materials, 0.76, 0.78, 0.80, 1.0, 0.92, 0.22, 1.0, 0.0, 0.0, 0.0, 0.0, sh | mat_surf_steel())
+    const mat_leather      = material_add(eng.materials, 0.22, 0.13, 0.08, 1.0, 0.06, 0.58, 1.0, 0.0, 0.0, 0.0, 0.0, sh | mat_surf_leather())
+    const mat_leather_dark = material_add(eng.materials, 0.14, 0.09, 0.06, 1.0, 0.06, 0.64, 1.0, 0.0, 0.0, 0.0, 0.0, sh | mat_surf_leather())
+    const mat_glove        = material_add(eng.materials, 0.13, 0.11, 0.10, 1.0, 0.05, 0.70, 1.0, 0.0, 0.0, 0.0, 0.0, sh | mat_surf_leather())
+    const mat_trousers     = material_add(eng.materials, 0.13, 0.125, 0.12, 1.0, 0.02, 0.86, 1.0, 0.0, 0.0, 0.0, 0.0, sh | mat_surf_woven())
+    const mat_tabard       = material_add(eng.materials, 0.48, 0.35, 0.23, 1.0, 0.02, 0.80, 1.0, 0.0, 0.0, 0.0, 0.0, ds | mat_surf_woven())
+    const mat_tabard_dark  = material_add(eng.materials, 0.26, 0.18, 0.12, 1.0, 0.02, 0.86, 1.0, 0.0, 0.0, 0.0, 0.0, ds | mat_surf_woven())
+    const mat_sole         = material_add(eng.materials, 0.09, 0.08, 0.08, 1.0, 0.04, 0.85, 1.0, 0.0, 0.0, 0.0, 0.0, sh)
 
     // Realistic Deep-Set Eyes & Lip Materials
-    let mat_sclera       = material_add(eng.materials, 0.90, 0.88, 0.86, 1.0, 0.00, 0.24, 1.0, 0.0, 0.0, 0.0, 0.0, sh)
-    let mat_iris_ring    = material_add(eng.materials, 0.12, 0.08, 0.05, 1.0, 0.00, 0.18, 1.0, 0.0, 0.0, 0.0, 0.0, sh)
-    let mat_iris_hazel   = material_add(eng.materials, 0.48, 0.32, 0.14, 1.0, 0.05, 0.15, 1.0, 0.08, 0.04, 0.01, 0.25, sh)
-    let mat_pupil        = material_add(eng.materials, 0.04, 0.04, 0.04, 1.0, 0.00, 0.10, 1.0, 0.0, 0.0, 0.0, 0.0, sh)
-    let mat_spec_eye     = material_add(eng.materials, 1.00, 0.99, 0.96, 1.0, 0.00, 0.06, 1.0, 0.8, 0.8, 0.8, 0.70, mat_flag_unlit())
-    let mat_lip          = material_add(eng.materials, 0.62, 0.39, 0.34, 1.0, 0.00, 0.52, 1.0, 0.0, 0.0, 0.0, 0.0, sh | mat_surf_skin())
+    const mat_sclera       = material_add(eng.materials, 0.90, 0.88, 0.86, 1.0, 0.00, 0.24, 1.0, 0.0, 0.0, 0.0, 0.0, sh)
+    const mat_iris_ring    = material_add(eng.materials, 0.12, 0.08, 0.05, 1.0, 0.00, 0.18, 1.0, 0.0, 0.0, 0.0, 0.0, sh)
+    const mat_iris_hazel   = material_add(eng.materials, 0.48, 0.32, 0.14, 1.0, 0.05, 0.15, 1.0, 0.08, 0.04, 0.01, 0.25, sh)
+    const mat_pupil        = material_add(eng.materials, 0.04, 0.04, 0.04, 1.0, 0.00, 0.10, 1.0, 0.0, 0.0, 0.0, 0.0, sh)
+    const mat_spec_eye     = material_add(eng.materials, 1.00, 0.99, 0.96, 1.0, 0.00, 0.06, 1.0, 0.8, 0.8, 0.8, 0.70, mat_flag_unlit())
+    const mat_lip          = material_add(eng.materials, 0.62, 0.39, 0.34, 1.0, 0.00, 0.52, 1.0, 0.0, 0.0, 0.0, 0.0, sh | mat_surf_skin())
 
     // --- Register Meshes (within 128-mesh budget) ---
-    let m_floor       = engine3d_register_mesh(eng, mesh_plane(1, 50.0, 50.0, 1, 1))
-    let m_sphere      = engine3d_register_mesh(eng, mesh_sphere(2, 1.0, 12, 16))
-    let m_cyl         = engine3d_register_mesh(eng, mesh_cylinder(3, 1.0, 1.0, 1.0, 20))
-    let m_box         = engine3d_register_mesh(eng, mesh_box(4, 1.0, 1.0, 1.0))
-    let m_torus       = engine3d_register_mesh(eng, mesh_torus(5, 1.0, 0.24, 24, 10))
+    const m_floor       = engine3d_register_mesh(eng, mesh_plane(1, 50.0, 50.0, 1, 1))
+    const m_sphere      = engine3d_register_mesh(eng, mesh_sphere(2, 1.0, 12, 16))
+    const m_cyl         = engine3d_register_mesh(eng, mesh_cylinder(3, 1.0, 1.0, 1.0, 20))
+    const m_box         = engine3d_register_mesh(eng, mesh_box(4, 1.0, 1.0, 1.0))
+    const m_torus       = engine3d_register_mesh(eng, mesh_torus(5, 1.0, 0.24, 24, 10))
 
-    let m_head        = engine3d_register_mesh(eng, mesh_warrior_head(10))
-    let m_hair        = engine3d_register_mesh(eng, mesh_warrior_hair(11))
-    let m_beard       = engine3d_register_mesh(eng, mesh_warrior_beard(12))
-    let m_braid       = engine3d_register_mesh(eng, mesh_beard_braid(13, 0.145, 0.017))
-    let m_horn_l      = engine3d_register_mesh(eng, mesh_ram_horn(14,  1.0))
-    let m_horn_r      = engine3d_register_mesh(eng, mesh_ram_horn(15, -1.0))
-    let m_ear_l       = engine3d_register_mesh(eng, mesh_human_ear(16,  1.0))
-    let m_ear_r       = engine3d_register_mesh(eng, mesh_human_ear(17, -1.0))
+    const m_head        = engine3d_register_mesh(eng, mesh_warrior_head(10))
+    const m_hair        = engine3d_register_mesh(eng, mesh_warrior_hair(11))
+    const m_beard       = engine3d_register_mesh(eng, mesh_warrior_beard(12))
+    const m_braid       = engine3d_register_mesh(eng, mesh_beard_braid(13, 0.145, 0.017))
+    const m_horn_l      = engine3d_register_mesh(eng, mesh_ram_horn(14,  1.0))
+    const m_horn_r      = engine3d_register_mesh(eng, mesh_ram_horn(15, -1.0))
+    const m_ear_l       = engine3d_register_mesh(eng, mesh_human_ear(16,  1.0))
+    const m_ear_r       = engine3d_register_mesh(eng, mesh_human_ear(17, -1.0))
 
-    let m_eye_sc      = engine3d_register_mesh(eng, mesh_eye_disc(18, 0.0155, 0.0064, 0.068))
-    let m_eye_rg      = engine3d_register_mesh(eng, mesh_eye_disc(19, 0.0066, 0.0064, 0.068))
-    let m_eye_ir      = engine3d_register_mesh(eng, mesh_eye_disc(20, 0.0054, 0.0052, 0.068))
-    let m_eye_pu      = engine3d_register_mesh(eng, mesh_eye_disc(21, 0.0028, 0.0028, 0.068))
-    let m_eye_sp      = engine3d_register_mesh(eng, mesh_eye_disc(22, 0.0016, 0.0016, 0.068))
-    let m_brow        = engine3d_register_mesh(eng, mesh_curved_bar(23, 0.044, 0.0056, -0.002, 0.008))
-    let m_lash        = engine3d_register_mesh(eng, mesh_curved_bar(24, 0.032, 0.0026, 0.003, 0.005))
-    let m_mustache    = engine3d_register_mesh(eng, mesh_curved_bar(25, 0.068, 0.0072, 0.003, 0.008))
+    const m_eye_sc      = engine3d_register_mesh(eng, mesh_eye_disc(18, 0.0155, 0.0064, 0.068))
+    const m_eye_rg      = engine3d_register_mesh(eng, mesh_eye_disc(19, 0.0066, 0.0064, 0.068))
+    const m_eye_ir      = engine3d_register_mesh(eng, mesh_eye_disc(20, 0.0054, 0.0052, 0.068))
+    const m_eye_pu      = engine3d_register_mesh(eng, mesh_eye_disc(21, 0.0028, 0.0028, 0.068))
+    const m_eye_sp      = engine3d_register_mesh(eng, mesh_eye_disc(22, 0.0016, 0.0016, 0.068))
+    const m_brow        = engine3d_register_mesh(eng, mesh_curved_bar(23, 0.044, 0.0056, -0.002, 0.008))
+    const m_lash        = engine3d_register_mesh(eng, mesh_curved_bar(24, 0.032, 0.0026, 0.003, 0.005))
+    const m_mustache    = engine3d_register_mesh(eng, mesh_curved_bar(25, 0.068, 0.0072, 0.003, 0.008))
 
-    let m_fur_base    = engine3d_register_mesh(eng, mesh_fur_mantle_base(26))
-    let m_fur_tuft    = engine3d_register_mesh(eng, mesh_fur_tuft(27, 0.145, 0.056))
-    let m_cuirass     = engine3d_register_mesh(eng, mesh_cuirass(28))
-    let m_corset      = engine3d_register_mesh(eng, mesh_leather_corset(29))
-    let m_clasp       = engine3d_register_mesh(eng, mesh_sun_clasp(30, 0.038, 0.014))
-    let m_chain       = engine3d_register_mesh(eng, mesh_chain_arc(31, 0.225, 0.058, 0.022, 0.0065))
+    const m_fur_base    = engine3d_register_mesh(eng, mesh_fur_mantle_base(26))
+    const m_fur_tuft    = engine3d_register_mesh(eng, mesh_fur_tuft(27, 0.145, 0.056))
+    const m_cuirass     = engine3d_register_mesh(eng, mesh_cuirass(28))
+    const m_corset      = engine3d_register_mesh(eng, mesh_leather_corset(29))
+    const m_clasp       = engine3d_register_mesh(eng, mesh_sun_clasp(30, 0.038, 0.014))
+    const m_chain       = engine3d_register_mesh(eng, mesh_chain_arc(31, 0.225, 0.058, 0.022, 0.0065))
 
-    let m_paul_l      = engine3d_register_mesh(eng, mesh_pauldron_lame(32, 0.092, 0.106, 0.078,  1.0))
-    let m_paul_r      = engine3d_register_mesh(eng, mesh_pauldron_lame(33, 0.092, 0.106, 0.078, -1.0))
+    const m_paul_l      = engine3d_register_mesh(eng, mesh_pauldron_lame(32, 0.092, 0.106, 0.078,  1.0))
+    const m_paul_r      = engine3d_register_mesh(eng, mesh_pauldron_lame(33, 0.092, 0.106, 0.078, -1.0))
 
     // 4-tier overlapping curved steel tassets flaring cleanly OUTSIDE the dark herringbone trousers!
-    let m_tas_l1      = engine3d_register_mesh(eng, mesh_tasset_plate(34, 0.198, 0.214, 0.098,  0.28, 2.34))
-    let m_tas_l2      = engine3d_register_mesh(eng, mesh_tasset_plate(35, 0.210, 0.226, 0.102,  0.30, 2.30))
-    let m_tas_l3      = engine3d_register_mesh(eng, mesh_tasset_plate(36, 0.222, 0.238, 0.106,  0.32, 2.26))
-    let m_tas_l4      = engine3d_register_mesh(eng, mesh_tasset_plate(37, 0.232, 0.250, 0.112,  0.34, 2.22))
+    const m_tas_l1      = engine3d_register_mesh(eng, mesh_tasset_plate(34, 0.198, 0.214, 0.098,  0.28, 2.34))
+    const m_tas_l2      = engine3d_register_mesh(eng, mesh_tasset_plate(35, 0.210, 0.226, 0.102,  0.30, 2.30))
+    const m_tas_l3      = engine3d_register_mesh(eng, mesh_tasset_plate(36, 0.222, 0.238, 0.106,  0.32, 2.26))
+    const m_tas_l4      = engine3d_register_mesh(eng, mesh_tasset_plate(37, 0.232, 0.250, 0.112,  0.34, 2.22))
 
-    let m_tas_r1      = engine3d_register_mesh(eng, mesh_tasset_plate(38, 0.198, 0.214, 0.098, -2.62, 2.34))
-    let m_tas_r2      = engine3d_register_mesh(eng, mesh_tasset_plate(39, 0.210, 0.226, 0.102, -2.60, 2.30))
-    let m_tas_r3      = engine3d_register_mesh(eng, mesh_tasset_plate(40, 0.222, 0.238, 0.106, -2.58, 2.26))
-    let m_tas_r4      = engine3d_register_mesh(eng, mesh_tasset_plate(41, 0.232, 0.250, 0.112, -2.56, 2.22))
+    const m_tas_r1      = engine3d_register_mesh(eng, mesh_tasset_plate(38, 0.198, 0.214, 0.098, -2.62, 2.34))
+    const m_tas_r2      = engine3d_register_mesh(eng, mesh_tasset_plate(39, 0.210, 0.226, 0.102, -2.60, 2.30))
+    const m_tas_r3      = engine3d_register_mesh(eng, mesh_tasset_plate(40, 0.222, 0.238, 0.106, -2.58, 2.26))
+    const m_tas_r4      = engine3d_register_mesh(eng, mesh_tasset_plate(41, 0.232, 0.250, 0.112, -2.56, 2.22))
 
-    let m_tabard_f    = engine3d_register_mesh(eng, mesh_tabard(42, 0.102, 0.42, 0.020))
-    let m_tabard_u    = engine3d_register_mesh(eng, mesh_tabard(43, 0.148, 0.46, 0.016))
+    const m_tabard_f    = engine3d_register_mesh(eng, mesh_tabard(42, 0.102, 0.42, 0.020))
+    const m_tabard_u    = engine3d_register_mesh(eng, mesh_tabard(43, 0.148, 0.46, 0.016))
 
     // Muscular Arms, Sleeves, Buckled Bracers & 5-Finger Fingerless-Glove Hands
-    let m_sleeve_u    = engine3d_register_mesh(eng, mesh_warrior_limb(44, 0.16, 0.086, 0.084, 0.072, 0.35))
-    let m_bicep       = engine3d_register_mesh(eng, mesh_warrior_limb(45, 0.29, 0.068, 0.066, 0.056, 0.42))
-    let m_forearm     = engine3d_register_mesh(eng, mesh_warrior_limb(46, 0.17, 0.058, 0.062, 0.048, 0.28))
-    let m_bracer      = engine3d_register_mesh(eng, mesh_warrior_limb(47, 0.17, 0.056, 0.052, 0.044, 0.30))
-    let m_palm_l      = engine3d_register_mesh(eng, mesh_warrior_palm(48,  1.0))
-    let m_palm_r      = engine3d_register_mesh(eng, mesh_warrior_palm(49, -1.0))
-    let m_fing_p      = engine3d_register_mesh(eng, mesh_warrior_finger(50, 0.036, 0.0102, 0.0086))
-    let m_fing_d      = engine3d_register_mesh(eng, mesh_warrior_finger(51, 0.030, 0.0084, 0.0064))
-    let m_thumb_p     = engine3d_register_mesh(eng, mesh_warrior_finger(52, 0.032, 0.0124, 0.0104))
-    let m_thumb_d     = engine3d_register_mesh(eng, mesh_warrior_finger(53, 0.026, 0.0102, 0.0080))
+    const m_sleeve_u    = engine3d_register_mesh(eng, mesh_warrior_limb(44, 0.16, 0.086, 0.084, 0.072, 0.35))
+    const m_bicep       = engine3d_register_mesh(eng, mesh_warrior_limb(45, 0.29, 0.068, 0.066, 0.056, 0.42))
+    const m_forearm     = engine3d_register_mesh(eng, mesh_warrior_limb(46, 0.17, 0.058, 0.062, 0.048, 0.28))
+    const m_bracer      = engine3d_register_mesh(eng, mesh_warrior_limb(47, 0.17, 0.056, 0.052, 0.044, 0.30))
+    const m_palm_l      = engine3d_register_mesh(eng, mesh_warrior_palm(48,  1.0))
+    const m_palm_r      = engine3d_register_mesh(eng, mesh_warrior_palm(49, -1.0))
+    const m_fing_p      = engine3d_register_mesh(eng, mesh_warrior_finger(50, 0.036, 0.0102, 0.0086))
+    const m_fing_d      = engine3d_register_mesh(eng, mesh_warrior_finger(51, 0.030, 0.0084, 0.0064))
+    const m_thumb_p     = engine3d_register_mesh(eng, mesh_warrior_finger(52, 0.032, 0.0124, 0.0104))
+    const m_thumb_d     = engine3d_register_mesh(eng, mesh_warrior_finger(53, 0.026, 0.0102, 0.0080))
 
     // Herringbone Trousers & Heavy Leather War-Boots
-    let m_trouser     = engine3d_register_mesh(eng, mesh_trouser_leg(54, 0.49, 0.096, 0.084))
-    let m_boot_sh     = engine3d_register_mesh(eng, mesh_warrior_limb(55, 0.37, 0.086, 0.082, 0.066, 0.36))
-    let m_boot_ft     = engine3d_register_mesh(eng, mesh_war_boot_foot(56))
-    let m_neck        = engine3d_register_mesh(eng, mesh_warrior_limb(57, 0.12, 0.064, 0.064, 0.072, 0.50))
+    const m_trouser     = engine3d_register_mesh(eng, mesh_trouser_leg(54, 0.49, 0.096, 0.084))
+    const m_boot_sh     = engine3d_register_mesh(eng, mesh_warrior_limb(55, 0.37, 0.086, 0.082, 0.066, 0.36))
+    const m_boot_ft     = engine3d_register_mesh(eng, mesh_war_boot_foot(56))
+    const m_neck        = engine3d_register_mesh(eng, mesh_warrior_limb(57, 0.12, 0.064, 0.064, 0.072, 0.50))
 
     // --- 1. Studio Floor ---
-    let e_floor = entity_spawn(eng.world, m_floor, mat_floor, 45.0)
+    const e_floor = entity_spawn(eng.world, m_floor, mat_floor, 45.0)
     entity_set_flags(eng.world, e_floor, ent_flag_visible())
 
     // --- 2. Root -> Hips ---
-    let e_root = spawn_bone(eng, -1,     m_sphere, 0.0, 0.00, 0.0)
-    let e_hips = spawn_bone(eng, e_root, m_sphere, 0.0, 0.96, 0.0)
+    const e_root = spawn_bone(eng, -1,     m_sphere, 0.0, 0.00, 0.0)
+    const e_hips = spawn_bone(eng, e_root, m_sphere, 0.0, 0.96, 0.0)
 
     // --- 3. Baggy Herringbone Trousers & Heavy Buckled Leather War-Boots ---
     // LEFT LEG
-    let e_l_thigh = spawn_bone(eng, e_hips,    m_sphere,  0.116,  0.00, 0.0)
-    let _lt_m     = spawn_part(eng, e_l_thigh, m_trouser, mat_trousers, 0.30, 0.0, -0.03, 0.0)
-    let e_l_knee  = spawn_bone(eng, e_l_thigh, m_sphere,  0.000, -0.44, 0.0)
-    let _lb_s     = spawn_part(eng, e_l_knee,  m_boot_sh, mat_leather,  0.26, 0.0, -0.04, 0.0)
-    let lb_cuff   = spawn_part(eng, e_l_knee,  m_cyl,     mat_leather_dark, 0.12, 0.0, -0.055, 0.0)
+    const e_l_thigh = spawn_bone(eng, e_hips,    m_sphere,  0.116,  0.00, 0.0)
+    const _lt_m     = spawn_part(eng, e_l_thigh, m_trouser, mat_trousers, 0.30, 0.0, -0.03, 0.0)
+    const e_l_knee  = spawn_bone(eng, e_l_thigh, m_sphere,  0.000, -0.44, 0.0)
+    const _lb_s     = spawn_part(eng, e_l_knee,  m_boot_sh, mat_leather,  0.26, 0.0, -0.04, 0.0)
+    const lb_cuff   = spawn_part(eng, e_l_knee,  m_cyl,     mat_leather_dark, 0.12, 0.0, -0.055, 0.0)
     entity_set_scale(eng.world, lb_cuff, 0.095, 0.055, 0.095)
     add_boot_buckle(eng, e_l_knee, m_cyl, m_box, mat_leather_dark, mat_bronze, -0.105, 0.091, 1.0)
     add_boot_buckle(eng, e_l_knee, m_cyl, m_box, mat_leather_dark, mat_bronze, -0.220, 0.086, 1.0)
     add_boot_buckle(eng, e_l_knee, m_cyl, m_box, mat_leather_dark, mat_bronze, -0.340, 0.075, 1.0)
-    let e_l_ankle = spawn_bone(eng, e_l_knee,  m_sphere,  0.000, -0.44, 0.0)
-    let _lb_f     = spawn_part(eng, e_l_ankle, m_boot_ft, mat_leather,  0.20, 0.0, -0.08, 0.0)
-    let lb_sole   = spawn_part(eng, e_l_ankle, m_box,     mat_sole,     0.15, 0.0, -0.070, 0.042)
+    const e_l_ankle = spawn_bone(eng, e_l_knee,  m_sphere,  0.000, -0.44, 0.0)
+    const _lb_f     = spawn_part(eng, e_l_ankle, m_boot_ft, mat_leather,  0.20, 0.0, -0.08, 0.0)
+    const lb_sole   = spawn_part(eng, e_l_ankle, m_box,     mat_sole,     0.15, 0.0, -0.070, 0.042)
     entity_set_scale(eng.world, lb_sole, 0.084, 0.020, 0.222)
 
     // RIGHT LEG
-    let e_r_thigh = spawn_bone(eng, e_hips,    m_sphere, -0.116,  0.00, 0.0)
-    let _rt_m     = spawn_part(eng, e_r_thigh, m_trouser, mat_trousers, 0.30, 0.0, -0.03, 0.0)
-    let e_r_knee  = spawn_bone(eng, e_r_thigh, m_sphere,  0.000, -0.44, 0.0)
-    let _rb_s     = spawn_part(eng, e_r_knee,  m_boot_sh, mat_leather,  0.26, 0.0, -0.04, 0.0)
-    let rb_cuff   = spawn_part(eng, e_r_knee,  m_cyl,     mat_leather_dark, 0.12, 0.0, -0.055, 0.0)
+    const e_r_thigh = spawn_bone(eng, e_hips,    m_sphere, -0.116,  0.00, 0.0)
+    const _rt_m     = spawn_part(eng, e_r_thigh, m_trouser, mat_trousers, 0.30, 0.0, -0.03, 0.0)
+    const e_r_knee  = spawn_bone(eng, e_r_thigh, m_sphere,  0.000, -0.44, 0.0)
+    const _rb_s     = spawn_part(eng, e_r_knee,  m_boot_sh, mat_leather,  0.26, 0.0, -0.04, 0.0)
+    const rb_cuff   = spawn_part(eng, e_r_knee,  m_cyl,     mat_leather_dark, 0.12, 0.0, -0.055, 0.0)
     entity_set_scale(eng.world, rb_cuff, 0.095, 0.055, 0.095)
     add_boot_buckle(eng, e_r_knee, m_cyl, m_box, mat_leather_dark, mat_bronze, -0.105, 0.091, -1.0)
     add_boot_buckle(eng, e_r_knee, m_cyl, m_box, mat_leather_dark, mat_bronze, -0.220, 0.086, -1.0)
     add_boot_buckle(eng, e_r_knee, m_cyl, m_box, mat_leather_dark, mat_bronze, -0.340, 0.075, -1.0)
-    let e_r_ankle = spawn_bone(eng, e_r_knee,  m_sphere,  0.000, -0.44, 0.0)
-    let _rb_f     = spawn_part(eng, e_r_ankle, m_boot_ft, mat_leather,  0.20, 0.0, -0.08, 0.0)
-    let rb_sole   = spawn_part(eng, e_r_ankle, m_box,     mat_sole,     0.15, 0.0, -0.070, 0.042)
+    const e_r_ankle = spawn_bone(eng, e_r_knee,  m_sphere,  0.000, -0.44, 0.0)
+    const _rb_f     = spawn_part(eng, e_r_ankle, m_boot_ft, mat_leather,  0.20, 0.0, -0.08, 0.0)
+    const rb_sole   = spawn_part(eng, e_r_ankle, m_box,     mat_sole,     0.15, 0.0, -0.070, 0.042)
     entity_set_scale(eng.world, rb_sole, 0.084, 0.020, 0.222)
 
     // --- 4. Heavy War-Belt, 4-Tier Forged Steel Tassets & Braided Nordic Tabards ---
-    let pelvis = spawn_part(eng, e_hips, m_cyl, mat_leather, 0.22, 0.0, -0.03, 0.0)
+    const pelvis = spawn_part(eng, e_hips, m_cyl, mat_leather, 0.22, 0.0, -0.03, 0.0)
     entity_set_scale(eng.world, pelvis, 0.172, 0.125, 0.146)
-    let belt   = spawn_part(eng, e_hips, m_cyl, mat_leather_dark, 0.22, 0.0, 0.045, 0.0)
+    const belt   = spawn_part(eng, e_hips, m_cyl, mat_leather_dark, 0.22, 0.0, 0.045, 0.0)
     entity_set_scale(eng.world, belt, 0.178, 0.068, 0.152)
-    let bkl_o  = spawn_part(eng, e_hips, m_box, mat_bronze, 0.08, 0.0, 0.045, 0.154)
+    const bkl_o  = spawn_part(eng, e_hips, m_box, mat_bronze, 0.08, 0.0, 0.045, 0.154)
     entity_set_scale(eng.world, bkl_o, 0.082, 0.076, 0.018)
-    let bkl_i  = spawn_part(eng, e_hips, m_box, mat_leather_dark, 0.06, 0.0, 0.045, 0.160)
+    const bkl_i  = spawn_part(eng, e_hips, m_box, mat_leather_dark, 0.06, 0.0, 0.045, 0.160)
     entity_set_scale(eng.world, bkl_i, 0.054, 0.048, 0.012)
-    let bkl_p  = spawn_part(eng, e_hips, m_box, mat_bronze, 0.04, 0.0, 0.045, 0.165)
+    const bkl_p  = spawn_part(eng, e_hips, m_box, mat_bronze, 0.04, 0.0, 0.045, 0.165)
     entity_set_scale(eng.world, bkl_p, 0.046, 0.010, 0.010)
 
     // 4-Tier Layered Forged Steel Tassets tucked cleanly under waist belt!
-    let e_tasset_l = spawn_bone(eng, e_hips, m_sphere, 0.0, 0.015, 0.0)
-    let _tl1 = spawn_part(eng, e_tasset_l, m_tas_l1, mat_steel,      0.26, 0.0, -0.01, 0.0)
-    let _tl2 = spawn_part(eng, e_tasset_l, m_tas_l2, mat_steel_dark, 0.26, 0.0, -0.10, 0.0)
-    let _tl3 = spawn_part(eng, e_tasset_l, m_tas_l3, mat_steel,      0.28, 0.0, -0.19, 0.0)
-    let _tl4 = spawn_part(eng, e_tasset_l, m_tas_l4, mat_steel_dark, 0.30, 0.0, -0.28, 0.0)
+    const e_tasset_l = spawn_bone(eng, e_hips, m_sphere, 0.0, 0.015, 0.0)
+    const _tl1 = spawn_part(eng, e_tasset_l, m_tas_l1, mat_steel,      0.26, 0.0, -0.01, 0.0)
+    const _tl2 = spawn_part(eng, e_tasset_l, m_tas_l2, mat_steel_dark, 0.26, 0.0, -0.10, 0.0)
+    const _tl3 = spawn_part(eng, e_tasset_l, m_tas_l3, mat_steel,      0.28, 0.0, -0.19, 0.0)
+    const _tl4 = spawn_part(eng, e_tasset_l, m_tas_l4, mat_steel_dark, 0.30, 0.0, -0.28, 0.0)
 
-    let e_tasset_r = spawn_bone(eng, e_hips, m_sphere, 0.0, 0.015, 0.0)
-    let _tr1 = spawn_part(eng, e_tasset_r, m_tas_r1, mat_steel,      0.26, 0.0, -0.01, 0.0)
-    let _tr2 = spawn_part(eng, e_tasset_r, m_tas_r2, mat_steel_dark, 0.26, 0.0, -0.10, 0.0)
-    let _tr3 = spawn_part(eng, e_tasset_r, m_tas_r3, mat_steel,      0.28, 0.0, -0.19, 0.0)
-    let _tr4 = spawn_part(eng, e_tasset_r, m_tas_r4, mat_steel_dark, 0.30, 0.0, -0.28, 0.0)
+    const e_tasset_r = spawn_bone(eng, e_hips, m_sphere, 0.0, 0.015, 0.0)
+    const _tr1 = spawn_part(eng, e_tasset_r, m_tas_r1, mat_steel,      0.26, 0.0, -0.01, 0.0)
+    const _tr2 = spawn_part(eng, e_tasset_r, m_tas_r2, mat_steel_dark, 0.26, 0.0, -0.10, 0.0)
+    const _tr3 = spawn_part(eng, e_tasset_r, m_tas_r3, mat_steel,      0.28, 0.0, -0.19, 0.0)
+    const _tr4 = spawn_part(eng, e_tasset_r, m_tas_r4, mat_steel_dark, 0.30, 0.0, -0.28, 0.0)
 
     // Front & Back Braided Nordic Tabards
-    let e_tabard_f = spawn_bone(eng, e_hips, m_sphere, 0.0, 0.01, 0.140)
-    let _tf_u      = spawn_part(eng, e_tabard_f, m_tabard_u, mat_tabard_dark, 0.34, 0.0,  0.00, -0.008)
-    let _tf_m      = spawn_part(eng, e_tabard_f, m_tabard_f, mat_tabard,      0.32, 0.0,  0.00,  0.008)
+    const e_tabard_f = spawn_bone(eng, e_hips, m_sphere, 0.0, 0.01, 0.140)
+    const _tf_u      = spawn_part(eng, e_tabard_f, m_tabard_u, mat_tabard_dark, 0.34, 0.0,  0.00, -0.008)
+    const _tf_m      = spawn_part(eng, e_tabard_f, m_tabard_f, mat_tabard,      0.32, 0.0,  0.00,  0.008)
 
-    let e_tabard_b = spawn_bone(eng, e_hips, m_sphere, 0.0, 0.01, -0.132)
+    const e_tabard_b = spawn_bone(eng, e_hips, m_sphere, 0.0, 0.01, -0.132)
     entity_set_euler(eng.world, e_tabard_b, 0.0, pi(), 0.0)
-    let _tb_u      = spawn_part(eng, e_tabard_b, m_tabard_u, mat_tabard_dark, 0.34, 0.0,  0.00, -0.008)
-    let _tb_m      = spawn_part(eng, e_tabard_b, m_tabard_f, mat_tabard,      0.32, 0.0,  0.00,  0.008)
+    const _tb_u      = spawn_part(eng, e_tabard_b, m_tabard_u, mat_tabard_dark, 0.34, 0.0,  0.00, -0.008)
+    const _tb_m      = spawn_part(eng, e_tabard_b, m_tabard_f, mat_tabard,      0.32, 0.0,  0.00,  0.008)
 
     // --- 5. Heroic Torso, Forged-Steel Cuirass, Bronze Sun Clasps, Chain & 240+ Instanced Wolf Fur ---
-    let e_torso = spawn_bone(eng, e_hips, m_sphere, 0.0, 0.06, 0.0)
-    let _cor    = spawn_part(eng, e_torso, m_corset,  mat_leather, 0.38, 0.0, 0.00, 0.0)
-    let _cuir   = spawn_part(eng, e_torso, m_cuirass, mat_steel,   0.36, 0.0, 0.01, 0.012)
+    const e_torso = spawn_bone(eng, e_hips, m_sphere, 0.0, 0.06, 0.0)
+    const _cor    = spawn_part(eng, e_torso, m_corset,  mat_leather, 0.38, 0.0, 0.00, 0.0)
+    const _cuir   = spawn_part(eng, e_torso, m_cuirass, mat_steel,   0.36, 0.0, 0.01, 0.012)
 
     // Embossed bronze sun-burst chest clasps + draping brass chain sitting cleanly ON TOP of cuirass!
-    let cl_l = spawn_part(eng, e_torso, m_clasp, mat_bronze, 0.06,  0.118, 0.415, 0.168)
+    const cl_l = spawn_part(eng, e_torso, m_clasp, mat_bronze, 0.06,  0.118, 0.415, 0.168)
     entity_set_euler(eng.world, cl_l, -0.18,  0.34, 0.0)
-    let cl_r = spawn_part(eng, e_torso, m_clasp, mat_bronze, 0.06, -0.118, 0.415, 0.168)
+    const cl_r = spawn_part(eng, e_torso, m_clasp, mat_bronze, 0.06, -0.118, 0.415, 0.168)
     entity_set_euler(eng.world, cl_r, -0.18, -0.34, 0.0)
-    let _chn = spawn_part(eng, e_torso, m_chain, mat_bronze, 0.18,  0.000, 0.410, 0.172)
+    const _chn = spawn_part(eng, e_torso, m_chain, mat_bronze, 0.18,  0.000, 0.410, 0.172)
 
     // Side Leather Flank Lacing X-Straps (visible on left & right ribs in Screenshot #2!)
-    let mut li = 0
+    let li = 0
     while li < 4 {
-        let ly = 0.09 + to_f64(li) * 0.055
-        let sl_a = spawn_part(eng, e_torso, m_box, mat_leather_dark, 0.05,  0.165, ly, 0.012)
+        const ly = 0.09 + to_f64(li) * 0.055
+        const sl_a = spawn_part(eng, e_torso, m_box, mat_leather_dark, 0.05,  0.165, ly, 0.012)
         entity_set_scale(eng.world, sl_a, 0.014, 0.052, 0.010); entity_set_euler(eng.world, sl_a,  0.65, 0.0, 0.0)
-        let sl_b = spawn_part(eng, e_torso, m_box, mat_leather_dark, 0.05,  0.165, ly, 0.012)
+        const sl_b = spawn_part(eng, e_torso, m_box, mat_leather_dark, 0.05,  0.165, ly, 0.012)
         entity_set_scale(eng.world, sl_b, 0.014, 0.052, 0.010); entity_set_euler(eng.world, sl_b, -0.65, 0.0, 0.0)
-        let sr_a = spawn_part(eng, e_torso, m_box, mat_leather_dark, 0.05, -0.165, ly, 0.012)
+        const sr_a = spawn_part(eng, e_torso, m_box, mat_leather_dark, 0.05, -0.165, ly, 0.012)
         entity_set_scale(eng.world, sr_a, 0.014, 0.052, 0.010); entity_set_euler(eng.world, sr_a,  0.65, 0.0, 0.0)
-        let sr_b = spawn_part(eng, e_torso, m_box, mat_leather_dark, 0.05, -0.165, ly, 0.012)
+        const sr_b = spawn_part(eng, e_torso, m_box, mat_leather_dark, 0.05, -0.165, ly, 0.012)
         entity_set_scale(eng.world, sr_b, 0.014, 0.052, 0.010); entity_set_euler(eng.world, sr_b, -0.65, 0.0, 0.0)
         li = li + 1
     }
 
     // Lush Wolf-Fur Mantle Base + 240+ Instanced Shaggy 3D Fur Tufts!
-    let _fur_b = spawn_part(eng, e_torso, m_fur_base, mat_fur_base, 0.45, 0.0, 0.0, 0.0)
+    const _fur_b = spawn_part(eng, e_torso, m_fur_base, mat_fur_base, 0.45, 0.0, 0.0, 0.0)
     build_wolf_fur_mantle(eng, e_torso, m_fur_tuft, mat_fur)
 
     // --- 6. Heroic Muscular Arms, 3-Tier Steel Pauldrons, Glowing Forearm Runes, Bracers & 5-Finger Hands ---
-    let f_ptr = mem_alloc(24 * 4)
+    const f_ptr = mem_alloc(24 * 4)
 
     // LEFT ARM (`e_l_shoulder` extends along `-Y`, rotated `+pi/2` on Z for TRUE T-Pose!)
-    let e_l_shoulder = spawn_bone(eng, e_torso,      m_sphere,  0.222,  0.415, 0.0)
+    const e_l_shoulder = spawn_bone(eng, e_torso,      m_sphere,  0.222,  0.415, 0.0)
     // 3 overlapping curved forged-steel pauldron lames attached to shoulder!
-    let pl1 = spawn_part(eng, e_l_shoulder, m_paul_l, mat_steel,      0.16, 0.0, -0.005, 0.0)
+    const pl1 = spawn_part(eng, e_l_shoulder, m_paul_l, mat_steel,      0.16, 0.0, -0.005, 0.0)
     entity_set_euler(eng.world, pl1, 0.0, 0.0, -pi() * 0.5)
-    let pl2 = spawn_part(eng, e_l_shoulder, m_paul_l, mat_steel_dark, 0.16, 0.0, -0.058, 0.0)
+    const pl2 = spawn_part(eng, e_l_shoulder, m_paul_l, mat_steel_dark, 0.16, 0.0, -0.058, 0.0)
     entity_set_euler(eng.world, pl2, 0.0, 0.0, -pi() * 0.5); entity_set_scale(eng.world, pl2, 0.94, 0.94, 0.94)
-    let pl3 = spawn_part(eng, e_l_shoulder, m_paul_l, mat_steel,      0.16, 0.0, -0.106, 0.0)
+    const pl3 = spawn_part(eng, e_l_shoulder, m_paul_l, mat_steel,      0.16, 0.0, -0.106, 0.0)
     entity_set_euler(eng.world, pl3, 0.0, 0.0, -pi() * 0.5); entity_set_scale(eng.world, pl3, 0.88, 0.88, 0.88)
 
-    let _ls_u = spawn_part(eng, e_l_shoulder, m_sleeve_u, mat_leather_dark, 0.16, 0.0, -0.02, 0.0)
-    let _lb_u = spawn_part(eng, e_l_shoulder, m_bicep,    mat_rune_skin,    0.20, 0.0,  0.00, 0.0)
+    const _ls_u = spawn_part(eng, e_l_shoulder, m_sleeve_u, mat_leather_dark, 0.16, 0.0, -0.02, 0.0)
+    const _lb_u = spawn_part(eng, e_l_shoulder, m_bicep,    mat_rune_skin,    0.20, 0.0,  0.00, 0.0)
 
-    let e_l_elbow = spawn_bone(eng, e_l_shoulder, m_sphere, 0.0, -0.285, 0.0)
-    let _lf_r     = spawn_part(eng, e_l_elbow, m_forearm, mat_rune_skin,    0.16, 0.0,  0.00, 0.0)
-    let _lf_br    = spawn_part(eng, e_l_elbow, m_bracer,  mat_leather_dark, 0.16, 0.0, -0.115, 0.0)
+    const e_l_elbow = spawn_bone(eng, e_l_shoulder, m_sphere, 0.0, -0.285, 0.0)
+    const _lf_r     = spawn_part(eng, e_l_elbow, m_forearm, mat_rune_skin,    0.16, 0.0,  0.00, 0.0)
+    const _lf_br    = spawn_part(eng, e_l_elbow, m_bracer,  mat_leather_dark, 0.16, 0.0, -0.115, 0.0)
     add_bracer_buckle(eng, e_l_elbow, m_cyl, m_box, mat_leather, mat_bronze, -0.155, 0.057)
     add_bracer_buckle(eng, e_l_elbow, m_cyl, m_box, mat_leather, mat_bronze, -0.225, 0.050)
 
-    let e_l_hand = spawn_bone(eng, e_l_elbow, m_sphere, 0.0, -0.275, 0.0)
-    let _lp_m    = spawn_part(eng, e_l_hand, m_palm_l, mat_glove, 0.08, 0.0, 0.0, 0.0)
+    const e_l_hand = spawn_bone(eng, e_l_elbow, m_sphere, 0.0, -0.275, 0.0)
+    const _lp_m    = spawn_part(eng, e_l_hand, m_palm_l, mat_glove, 0.08, 0.0, 0.0, 0.0)
     build_finger(eng, e_l_hand, m_thumb_p, m_thumb_d, mat_skin, -0.036, -0.032,  0.014, 0.032, f_ptr, 0)
     build_finger(eng, e_l_hand, m_fing_p,  m_fing_d,  mat_skin, -0.028, -0.086,  0.004, 0.036, f_ptr, 1)
     build_finger(eng, e_l_hand, m_fing_p,  m_fing_d,  mat_skin, -0.009, -0.091,  0.002, 0.038, f_ptr, 2)
@@ -394,25 +394,25 @@ export fn warrior_rig_build(eng: Engine3D) -> WarriorRig {
     build_finger(eng, e_l_hand, m_fing_p,  m_fing_d,  mat_skin,  0.028, -0.082, -0.002, 0.030, f_ptr, 4)
 
     // RIGHT ARM (`e_r_shoulder` extends along `-Y`, rotated `-pi/2` on Z for TRUE T-Pose!)
-    let e_r_shoulder = spawn_bone(eng, e_torso,      m_sphere, -0.222,  0.415, 0.0)
-    let pr1 = spawn_part(eng, e_r_shoulder, m_paul_r, mat_steel,      0.16, 0.0, -0.005, 0.0)
+    const e_r_shoulder = spawn_bone(eng, e_torso,      m_sphere, -0.222,  0.415, 0.0)
+    const pr1 = spawn_part(eng, e_r_shoulder, m_paul_r, mat_steel,      0.16, 0.0, -0.005, 0.0)
     entity_set_euler(eng.world, pr1, 0.0, 0.0,  pi() * 0.5)
-    let pr2 = spawn_part(eng, e_r_shoulder, m_paul_r, mat_steel_dark, 0.16, 0.0, -0.058, 0.0)
+    const pr2 = spawn_part(eng, e_r_shoulder, m_paul_r, mat_steel_dark, 0.16, 0.0, -0.058, 0.0)
     entity_set_euler(eng.world, pr2, 0.0, 0.0,  pi() * 0.5); entity_set_scale(eng.world, pr2, 0.94, 0.94, 0.94)
-    let pr3 = spawn_part(eng, e_r_shoulder, m_paul_r, mat_steel,      0.16, 0.0, -0.106, 0.0)
+    const pr3 = spawn_part(eng, e_r_shoulder, m_paul_r, mat_steel,      0.16, 0.0, -0.106, 0.0)
     entity_set_euler(eng.world, pr3, 0.0, 0.0,  pi() * 0.5); entity_set_scale(eng.world, pr3, 0.88, 0.88, 0.88)
 
-    let _rs_u = spawn_part(eng, e_r_shoulder, m_sleeve_u, mat_leather_dark, 0.16, 0.0, -0.02, 0.0)
-    let _rb_u = spawn_part(eng, e_r_shoulder, m_bicep,    mat_rune_skin,    0.20, 0.0,  0.00, 0.0)
+    const _rs_u = spawn_part(eng, e_r_shoulder, m_sleeve_u, mat_leather_dark, 0.16, 0.0, -0.02, 0.0)
+    const _rb_u = spawn_part(eng, e_r_shoulder, m_bicep,    mat_rune_skin,    0.20, 0.0,  0.00, 0.0)
 
-    let e_r_elbow = spawn_bone(eng, e_r_shoulder, m_sphere, 0.0, -0.285, 0.0)
-    let _rf_r     = spawn_part(eng, e_r_elbow, m_forearm, mat_rune_skin,    0.16, 0.0,  0.00, 0.0)
-    let _rf_br    = spawn_part(eng, e_r_elbow, m_bracer,  mat_leather_dark, 0.16, 0.0, -0.115, 0.0)
+    const e_r_elbow = spawn_bone(eng, e_r_shoulder, m_sphere, 0.0, -0.285, 0.0)
+    const _rf_r     = spawn_part(eng, e_r_elbow, m_forearm, mat_rune_skin,    0.16, 0.0,  0.00, 0.0)
+    const _rf_br    = spawn_part(eng, e_r_elbow, m_bracer,  mat_leather_dark, 0.16, 0.0, -0.115, 0.0)
     add_bracer_buckle(eng, e_r_elbow, m_cyl, m_box, mat_leather, mat_bronze, -0.155, 0.057)
     add_bracer_buckle(eng, e_r_elbow, m_cyl, m_box, mat_leather, mat_bronze, -0.225, 0.050)
 
-    let e_r_hand = spawn_bone(eng, e_r_elbow, m_sphere, 0.0, -0.275, 0.0)
-    let _rp_m    = spawn_part(eng, e_r_hand, m_palm_r, mat_glove, 0.08, 0.0, 0.0, 0.0)
+    const e_r_hand = spawn_bone(eng, e_r_elbow, m_sphere, 0.0, -0.275, 0.0)
+    const _rp_m    = spawn_part(eng, e_r_hand, m_palm_r, mat_glove, 0.08, 0.0, 0.0, 0.0)
     build_finger(eng, e_r_hand, m_thumb_p, m_thumb_d, mat_skin,  0.036, -0.032,  0.014, 0.032, f_ptr, 5)
     build_finger(eng, e_r_hand, m_fing_p,  m_fing_d,  mat_skin,  0.028, -0.086,  0.004, 0.036, f_ptr, 6)
     build_finger(eng, e_r_hand, m_fing_p,  m_fing_d,  mat_skin,  0.009, -0.091,  0.002, 0.038, f_ptr, 7)
@@ -420,58 +420,58 @@ export fn warrior_rig_build(eng: Engine3D) -> WarriorRig {
     build_finger(eng, e_r_hand, m_fing_p,  m_fing_d,  mat_skin, -0.028, -0.082, -0.002, 0.030, f_ptr, 9)
 
     // --- 7. Muscular Short Heroic Neck, Sculpted Masculine Head, Ram Horns, Hair, Full Beard & Braided Goatee ---
-    let e_neck = spawn_bone(eng, e_torso, m_sphere, 0.0, 0.515, 0.0)
-    let _nk_m  = spawn_part(eng, e_neck,  m_neck,   mat_skin, 0.12, 0.0, 0.05, 0.0)
+    const e_neck = spawn_bone(eng, e_torso, m_sphere, 0.0, 0.515, 0.0)
+    const _nk_m  = spawn_part(eng, e_neck,  m_neck,   mat_skin, 0.12, 0.0, 0.05, 0.0)
 
-    let e_head = spawn_bone(eng, e_neck, m_sphere, 0.0, 0.105, 0.008)
-    let _hd_m  = spawn_part(eng, e_head, m_head,  mat_skin,  0.16, 0.0, 0.0, 0.0)
-    let _hr_m  = spawn_part(eng, e_head, m_hair,  mat_hair,  0.20, 0.0, 0.0, 0.0)
-    let _bd_m  = spawn_part(eng, e_head, m_beard, mat_beard, 0.14, 0.0, 0.0, 0.002)
+    const e_head = spawn_bone(eng, e_neck, m_sphere, 0.0, 0.105, 0.008)
+    const _hd_m  = spawn_part(eng, e_head, m_head,  mat_skin,  0.16, 0.0, 0.0, 0.0)
+    const _hr_m  = spawn_part(eng, e_head, m_hair,  mat_hair,  0.20, 0.0, 0.0, 0.0)
+    const _bd_m  = spawn_part(eng, e_head, m_beard, mat_beard, 0.14, 0.0, 0.0, 0.002)
 
     // Sculpted mustache framing masculine mouth + lip shade (seated cleanly on front lip plane!)
-    let _mst = spawn_part(eng, e_head, m_mustache, mat_beard, 0.05, 0.0, -0.046, 0.102)
-    let lip  = spawn_part(eng, e_head, m_eye_sc,   mat_lip,   0.03, 0.0, -0.062, 0.099)
+    const _mst = spawn_part(eng, e_head, m_mustache, mat_beard, 0.05, 0.0, -0.046, 0.102)
+    const lip  = spawn_part(eng, e_head, m_eye_sc,   mat_lip,   0.03, 0.0, -0.062, 0.099)
     entity_set_scale(eng.world, lip, 1.30, 0.65, 1.0)
 
     // Articulated Viking Chin Beard Braid + Silver Iron Ring Clasp hanging clearly in front of throat!
-    let e_braid  = spawn_bone(eng, e_head,  m_sphere, 0.0, -0.106, 0.088)
-    let _br_m    = spawn_part(eng, e_braid, m_braid,  mat_beard,  0.14, 0.0, 0.0, 0.0)
-    let br_cuff  = spawn_part(eng, e_braid, m_cyl,    mat_silver, 0.03, 0.0, -0.096, -0.004)
+    const e_braid  = spawn_bone(eng, e_head,  m_sphere, 0.0, -0.106, 0.088)
+    const _br_m    = spawn_part(eng, e_braid, m_braid,  mat_beard,  0.14, 0.0, 0.0, 0.0)
+    const br_cuff  = spawn_part(eng, e_braid, m_cyl,    mat_silver, 0.03, 0.0, -0.096, -0.004)
     entity_set_scale(eng.world, br_cuff, 0.0135, 0.022, 0.0135)
 
     // Iconic Spiraling Ridged Ram Horns (seated tightly into temples!) + Tucked Male Human Ears!
-    let _h_l = spawn_part(eng, e_head, m_horn_l, mat_horn, 0.24,  0.048, 0.052, 0.024)
-    let _h_r = spawn_part(eng, e_head, m_horn_r, mat_horn, 0.24, -0.048, 0.052, 0.024)
-    let _e_l = spawn_part(eng, e_head, m_ear_l,  mat_skin, 0.06,  0.086, -0.010, -0.010)
-    let _e_r = spawn_part(eng, e_head, m_ear_r,  mat_skin, 0.06, -0.086, -0.010, -0.010)
+    const _h_l = spawn_part(eng, e_head, m_horn_l, mat_horn, 0.24,  0.048, 0.052, 0.024)
+    const _h_r = spawn_part(eng, e_head, m_horn_r, mat_horn, 0.24, -0.048, 0.052, 0.024)
+    const _e_l = spawn_part(eng, e_head, m_ear_l,  mat_skin, 0.06,  0.086, -0.010, -0.010)
+    const _e_r = spawn_part(eng, e_head, m_ear_r,  mat_skin, 0.06, -0.086, -0.010, -0.010)
 
     // Deep-Set Fierce Hazel-Amber Eyes + Low Furrowed Masculine Brows (heroic brooding gaze!)
-    let e_eye_l = spawn_bone(eng, e_head, m_sphere,  0.031, 0.004, 0.096)
+    const e_eye_l = spawn_bone(eng, e_head, m_sphere,  0.031, 0.004, 0.096)
     entity_set_euler(eng.world, e_eye_l, 0.02,  0.22, 0.0)
-    let _sc_l = spawn_vis(eng, e_eye_l, m_eye_sc, mat_sclera,     0.02, 0.000, 0.000, 0.0000, ent_flag_visible())
-    let _rg_l = spawn_vis(eng, e_eye_l, m_eye_rg, mat_iris_ring,  0.02, 0.000, 0.000, 0.0010, ent_flag_visible())
-    let _ir_l = spawn_vis(eng, e_eye_l, m_eye_ir, mat_iris_hazel, 0.02, 0.000, 0.000, 0.0018, ent_flag_visible())
-    let _pu_l = spawn_vis(eng, e_eye_l, m_eye_pu, mat_pupil,      0.02, 0.000, 0.000, 0.0024, ent_flag_visible())
-    let _sp_l = spawn_vis(eng, e_eye_l, m_eye_sp, mat_spec_eye,   0.02, -0.0020, 0.0020, 0.0032, ent_flag_visible())
-    let _ls_l = spawn_vis(eng, e_eye_l, m_lash,   mat_beard,      0.02, 0.000, 0.0048, 0.0030, ent_flag_visible())
+    const _sc_l = spawn_vis(eng, e_eye_l, m_eye_sc, mat_sclera,     0.02, 0.000, 0.000, 0.0000, ent_flag_visible())
+    const _rg_l = spawn_vis(eng, e_eye_l, m_eye_rg, mat_iris_ring,  0.02, 0.000, 0.000, 0.0010, ent_flag_visible())
+    const _ir_l = spawn_vis(eng, e_eye_l, m_eye_ir, mat_iris_hazel, 0.02, 0.000, 0.000, 0.0018, ent_flag_visible())
+    const _pu_l = spawn_vis(eng, e_eye_l, m_eye_pu, mat_pupil,      0.02, 0.000, 0.000, 0.0024, ent_flag_visible())
+    const _sp_l = spawn_vis(eng, e_eye_l, m_eye_sp, mat_spec_eye,   0.02, -0.0020, 0.0020, 0.0032, ent_flag_visible())
+    const _ls_l = spawn_vis(eng, e_eye_l, m_lash,   mat_beard,      0.02, 0.000, 0.0048, 0.0030, ent_flag_visible())
 
-    let e_eye_r = spawn_bone(eng, e_head, m_sphere, -0.031, 0.004, 0.096)
+    const e_eye_r = spawn_bone(eng, e_head, m_sphere, -0.031, 0.004, 0.096)
     entity_set_euler(eng.world, e_eye_r, 0.02, -0.22, 0.0)
-    let _sc_r = spawn_vis(eng, e_eye_r, m_eye_sc, mat_sclera,     0.02, 0.000, 0.000, 0.0000, ent_flag_visible())
-    let _rg_r = spawn_vis(eng, e_eye_r, m_eye_rg, mat_iris_ring,  0.02, 0.000, 0.000, 0.0010, ent_flag_visible())
-    let _ir_r = spawn_vis(eng, e_eye_r, m_eye_ir, mat_iris_hazel, 0.02, 0.000, 0.000, 0.0018, ent_flag_visible())
-    let _pu_r = spawn_vis(eng, e_eye_r, m_eye_pu, mat_pupil,      0.02, 0.000, 0.000, 0.0024, ent_flag_visible())
-    let _sp_r = spawn_vis(eng, e_eye_r, m_eye_sp, mat_spec_eye,   0.02, -0.0020, 0.0020, 0.0032, ent_flag_visible())
-    let _ls_r = spawn_vis(eng, e_eye_r, m_lash,   mat_beard,      0.02, 0.000, 0.0048, 0.0030, ent_flag_visible())
+    const _sc_r = spawn_vis(eng, e_eye_r, m_eye_sc, mat_sclera,     0.02, 0.000, 0.000, 0.0000, ent_flag_visible())
+    const _rg_r = spawn_vis(eng, e_eye_r, m_eye_rg, mat_iris_ring,  0.02, 0.000, 0.000, 0.0010, ent_flag_visible())
+    const _ir_r = spawn_vis(eng, e_eye_r, m_eye_ir, mat_iris_hazel, 0.02, 0.000, 0.000, 0.0018, ent_flag_visible())
+    const _pu_r = spawn_vis(eng, e_eye_r, m_eye_pu, mat_pupil,      0.02, 0.000, 0.000, 0.0024, ent_flag_visible())
+    const _sp_r = spawn_vis(eng, e_eye_r, m_eye_sp, mat_spec_eye,   0.02, -0.0020, 0.0020, 0.0032, ent_flag_visible())
+    const _ls_r = spawn_vis(eng, e_eye_r, m_lash,   mat_beard,      0.02, 0.000, 0.0048, 0.0030, ent_flag_visible())
 
     // Thick Low Furrowed Masculine Eyebrows angled down inward for fierce Viking expression!
-    let br_l = spawn_part(eng, e_head, m_brow, mat_beard, 0.04,  0.032, 0.0155, 0.106)
+    const br_l = spawn_part(eng, e_head, m_brow, mat_beard, 0.04,  0.032, 0.0155, 0.106)
     entity_set_euler(eng.world, br_l, 0.0,  0.22,  0.14)
-    let br_r = spawn_part(eng, e_head, m_brow, mat_beard, 0.04, -0.032, 0.0155, 0.106)
+    const br_r = spawn_part(eng, e_head, m_brow, mat_beard, 0.04, -0.032, 0.0155, 0.106)
     entity_set_euler(eng.world, br_r, 0.0, -0.22, -0.14)
 
     // Store bone & material handles
-    let b = mem_alloc(30 * 4)
+    const b = mem_alloc(30 * 4)
     store_i32_at(b, 0, e_root);       store_i32_at(b, 1, e_hips);       store_i32_at(b, 2, e_torso)
     store_i32_at(b, 3, e_neck);       store_i32_at(b, 4, e_head);       store_i32_at(b, 5, e_braid)
     store_i32_at(b, 6, e_l_thigh);    store_i32_at(b, 7, e_l_knee);     store_i32_at(b, 8, e_l_ankle)
@@ -487,26 +487,26 @@ export fn warrior_rig_build(eng: Engine3D) -> WarriorRig {
     return WarriorRig { bones_ptr: b, fingers_ptr: f_ptr }
 }
 
-export fn warrior_set_hand_pose(
+export function warrior_set_hand_pose(
     eng: Engine3D, rig: WarriorRig, is_right: bool,
     thumb_c: f64, idx_c: f64, mid_c: f64, ring_c: f64, pky_c: f64, splay: f64
 ) {
-    let base = if is_right { 5 } else { 0 }
-    let sgn = if is_right { -1.0 } else { 1.0 }
-    let tp = load_i32_at(rig.fingers_ptr, (base + 0) * 2 + 0)
-    let td = load_i32_at(rig.fingers_ptr, (base + 0) * 2 + 1)
+    const base = if is_right { 5 } else { 0 }
+    const sgn = if is_right { -1.0 } else { 1.0 }
+    const tp = load_i32_at(rig.fingers_ptr, (base + 0) * 2 + 0)
+    const td = load_i32_at(rig.fingers_ptr, (base + 0) * 2 + 1)
     entity_set_euler(eng.world, tp, -0.12 - thumb_c * 0.72, -sgn * (0.28 + thumb_c * 0.45), -sgn * (0.48 - thumb_c * 0.25))
     entity_set_euler(eng.world, td, -0.08 - thumb_c * 0.78, 0.0, 0.0)
 
-    let ip = load_i32_at(rig.fingers_ptr, (base + 1) * 2 + 0); let id = load_i32_at(rig.fingers_ptr, (base + 1) * 2 + 1)
+    const ip = load_i32_at(rig.fingers_ptr, (base + 1) * 2 + 0); const id = load_i32_at(rig.fingers_ptr, (base + 1) * 2 + 1)
     entity_set_euler(eng.world, ip, -idx_c, 0.0, -sgn * splay * 0.14); entity_set_euler(eng.world, id, -idx_c * 0.85, 0.0, 0.0)
 
-    let mp = load_i32_at(rig.fingers_ptr, (base + 2) * 2 + 0); let md = load_i32_at(rig.fingers_ptr, (base + 2) * 2 + 1)
+    const mp = load_i32_at(rig.fingers_ptr, (base + 2) * 2 + 0); const md = load_i32_at(rig.fingers_ptr, (base + 2) * 2 + 1)
     entity_set_euler(eng.world, mp, -mid_c, 0.0, -sgn * splay * 0.04); entity_set_euler(eng.world, md, -mid_c * 0.88, 0.0, 0.0)
 
-    let rp = load_i32_at(rig.fingers_ptr, (base + 3) * 2 + 0); let rd = load_i32_at(rig.fingers_ptr, (base + 3) * 2 + 1)
+    const rp = load_i32_at(rig.fingers_ptr, (base + 3) * 2 + 0); const rd = load_i32_at(rig.fingers_ptr, (base + 3) * 2 + 1)
     entity_set_euler(eng.world, rp, -ring_c, 0.0, sgn * splay * 0.05); entity_set_euler(eng.world, rd, -ring_c * 0.90, 0.0, 0.0)
 
-    let pp = load_i32_at(rig.fingers_ptr, (base + 4) * 2 + 0); let pd = load_i32_at(rig.fingers_ptr, (base + 4) * 2 + 1)
+    const pp = load_i32_at(rig.fingers_ptr, (base + 4) * 2 + 0); const pd = load_i32_at(rig.fingers_ptr, (base + 4) * 2 + 1)
     entity_set_euler(eng.world, pp, -pky_c, 0.0, sgn * splay * 0.14); entity_set_euler(eng.world, pd, -pky_c * 0.92, 0.0, 0.0)
 }

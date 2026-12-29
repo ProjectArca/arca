@@ -3,12 +3,12 @@
 import { info, warn, failure, debug, info_json, warn_json, error_json } from "std/log"
 import { upper } from "std/string"
 
-export fn format_line(level: string, msg: string) -> string {
+export function format_line(level: string, msg: string): string {
     return `[${upper(level)}] ${msg}`
 }
 
-export fn level_rank(level: string) -> i64 {
-    let l = upper(level)
+export function level_rank(level: string): i64 {
+    const l = upper(level)
     if l == "DEBUG" { return 0 }
     if l == "INFO" { return 1 }
     if l == "WARN" || l == "WARNING" { return 2 }
@@ -16,15 +16,15 @@ export fn level_rank(level: string) -> i64 {
     return 1
 }
 
-export fn should_log(configured_level: string, msg_level: string) -> bool {
+export function should_log(configured_level: string, msg_level: string): bool {
     return level_rank(msg_level) >= level_rank(configured_level)
 }
 
-export fn log_debug(msg: string) needs { Stdio } { debug(msg) }
-export fn log_info(msg: string) needs { Stdio } { info(msg) }
-export fn log_warn(msg: string) needs { Stdio } { warn(msg) }
-export fn log_error(msg: string) needs { Stdio } { failure(msg) }
+export function log_debug(msg: string) needs { Stdio } { debug(msg) }
+export function log_info(msg: string) needs { Stdio } { info(msg) }
+export function log_warn(msg: string) needs { Stdio } { warn(msg) }
+export function log_error(msg: string) needs { Stdio } { failure(msg) }
 
-export fn log_info_json(msg: string, fields_json: string) needs { Stdio } { info_json(msg, fields_json) }
-export fn log_warn_json(msg: string, fields_json: string) needs { Stdio } { warn_json(msg, fields_json) }
-export fn log_error_json(msg: string, fields_json: string) needs { Stdio } { error_json(msg, fields_json) }
+export function log_info_json(msg: string, fields_json: string) needs { Stdio } { info_json(msg, fields_json) }
+export function log_warn_json(msg: string, fields_json: string) needs { Stdio } { warn_json(msg, fields_json) }
+export function log_error_json(msg: string, fields_json: string) needs { Stdio } { error_json(msg, fields_json) }

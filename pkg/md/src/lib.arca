@@ -3,42 +3,42 @@
 import { len, sub, find, find_from, split, split_count, starts_with, trim, replace } from "std/string"
 
 /// Format a level-1 Markdown heading.
-export fn h1(text: string) -> string {
+export function h1(text: string): string {
     return `# ${text}`
 }
 
-export fn h2(text: string) -> string {
+export function h2(text: string): string {
     return `## ${text}`
 }
 
-export fn h3(text: string) -> string {
+export function h3(text: string): string {
     return `### ${text}`
 }
 
 /// Format a Markdown hyperlink `[label](url)`.
-export fn link(label: string, url: string) -> string {
+export function link(label: string, url: string): string {
     return `[${label}](${url})`
 }
 
-export fn code_block(lang: string, body: string) -> string {
+export function code_block(lang: string, body: string): string {
     return "```" + lang + "\n" + body + "\n```"
 }
 
-fn escape_html(s: string) -> string {
-    let a = replace(s, "&", "&amp;")
-    let b = replace(a, "<", "&lt;")
+function escape_html(s: string): string {
+    const a = replace(s, "&", "&amp;")
+    const b = replace(a, "<", "&lt;")
     return replace(b, ">", "&gt;")
 }
 
 /// Render inline Markdown (`code`, `**bold**`, `*italic*`, `[label](url)`) to HTML.
-export fn render_inline(src: string) -> string {
-    let n = len(src)
-    let mut out = ""
-    let mut i = 0
+export function render_inline(src: string): string {
+    const n = len(src)
+    let out = ""
+    let i = 0
     while i < n {
-        let ch = sub(src, i, i + 1)
+        const ch = sub(src, i, i + 1)
         if ch == "`" {
-            let end = find_from(src, "`", i + 1)
+            const end = find_from(src, "`", i + 1)
             if end > i {
                 out = out + "<code>" + escape_html(sub(src, i + 1, end)) + "</code>"
                 i = end + 1
@@ -46,7 +46,7 @@ export fn render_inline(src: string) -> string {
             }
         }
         if ch == "*" && i + 1 < n && sub(src, i + 1, i + 2) == "*" {
-            let end = find_from(src, "**", i + 2)
+            const end = find_from(src, "**", i + 2)
             if end > i + 1 {
                 out = out + "<strong>" + escape_html(sub(src, i + 2, end)) + "</strong>"
                 i = end + 2
@@ -54,7 +54,7 @@ export fn render_inline(src: string) -> string {
             }
         }
         if ch == "*" {
-            let end = find_from(src, "*", i + 1)
+            const end = find_from(src, "*", i + 1)
             if end > i {
                 out = out + "<em>" + escape_html(sub(src, i + 1, end)) + "</em>"
                 i = end + 1
@@ -62,12 +62,12 @@ export fn render_inline(src: string) -> string {
             }
         }
         if ch == "[" {
-            let mid = find_from(src, "](", i + 1)
+            const mid = find_from(src, "](", i + 1)
             if mid > i {
-                let end = find_from(src, ")", mid + 2)
+                const end = find_from(src, ")", mid + 2)
                 if end > mid {
-                    let lbl = escape_html(sub(src, i + 1, mid))
-                    let url = escape_html(sub(src, mid + 2, end))
+                    const lbl = escape_html(sub(src, i + 1, mid))
+                    const url = escape_html(sub(src, mid + 2, end))
                     out = out + `<a href="${url}">${lbl}</a>`
                     i = end + 1
                     continue
@@ -81,19 +81,19 @@ export fn render_inline(src: string) -> string {
 }
 
 /// Render a Markdown document into HTML blocks.
-export fn to_html(doc: string) -> string {
-    let n = split_count(doc, "\n")
-    let mut out = ""
-    let mut in_code = false
-    let mut in_list = false
-    let mut i = 0
+export function to_html(doc: string): string {
+    const n = split_count(doc, "\n")
+    let out = ""
+    let in_code = false
+    let in_list = false
+    let i = 0
     while i < n {
-        let raw = split(doc, "\n", i)
-        let t = trim(raw)
+        const raw = split(doc, "\n", i)
+        const t = trim(raw)
         if starts_with(t, "```") {
             if in_list { out = out + "</ul>\n"; in_list = false }
             if !in_code {
-                let lang = trim(sub(t, 3, len(t)))
+                const lang = trim(sub(t, 3, len(t)))
                 if len(lang) > 0 {
                     out = out + `<pre><code class="lang-${escape_html(lang)}">`
                 } else {
@@ -144,9 +144,9 @@ export fn to_html(doc: string) -> string {
     return out
 }
 
-export fn heading_level(line: string) -> i64 {
-    let t = trim(line)
-    let mut lvl = 0
+export function heading_level(line: string): i64 {
+    const t = trim(line)
+    let lvl = 0
     while lvl < len(t) && lvl < 6 && sub(t, lvl, lvl + 1) == "#" {
         lvl = lvl + 1
     }

@@ -1,0 +1,132 @@
+{
+  "arca_c": {
+    "sieve": {
+      "unstripped": 33952,
+      "stripped": 33808
+    },
+    "heapsort": {
+      "unstripped": 33920,
+      "stripped": 33776
+    },
+    "queens": {
+      "unstripped": 33696,
+      "stripped": 33648
+    },
+    "collatz": {
+      "unstripped": 33648,
+      "stripped": 33632
+    },
+    "matrix": {
+      "unstripped": 33968,
+      "stripped": 33824
+    },
+    "mandel": {
+      "unstripped": 33648,
+      "stripped": 33632
+    }
+  },
+  "arca_cl": {
+    "sieve": {
+      "unstripped": 34016,
+      "stripped": 33840
+    },
+    "heapsort": {
+      "unstripped": 33936,
+      "stripped": 33776
+    },
+    "queens": {
+      "unstripped": 33696,
+      "stripped": 33648
+    },
+    "collatz": {
+      "unstripped": 33648,
+      "stripped": 33632
+    },
+    "matrix": {
+      "unstripped": 34016,
+      "stripped": 33840
+    },
+    "mandel": {
+      "unstripped": 33648,
+      "stripped": 33632
+    }
+  },
+  "rust": {
+    "sieve": {
+      "unstripped": 35672,
+      "stripped": 34072
+    },
+    "heapsort": {
+      "unstripped": 35680,
+      "stripped": 34080
+    },
+    "queens": {
+      "unstripped": 33704,
+      "stripped": 33624
+    },
+    "collatz": {
+      "unstripped": 33664,
+      "stripped": 33648
+    },
+    "matrix": {
+      "unstripped": 33688,
+      "stripped": 33656
+    },
+    "mandel": {
+      "unstripped": 33640,
+      "stripped": 33624
+    }
+  },
+  "blood": {
+    "sieve": {
+      "unstripped": 53864,
+      "stripped": 50744
+    },
+    "heapsort": {
+      "unstripped": 54256,
+      "stripped": 50768
+    },
+    "queens": {
+      "unstripped": 50800,
+      "stripped": 50272
+    },
+    "collatz": {
+      "unstripped": 50512,
+      "stripped": 50224
+    },
+    "matrix": {
+      "unstripped": 50752,
+      "stripped": 50304
+    },
+    "mandel": {
+      "unstripped": 50720,
+      "stripped": 50272
+    }
+  },
+  "go": {
+    "sieve": {
+      "unstripped": 1408072,
+      "stripped": 1212840
+    },
+    "heapsort": {
+      "unstripped": 1408072,
+      "stripped": 1212856
+    },
+    "queens": {
+      "unstripped": 1408072,
+      "stripped": 1212856
+    },
+    "collatz": {
+      "unstripped": 1408072,
+      "stripped": 1212856
+    },
+    "matrix": {
+      "unstripped": 1408072,
+      "stripped": 1212856
+    },
+    "mandel": {
+      "unstripped": 1408072,
+      "stripped": 1212856
+    }
+  }
+}

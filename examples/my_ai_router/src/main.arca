@@ -1,15 +1,15 @@
 // MyAiRouter Vertical Slice (Fase 1): Real HTTP + SSE Token Streaming + Per-Request Arena
 
-extern fn ai_router_serve_sse(port: i32) -> i32
+extern function ai_router_serve_sse(port: i32): i32
 
-fn validate_port(port: i64) -> i64 ! string {
+function validate_port(port: i64): i64 ! string {
     if port <= 0 {
         return "invalid port";
     }
     return port;
 }
 
-fn main() {
-    let _p = validate_port(18081);
+function main() {
+    const _p = validate_port(18081);
     ai_router_serve_sse(18081);
 }

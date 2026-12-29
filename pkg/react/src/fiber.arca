@@ -6,16 +6,16 @@
 import { HeapList, HeapMap, rt_slot_get, rt_slot_set } from "std/cell"
 import { Element, el_arena_reset, el_get, el_count, noop } from "./element"
 
-fn slot_dirty() -> i64 { return 12 }
-fn slot_cur_fiber() -> i64 { return 13 }
-fn slot_hook_cursor() -> i64 { return 14 }
-fn slot_fibers() -> i64 { return 15 }
-fn slot_fiber_map() -> i64 { return 16 }
-fn slot_pending_effects() -> i64 { return 17 }
-fn slot_render_gen() -> i64 { return 18 }
-fn slot_fiber_stack() -> i64 { return 19 }
-fn slot_cursor_stack() -> i64 { return 20 }
-fn slot_effect_records() -> i64 { return 21 }
+function slot_dirty(): i64 { return 12 }
+function slot_cur_fiber(): i64 { return 13 }
+function slot_hook_cursor(): i64 { return 14 }
+function slot_fibers(): i64 { return 15 }
+function slot_fiber_map(): i64 { return 16 }
+function slot_pending_effects(): i64 { return 17 }
+function slot_render_gen(): i64 { return 18 }
+function slot_fiber_stack(): i64 { return 19 }
+function slot_cursor_stack(): i64 { return 20 }
+function slot_effect_records(): i64 { return 21 }
 
 export struct FiberRecord {
     id: i64,
@@ -37,106 +37,106 @@ export struct PendingEffect {
     run: () -> (() -> void)
 }
 
-fn ensure_fibers() -> HeapList<FiberRecord> {
-    let h = rt_slot_get(slot_fibers())
+function ensure_fibers(): HeapList<FiberRecord> {
+    const h = rt_slot_get(slot_fibers())
     if h != 0 {
         return HeapList<FiberRecord>.from_handle(h)
     }
-    let list = HeapList<FiberRecord>.new()
+    const list = HeapList<FiberRecord>.new()
     rt_slot_set(slot_fibers(), list.handle)
     return list
 }
 
-fn ensure_fiber_map() -> HeapMap<i64> {
-    let h = rt_slot_get(slot_fiber_map())
+function ensure_fiber_map(): HeapMap<i64> {
+    const h = rt_slot_get(slot_fiber_map())
     if h != 0 {
         return HeapMap<i64>.from_handle(h)
     }
-    let m = HeapMap<i64>.new()
+    const m = HeapMap<i64>.new()
     rt_slot_set(slot_fiber_map(), m.handle)
     return m
 }
 
-fn ensure_pending_effects() -> HeapList<PendingEffect> {
-    let h = rt_slot_get(slot_pending_effects())
+function ensure_pending_effects(): HeapList<PendingEffect> {
+    const h = rt_slot_get(slot_pending_effects())
     if h != 0 {
         return HeapList<PendingEffect>.from_handle(h)
     }
-    let list = HeapList<PendingEffect>.new()
+    const list = HeapList<PendingEffect>.new()
     rt_slot_set(slot_pending_effects(), list.handle)
     return list
 }
 
-fn ensure_effect_records() -> HeapList<EffectRecord> {
-    let h = rt_slot_get(slot_effect_records())
+function ensure_effect_records(): HeapList<EffectRecord> {
+    const h = rt_slot_get(slot_effect_records())
     if h != 0 {
         return HeapList<EffectRecord>.from_handle(h)
     }
-    let list = HeapList<EffectRecord>.new()
+    const list = HeapList<EffectRecord>.new()
     rt_slot_set(slot_effect_records(), list.handle)
     return list
 }
 
-fn ensure_fiber_stack() -> HeapList<i64> {
-    let h = rt_slot_get(slot_fiber_stack())
+function ensure_fiber_stack(): HeapList<i64> {
+    const h = rt_slot_get(slot_fiber_stack())
     if h != 0 {
         return HeapList<i64>.from_handle(h)
     }
-    let list = HeapList<i64>.new()
+    const list = HeapList<i64>.new()
     rt_slot_set(slot_fiber_stack(), list.handle)
     return list
 }
 
-fn ensure_cursor_stack() -> HeapList<i64> {
-    let h = rt_slot_get(slot_cursor_stack())
+function ensure_cursor_stack(): HeapList<i64> {
+    const h = rt_slot_get(slot_cursor_stack())
     if h != 0 {
         return HeapList<i64>.from_handle(h)
     }
-    let list = HeapList<i64>.new()
+    const list = HeapList<i64>.new()
     rt_slot_set(slot_cursor_stack(), list.handle)
     return list
 }
 
-export fn react_mark_dirty() {
+export function react_mark_dirty() {
     rt_slot_set(slot_dirty(), 1)
 }
 
-export fn react_clear_dirty() {
+export function react_clear_dirty() {
     rt_slot_set(slot_dirty(), 0)
 }
 
-export fn react_is_dirty() -> bool {
+export function react_is_dirty(): bool {
     return rt_slot_get(slot_dirty()) != 0
 }
 
-export fn react_current_fiber_id() -> i64 {
+export function react_current_fiber_id(): i64 {
     return rt_slot_get(slot_cur_fiber())
 }
 
-export fn react_render_gen() -> i64 {
+export function react_render_gen(): i64 {
     return rt_slot_get(slot_render_gen())
 }
 
 /// Acquire or create the retained Fiber for `fiber_key`, save parent cursor, and
 /// reset hook cursor to 0 for this component invocation.
-export fn react_begin_component(fiber_key: string) -> i64 {
-    let fstack = ensure_fiber_stack()
-    let cstack = ensure_cursor_stack()
+export function react_begin_component(fiber_key: string): i64 {
+    const fstack = ensure_fiber_stack()
+    const cstack = ensure_cursor_stack()
     fstack.push(rt_slot_get(slot_cur_fiber()))
     cstack.push(rt_slot_get(slot_hook_cursor()))
 
-    let fmap = ensure_fiber_map()
-    let fibers = ensure_fibers()
-    let gen = rt_slot_get(slot_render_gen())
-    let mut fid = 0
+    const fmap = ensure_fiber_map()
+    const fibers = ensure_fibers()
+    const gen = rt_slot_get(slot_render_gen())
+    let fid = 0
     if fmap.has(fiber_key) {
         fid = fmap.get(fiber_key)
-        let mut rec = fibers.get(fid)
+        const rec = fibers.get(fid)
         rec.last_gen = gen
         fibers.set(fid, rec)
     } else {
         fid = fibers.len()
-        let slots = HeapList<i64>.new()
+        const slots = HeapList<i64>.new()
         fibers.push(FiberRecord {
             id: fid,
             key: fiber_key,
@@ -150,9 +150,9 @@ export fn react_begin_component(fiber_key: string) -> i64 {
     return fid
 }
 
-export fn react_end_component() {
-    let fstack = ensure_fiber_stack()
-    let cstack = ensure_cursor_stack()
+export function react_end_component() {
+    const fstack = ensure_fiber_stack()
+    const cstack = ensure_cursor_stack()
     if fstack.len() > 0 {
         rt_slot_set(slot_cur_fiber(), fstack.pop())
     }
@@ -163,18 +163,18 @@ export fn react_end_component() {
 
 /// Return the `(fiber_id, slot_index, existing_cell_handle)` for the next hook call
 /// on the currently rendering Fiber. If no cell exists yet, `existing_cell_handle == 0`.
-export fn react_next_hook_cell() -> i64 {
+export function react_next_hook_cell(): i64 {
     let fid = rt_slot_get(slot_cur_fiber())
-    let fibers = ensure_fibers()
+    const fibers = ensure_fibers()
     if fibers.len() == 0 {
-        let _ = react_begin_component("__root__")
+        const _ = react_begin_component("__root__")
     }
-    let active_fid = rt_slot_get(slot_cur_fiber())
-    let cursor = rt_slot_get(slot_hook_cursor())
+    const active_fid = rt_slot_get(slot_cur_fiber())
+    const cursor = rt_slot_get(slot_hook_cursor())
     rt_slot_set(slot_hook_cursor(), cursor + 1)
 
-    let rec = fibers.get(active_fid)
-    let slots = HeapList<i64>.from_handle(rec.slots_handle)
+    const rec = fibers.get(active_fid)
+    const slots = HeapList<i64>.from_handle(rec.slots_handle)
     if cursor < slots.len() {
         return slots.get(cursor)
     }
@@ -182,30 +182,30 @@ export fn react_next_hook_cell() -> i64 {
 }
 
 /// Bind a newly allocated heap cell handle into the hook slot just claimed by `react_next_hook_cell`.
-export fn react_bind_hook_cell(cell_handle: i64) {
-    let active_fid = rt_slot_get(slot_cur_fiber())
-    let cursor = rt_slot_get(slot_hook_cursor()) - 1
-    let fibers = ensure_fibers()
-    let rec = fibers.get(active_fid)
-    let slots = HeapList<i64>.from_handle(rec.slots_handle)
+export function react_bind_hook_cell(cell_handle: i64) {
+    const active_fid = rt_slot_get(slot_cur_fiber())
+    const cursor = rt_slot_get(slot_hook_cursor()) - 1
+    const fibers = ensure_fibers()
+    const rec = fibers.get(active_fid)
+    const slots = HeapList<i64>.from_handle(rec.slots_handle)
     while slots.len() <= cursor {
         slots.push(0)
     }
     slots.set(cursor, cell_handle)
 }
 
-export fn react_last_hook_slot() -> i64 {
+export function react_last_hook_slot(): i64 {
     return rt_slot_get(slot_hook_cursor()) - 1
 }
 
-export fn react_register_effect(deps: string, run: () -> (() -> void), immediate: bool) {
+export function react_register_effect(deps: string, run: () -> (() -> void), immediate: bool) {
     let fid = rt_slot_get(slot_cur_fiber())
-    let slot_idx = react_last_hook_slot()
-    let existing = react_next_hook_cell()
-    let records = ensure_effect_records()
+    const slot_idx = react_last_hook_slot()
+    const existing = react_next_hook_cell()
+    const records = ensure_effect_records()
 
     if existing == 0 {
-        let eidx = records.len()
+        const eidx = records.len()
         records.push(EffectRecord {
             fiber_id: fid,
             slot_idx: slot_idx,
@@ -215,48 +215,48 @@ export fn react_register_effect(deps: string, run: () -> (() -> void), immediate
         })
         react_bind_hook_cell(eidx + 1)
         if immediate {
-            let cleanup = run()
-            let mut rec = records.get(eidx)
+            const cleanup = run()
+            const rec = records.get(eidx)
             rec.has_run = true
             rec.cleanup = cleanup
             records.set(eidx, rec)
         } else {
-            let pending = ensure_pending_effects()
+            const pending = ensure_pending_effects()
             pending.push(PendingEffect { effect_idx: eidx, run: run })
         }
         return
     }
 
-    let eidx = existing - 1
-    let mut rec = records.get(eidx)
+    const eidx = existing - 1
+    const rec = records.get(eidx)
     if !rec.has_run || rec.deps != deps {
-        let old_cleanup = rec.cleanup
+        const old_cleanup = rec.cleanup
         rec.deps = deps
         rec.cleanup = noop
         records.set(eidx, rec)
         old_cleanup()
         if immediate {
-            let next_cleanup = run()
-            let mut rec2 = records.get(eidx)
+            const next_cleanup = run()
+            const rec2 = records.get(eidx)
             rec2.has_run = true
             rec2.cleanup = next_cleanup
             records.set(eidx, rec2)
         } else {
-            let pending = ensure_pending_effects()
+            const pending = ensure_pending_effects()
             pending.push(PendingEffect { effect_idx: eidx, run: run })
         }
     }
 }
 
-export fn react_flush_effects() {
-    let pending = ensure_pending_effects()
-    let records = ensure_effect_records()
-    let n = pending.len()
-    let mut i = 0
+export function react_flush_effects() {
+    const pending = ensure_pending_effects()
+    const records = ensure_effect_records()
+    const n = pending.len()
+    let i = 0
     while i < n {
-        let pe = pending.get(i)
-        let cleanup = pe.run()
-        let mut rec = records.get(pe.effect_idx)
+        const pe = pending.get(i)
+        const cleanup = pe.run()
+        const rec = records.get(pe.effect_idx)
         rec.has_run = true
         rec.cleanup = cleanup
         records.set(pe.effect_idx, rec)
@@ -265,16 +265,16 @@ export fn react_flush_effects() {
     pending.clear()
 
     // Run cleanups for any fiber that did not render in the current generation (unmounted).
-    let fibers = ensure_fibers()
-    let gen = rt_slot_get(slot_render_gen())
-    let rc = records.len()
-    let mut j = 0
+    const fibers = ensure_fibers()
+    const gen = rt_slot_get(slot_render_gen())
+    const rc = records.len()
+    let j = 0
     while j < rc {
-        let mut rec = records.get(j)
+        const rec = records.get(j)
         if rec.has_run && rec.fiber_id >= 0 && rec.fiber_id < fibers.len() {
-            let f = fibers.get(rec.fiber_id)
+            const f = fibers.get(rec.fiber_id)
             if f.last_gen < gen {
-                let c = rec.cleanup
+                const c = rec.cleanup
                 rec.has_run = false
                 rec.cleanup = noop
                 records.set(j, rec)
@@ -286,19 +286,19 @@ export fn react_flush_effects() {
 }
 
 /// Reset all React Fiber state (useful between independent unit tests).
-export fn react_reset() {
+export function react_reset() {
     el_arena_reset()
-    let fibers = ensure_fibers()
+    const fibers = ensure_fibers()
     fibers.clear()
-    let fmap = ensure_fiber_map()
+    const fmap = ensure_fiber_map()
     fmap.clear()
-    let pending = ensure_pending_effects()
+    const pending = ensure_pending_effects()
     pending.clear()
-    let records = ensure_effect_records()
+    const records = ensure_effect_records()
     records.clear()
-    let fstack = ensure_fiber_stack()
+    const fstack = ensure_fiber_stack()
     fstack.clear()
-    let cstack = ensure_cursor_stack()
+    const cstack = ensure_cursor_stack()
     cstack.clear()
     rt_slot_set(slot_dirty(), 1)
     rt_slot_set(slot_cur_fiber(), 0)
@@ -307,13 +307,13 @@ export fn react_reset() {
 }
 
 /// Execute a full render pass of `root` and flush post-commit effects.
-export fn react_render(root: () -> Element) -> Element {
-    let gen = rt_slot_get(slot_render_gen()) + 1
+export function react_render(root: () -> Element): Element {
+    const gen = rt_slot_get(slot_render_gen()) + 1
     rt_slot_set(slot_render_gen(), gen)
     el_arena_reset()
     react_clear_dirty()
-    let _ = react_begin_component("__root__")
-    let tree = root()
+    const _ = react_begin_component("__root__")
+    const tree = root()
     react_end_component()
     react_flush_effects()
     return tree
@@ -321,55 +321,55 @@ export fn react_render(root: () -> Element) -> Element {
 
 /// Render a keyed child component inside its own retained Fiber so its hooks are
 /// isolated and its effects clean up automatically when unmounted.
-export fn react_keyed(fiber_key: string, render: () -> Element) -> Element {
-    let _ = react_begin_component(fiber_key)
-    let el = render()
+export function react_keyed(fiber_key: string, render: () -> Element): Element {
+    const _ = react_begin_component(fiber_key)
+    const el = render()
     react_end_component()
     return el
 }
 
-export fn react_dispatch_click(el_id: i64) {
+export function react_dispatch_click(el_id: i64) {
     if el_id < 0 || el_id >= el_count() { return }
-    let node = el_get(el_id)
+    const node = el_get(el_id)
     if node.disabled { return }
     node.on_click()
 }
 
-export fn react_dispatch_double_click(el_id: i64) {
+export function react_dispatch_double_click(el_id: i64) {
     if el_id < 0 || el_id >= el_count() { return }
-    let node = el_get(el_id)
+    const node = el_get(el_id)
     if node.disabled { return }
     node.on_double_click()
 }
 
-export fn react_dispatch_right_click(el_id: i64) {
+export function react_dispatch_right_click(el_id: i64) {
     if el_id < 0 || el_id >= el_count() { return }
-    let node = el_get(el_id)
+    const node = el_get(el_id)
     node.on_right_click()
 }
 
-export fn react_dispatch_change(el_id: i64, next_val: string) {
+export function react_dispatch_change(el_id: i64, next_val: string) {
     if el_id < 0 || el_id >= el_count() { return }
-    let node = el_get(el_id)
+    const node = el_get(el_id)
     if node.disabled { return }
     node.on_change(next_val)
 }
 
-export fn react_dispatch_toggle(el_id: i64, next_val: bool) {
+export function react_dispatch_toggle(el_id: i64, next_val: bool) {
     if el_id < 0 || el_id >= el_count() { return }
-    let node = el_get(el_id)
+    const node = el_get(el_id)
     if node.disabled { return }
     node.on_toggle(next_val)
 }
 
-export fn react_dispatch_key(el_id: i64, key_code: i64) {
+export function react_dispatch_key(el_id: i64, key_code: i64) {
     if el_id < 0 || el_id >= el_count() { return }
-    let node = el_get(el_id)
+    const node = el_get(el_id)
     node.on_key(key_code)
 }
 
-export fn react_dispatch_scroll(el_id: i64, delta_y: f64) {
+export function react_dispatch_scroll(el_id: i64, delta_y: f64) {
     if el_id < 0 || el_id >= el_count() { return }
-    let node = el_get(el_id)
+    const node = el_get(el_id)
     node.on_scroll(delta_y)
 }

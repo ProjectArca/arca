@@ -121,6 +121,9 @@ impl<'a> Lexer<'a> {
                 if self.peek_char() == Some('=') {
                     self.next_char();
                     TokenKind::PlusAssign
+                } else if self.peek_char() == Some('+') {
+                    self.next_char();
+                    TokenKind::PlusPlus
                 } else {
                     TokenKind::Plus
                 }
@@ -140,6 +143,9 @@ impl<'a> Lexer<'a> {
                 if self.peek_char() == Some('=') {
                     self.next_char();
                     TokenKind::MinusAssign
+                } else if self.peek_char() == Some('-') {
+                    self.next_char();
+                    TokenKind::MinusMinus
                 } else if self.peek_char() == Some('>') {
                     self.next_char();
                     TokenKind::Arrow
@@ -160,7 +166,12 @@ impl<'a> Lexer<'a> {
             '=' => {
                 if self.peek_char() == Some('=') {
                     self.next_char();
-                    TokenKind::Equal
+                    if self.peek_char() == Some('=') {
+                        self.next_char();
+                        TokenKind::StrictEqual
+                    } else {
+                        TokenKind::Equal
+                    }
                 } else if self.peek_char() == Some('>') {
                     self.next_char();
                     TokenKind::FatArrow
@@ -172,7 +183,12 @@ impl<'a> Lexer<'a> {
             '!' => {
                 if self.peek_char() == Some('=') {
                     self.next_char();
-                    TokenKind::NotEqual
+                    if self.peek_char() == Some('=') {
+                        self.next_char();
+                        TokenKind::StrictNotEqual
+                    } else {
+                        TokenKind::NotEqual
+                    }
                 } else {
                     TokenKind::Not
                 }

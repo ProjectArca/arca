@@ -2,30 +2,30 @@
 
 import { ByteBuf } from "std/bytes"
 
-export fn frame_magic() -> i64 {
+export function frame_magic(): i64 {
     return 407708164
 }
 
-export fn max_compressed_bound(input_len: i64) -> i64 {
+export function max_compressed_bound(input_len: i64): i64 {
     return input_len + (input_len / 255) + 16
 }
 
-fn write_u32_le(buf: ByteBuf, v: i64) {
+function write_u32_le(buf: ByteBuf, v: i64) {
     buf.write_u8((v & 255))
     buf.write_u8(((v >> 8) & 255))
     buf.write_u8(((v >> 16) & 255))
     buf.write_u8(((v >> 24) & 255))
 }
 
-fn read_u32_le(buf: ByteBuf, off: i64) -> i64 {
+function read_u32_le(buf: ByteBuf, off: i64): i64 {
     return (buf.at(off))
         | ((buf.at(off + 1)) << 8)
         | ((buf.at(off + 2)) << 16)
         | ((buf.at(off + 3)) << 24)
 }
 
-fn write_len_ext(out: ByteBuf, extra: i64) {
-    let mut rem = extra
+function write_len_ext(out: ByteBuf, extra: i64) {
+    let rem = extra
     while rem >= 255 {
         out.write_u8(255)
         rem = rem - 255
@@ -34,24 +34,24 @@ fn write_len_ext(out: ByteBuf, extra: i64) {
 }
 
 /// Real LZ4 block compressor emitting literal & back-reference match sequences.
-export fn compress_block(src: ByteBuf) -> ByteBuf {
-    let out = ByteBuf.new()
-    let n = src.len()
+export function compress_block(src: ByteBuf): ByteBuf {
+    const out = ByteBuf.new()
+    const n = src.len()
     if n == 0 { return out }
-    let mut anchor = 0
-    let mut i = 0
+    let anchor = 0
+    let i = 0
     while i + 4 <= n {
         // Search backward up to 64 bytes for a 4-byte match
-        let mut best_off = 0
-        let mut best_len = 0
-        let start = if i > 64 { i - 64 } else { 0 }
-        let mut j = i - 1
+        let best_off = 0
+        let best_len = 0
+        const start = if i > 64 { i - 64 } else { 0 }
+        let j = i - 1
         while j >= start {
             if src.at(j) == src.at(i)
                 && src.at(j + 1) == src.at(i + 1)
                 && src.at(j + 2) == src.at(i + 2)
                 && src.at(j + 3) == src.at(i + 3) {
-                let mut mlen = 4
+                let mlen = 4
                 while i + mlen < n && src.at(j + mlen) == src.at(i + mlen) {
                     mlen = mlen + 1
                 }
@@ -64,12 +64,12 @@ export fn compress_block(src: ByteBuf) -> ByteBuf {
         }
         if best_len >= 4 {
             let lit_len = i - anchor
-            let match_enc = best_len - 4
-            let tok_lit = if lit_len >= 15 { 15 } else { lit_len }
-            let tok_mat = if match_enc >= 15 { 15 } else { match_enc }
+            const match_enc = best_len - 4
+            const tok_lit = if lit_len >= 15 { 15 } else { lit_len }
+            const tok_mat = if match_enc >= 15 { 15 } else { match_enc }
             out.write_u8(((tok_lit << 4) | tok_mat))
             if lit_len >= 15 { write_len_ext(out, lit_len - 15) }
-            let mut k = anchor
+            let k = anchor
             while k < i {
                 out.write_u8(src.at(k))
                 k = k + 1
@@ -83,12 +83,12 @@ export fn compress_block(src: ByteBuf) -> ByteBuf {
         }
     }
     // Emit trailing literals
-    let tail_len = n - anchor
+    const tail_len = n - anchor
     if tail_len > 0 {
-        let tok_lit = if tail_len >= 15 { 15 } else { tail_len }
+        const tok_lit = if tail_len >= 15 { 15 } else { tail_len }
         out.write_u8((tok_lit << 4))
         if tail_len >= 15 { write_len_ext(out, tail_len - 15) }
-        let mut k = anchor
+        let k = anchor
         while k < n {
             out.write_u8(src.at(k))
             k = k + 1
@@ -98,23 +98,23 @@ export fn compress_block(src: ByteBuf) -> ByteBuf {
 }
 
 /// Real LZ4 block decompressor inverting `compress_block`.
-export fn decompress_block(src: ByteBuf) -> ByteBuf {
-    let out = ByteBuf.new()
-    let n = src.len()
-    let mut i = 0
+export function decompress_block(src: ByteBuf): ByteBuf {
+    const out = ByteBuf.new()
+    const n = src.len()
+    let i = 0
     while i < n {
-        let token = src.at(i)
+        const token = src.at(i)
         i = i + 1
-        let mut lit_len = token >> 4
+        let lit_len = token >> 4
         if lit_len == 15 {
             while i < n {
-                let b = src.at(i)
+                const b = src.at(i)
                 i = i + 1
                 lit_len = lit_len + b
                 if b != 255 { break }
             }
         }
-        let mut k = 0
+        let k = 0
         while k < lit_len && i < n {
             out.write_u8(src.at(i))
             i = i + 1
@@ -122,21 +122,21 @@ export fn decompress_block(src: ByteBuf) -> ByteBuf {
         }
         if i >= n { break }
         if i + 2 > n { break }
-        let offset = (src.at(i)) | ((src.at(i + 1)) << 8)
+        const offset = (src.at(i)) | ((src.at(i + 1)) << 8)
         i = i + 2
         if offset <= 0 || offset > out.len() { break }
-        let mut match_len = (token & 15) + 4
+        let match_len = (token & 15) + 4
         if (token & 15) == 15 {
             while i < n {
-                let b = src.at(i)
+                const b = src.at(i)
                 i = i + 1
                 match_len = match_len + b
                 if b != 255 { break }
             }
         }
-        let mut m = 0
+        let m = 0
         while m < match_len {
-            let b = out.at(out.len() - offset)
+            const b = out.at(out.len() - offset)
             out.write_u8(b)
             m = m + 1
         }
@@ -144,14 +144,14 @@ export fn decompress_block(src: ByteBuf) -> ByteBuf {
     return out
 }
 
-export fn is_frame(buf: ByteBuf) -> bool {
+export function is_frame(buf: ByteBuf): bool {
     if buf.len() < 4 { return false }
     return read_u32_le(buf, 0) == frame_magic()
 }
 
-export fn encode_frame(src: ByteBuf) -> ByteBuf {
-    let comp = compress_block(src)
-    let out = ByteBuf.new()
+export function encode_frame(src: ByteBuf): ByteBuf {
+    const comp = compress_block(src)
+    const out = ByteBuf.new()
     write_u32_le(out, frame_magic())
     out.write_u8(96)  // FLG: version 01, block-indep=1
     out.write_u8(112) // BD: 4MB max block size

@@ -122,8 +122,9 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_declaration(&mut self) -> Option<Decl> {
-        // Consume leading `@attr` / `@derive(Json, Eq, Show)` attributes before a declaration.
+        // Consume leading `@attr` / `@derive(Json, Eq, Show)` / `@needs(Fs, Net)` attributes before a declaration.
         let mut collected_derives: Vec<String> = Vec::new();
+        let mut collected_needs: Vec<String> = Vec::new();
         while self.current_token.kind == TokenKind::At {
             self.advance(); // @
             let mut attr_name = String::new();
@@ -141,6 +142,7 @@ impl<'a> Parser<'a> {
             }
             if self.current_token.kind == TokenKind::OpenParen {
                 let is_derive = attr_name == "derive";
+                let is_needs = attr_name == "needs";
                 let mut depth = 0usize;
                 while self.current_token.kind != TokenKind::Eof {
                     if self.current_token.kind == TokenKind::OpenParen {
@@ -152,9 +154,24 @@ impl<'a> Parser<'a> {
                             break;
                         }
                         continue;
-                    } else if is_derive && depth == 1 {
-                        if let TokenKind::Identifier(d) = &self.current_token.kind {
-                            collected_derives.push(d.clone());
+                    } else if depth == 1 {
+                        if is_derive {
+                            if let TokenKind::Identifier(d) = &self.current_token.kind {
+                                collected_derives.push(d.clone());
+                            }
+                        } else if is_needs {
+                            if let TokenKind::Identifier(n) = &self.current_token.kind {
+                                let mut svc = n.clone();
+                                while self.peek_token.kind == TokenKind::Dot {
+                                    self.advance(); // dot
+                                    self.advance(); // next part
+                                    if let TokenKind::Identifier(part) = &self.current_token.kind {
+                                        svc.push('.');
+                                        svc.push_str(part);
+                                    }
+                                }
+                                collected_needs.push(svc);
+                            }
                         }
                     }
                     self.advance();
@@ -162,12 +179,12 @@ impl<'a> Parser<'a> {
             }
         }
         let mut decl = match &self.current_token.kind {
-            TokenKind::Struct | TokenKind::Actor => self.parse_struct_decl(),
+            TokenKind::Struct | TokenKind::Class | TokenKind::Actor => self.parse_struct_decl(),
             TokenKind::Impl => self.parse_impl_decl(),
             TokenKind::Extend => self.parse_extend_decl(),
             TokenKind::Enum | TokenKind::ErrorKw => self.parse_enum_decl(),
             TokenKind::Capability | TokenKind::Interface => self.parse_capability_decl(),
-            TokenKind::Fn => self.parse_fn_decl().map(Decl::Fn),
+            TokenKind::Fn | TokenKind::Function => self.parse_fn_decl().map(Decl::Fn),
             TokenKind::Test | TokenKind::Bench => self.parse_test_decl(),
             TokenKind::Extern => self.parse_extern_decl(),
             TokenKind::Import => self.parse_import_decl(),
@@ -215,6 +232,17 @@ impl<'a> Parser<'a> {
                 _ => {}
             }
         }
+        if !collected_needs.is_empty() {
+            match &mut decl {
+                Some(Decl::Fn(f)) => f.needs.extend(collected_needs),
+                Some(Decl::Export { decl: inner, .. }) => {
+                    if let Decl::Fn(f) = inner.as_mut() {
+                        f.needs.extend(collected_needs);
+                    }
+                }
+                _ => {}
+            }
+        }
         decl
     }
 
@@ -226,11 +254,13 @@ impl<'a> Parser<'a> {
                     break;
                 }
                 TokenKind::Struct
+                | TokenKind::Class
                 | TokenKind::Extend
                 | TokenKind::Enum
                 | TokenKind::ErrorKw
                 | TokenKind::Actor
                 | TokenKind::Fn
+                | TokenKind::Function
                 | TokenKind::Import
                 | TokenKind::Export
                 | TokenKind::Spawn
@@ -267,7 +297,9 @@ pub(crate) fn binary_operator_text(kind: &TokenKind) -> Option<&'static str> {
         TokenKind::Shl => "<<",
         TokenKind::Shr => ">>",
         TokenKind::Equal => "==",
+        TokenKind::StrictEqual => "===",
         TokenKind::NotEqual => "!=",
+        TokenKind::StrictNotEqual => "!==",
         TokenKind::Less => "<",
         TokenKind::LessEqual => "<=",
         TokenKind::Greater => ">",

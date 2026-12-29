@@ -15,7 +15,9 @@ pub enum TokenKind {
     Let,
     Const,
     Fn,
+    Function,
     Struct,
+    Class,
     Enum,
     Impl,
     Extend,
@@ -29,6 +31,9 @@ pub enum TokenKind {
     Spawn,
     Defer,
     Match,
+    Switch,
+    Case,
+    DefaultKw,
     If,
     Else,
     Return,
@@ -36,6 +41,7 @@ pub enum TokenKind {
     While,
     Loop,
     Mut,
+    Readonly,
     Type,
     Interface,
     Implements,
@@ -48,6 +54,8 @@ pub enum TokenKind {
     True,
     False,
     NoneKw,
+    Null,
+    This,
     Break,
     Continue,
     ThrowKw,
@@ -67,8 +75,10 @@ pub enum TokenKind {
 
     // Operators & Punctuation
     Plus,          // +
+    PlusPlus,      // ++
     PlusAssign,    // +=
     Minus,         // -
+    MinusMinus,    // --
     MinusAssign,   // -=
     Star,          // *
     StarAssign,    // *=
@@ -77,7 +87,9 @@ pub enum TokenKind {
     Percent,       // %
     Assign,        // =
     Equal,         // ==
+    StrictEqual,   // ===
     NotEqual,      // !=
+    StrictNotEqual,// !==
     Less,          // <
     LessEqual,     // <=
     Greater,       // >
@@ -121,7 +133,9 @@ impl fmt::Display for TokenKind {
             TokenKind::Let => write!(f, "let"),
             TokenKind::Const => write!(f, "const"),
             TokenKind::Fn => write!(f, "fn"),
+            TokenKind::Function => write!(f, "function"),
             TokenKind::Struct => write!(f, "struct"),
+            TokenKind::Class => write!(f, "class"),
             TokenKind::Enum => write!(f, "enum"),
             TokenKind::Impl => write!(f, "impl"),
             TokenKind::Extend => write!(f, "extend"),
@@ -135,6 +149,9 @@ impl fmt::Display for TokenKind {
             TokenKind::Spawn => write!(f, "spawn"),
             TokenKind::Defer => write!(f, "defer"),
             TokenKind::Match => write!(f, "match"),
+            TokenKind::Switch => write!(f, "switch"),
+            TokenKind::Case => write!(f, "case"),
+            TokenKind::DefaultKw => write!(f, "default"),
             TokenKind::If => write!(f, "if"),
             TokenKind::Else => write!(f, "else"),
             TokenKind::Return => write!(f, "return"),
@@ -142,6 +159,7 @@ impl fmt::Display for TokenKind {
             TokenKind::While => write!(f, "while"),
             TokenKind::Loop => write!(f, "loop"),
             TokenKind::Mut => write!(f, "mut"),
+            TokenKind::Readonly => write!(f, "readonly"),
             TokenKind::Type => write!(f, "type"),
             TokenKind::Interface => write!(f, "interface"),
             TokenKind::Implements => write!(f, "implements"),
@@ -154,6 +172,8 @@ impl fmt::Display for TokenKind {
             TokenKind::True => write!(f, "true"),
             TokenKind::False => write!(f, "false"),
             TokenKind::NoneKw => write!(f, "none"),
+            TokenKind::Null => write!(f, "null"),
+            TokenKind::This => write!(f, "this"),
             TokenKind::Break => write!(f, "break"),
             TokenKind::Continue => write!(f, "continue"),
             TokenKind::ThrowKw => write!(f, "throw"),
@@ -178,8 +198,10 @@ impl fmt::Display for TokenKind {
             }
             TokenKind::CharLiteral(c) => write!(f, "CharLiteral('{}')", c),
             TokenKind::Plus => write!(f, "+"),
+            TokenKind::PlusPlus => write!(f, "++"),
             TokenKind::PlusAssign => write!(f, "+="),
             TokenKind::Minus => write!(f, "-"),
+            TokenKind::MinusMinus => write!(f, "--"),
             TokenKind::MinusAssign => write!(f, "-="),
             TokenKind::Star => write!(f, "*"),
             TokenKind::StarAssign => write!(f, "*="),
@@ -188,7 +210,9 @@ impl fmt::Display for TokenKind {
             TokenKind::Percent => write!(f, "%"),
             TokenKind::Assign => write!(f, "="),
             TokenKind::Equal => write!(f, "=="),
+            TokenKind::StrictEqual => write!(f, "==="),
             TokenKind::NotEqual => write!(f, "!="),
+            TokenKind::StrictNotEqual => write!(f, "!=="),
             TokenKind::Less => write!(f, "<"),
             TokenKind::LessEqual => write!(f, "<="),
             TokenKind::Greater => write!(f, ">"),

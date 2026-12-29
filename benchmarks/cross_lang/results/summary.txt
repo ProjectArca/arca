@@ -1,0 +1,24 @@
+Median microseconds per call (50 Latin-balanced rounds per workload; lower is faster).
+workload       arca_c    arca_cl       rust      blood         go    ac/rust  acl/rust  bl/rust  go/rust
+sieve          12.511     33.411      5.837     11.999     17.937      0.47x     0.17x    0.49x    0.33x
+heapsort       38.232    151.253     78.902     40.141     84.645      2.06x     0.52x    1.97x    0.93x
+queens         82.863    113.772     83.996     79.652     88.029      1.01x     0.74x    1.05x    0.95x
+collatz       734.129   1276.192    734.754    733.154    959.471      1.00x     0.58x    1.00x    0.77x
+matrix         82.587    256.634     14.603     17.099    120.990      0.18x     0.06x    0.85x    0.12x
+mandel       3035.761   6353.750   3040.511   3745.364   3303.031      1.00x     0.48x    0.81x    0.92x
+
+Geometric mean speedup vs Rust (>1.0x = faster than Rust, <1.0x = slower than Rust):
+  arca_c     0.746x  (vs Blood: 0.792x)
+  arca_cl    0.319x  (vs Blood: 0.339x)
+  rust       1.000x  (vs Blood: 1.061x)
+  blood      0.942x  (vs Blood: 1.000x)
+  go         0.539x  (vs Blood: 0.572x)
+
+Standalone macOS arm64 Mach-O binary sizes in bytes (stripped via `strip`):
+workload       arca_c    arca_cl       rust      blood         go
+sieve          33,808     33,840     34,072     50,744  1,212,840
+heapsort       33,776     33,776     34,080     50,768  1,212,856
+queens         33,648     33,648     33,624     50,272  1,212,856
+collatz        33,632     33,632     33,648     50,224  1,212,856
+matrix         33,824     33,840     33,656     50,304  1,212,856
+mandel         33,632     33,632     33,624     50,272  1,212,856

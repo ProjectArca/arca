@@ -1,177 +1,177 @@
 /// First-party ARM64 NEON SIMD Headless Rasterizer, CoreText Font Engine, ImageIO & FFmpeg Media Pipe.
 /// (`caps = ["Fs", "Process", "Stdio", "Clock"]`, `allow_ffi = true`)
 
-extern fn arca_raster_create(w: i64, h: i64) -> i64
-extern fn arca_raster_destroy(h: i64)
-extern fn arca_raster_width(h: i64) -> i64
-extern fn arca_raster_height(h: i64) -> i64
-extern fn arca_raster_clear(h: i64, rgba: i64)
-extern fn arca_raster_save(h: i64)
-extern fn arca_raster_restore(h: i64)
-extern fn arca_raster_reset_state(h: i64)
-extern fn arca_raster_translate(h: i64, tx: f64, ty: f64)
-extern fn arca_raster_scale(h: i64, sx: f64, sy: f64)
-extern fn arca_raster_rotate(h: i64, rad: f64)
-extern fn arca_raster_concat(h: i64, a: f64, b: f64, c: f64, d: f64, tx: f64, ty: f64)
-extern fn arca_raster_set_alpha(h: i64, alpha: f64)
-extern fn arca_raster_mul_alpha(h: i64, alpha: f64)
-extern fn arca_raster_set_blend(h: i64, mode: i64)
-extern fn arca_raster_clip_rect(h: i64, x: f64, y: f64, w: f64, hh: f64)
-extern fn arca_raster_fill_rect(h: i64, x: f64, y: f64, w: f64, hh: f64, rgba: i64)
-extern fn arca_raster_fill_rrect(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, rgba: i64)
-extern fn arca_raster_stroke_rrect(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, bw: f64, rgba: i64)
-extern fn arca_raster_fill_circle(h: i64, cx: f64, cy: f64, r: f64, rgba: i64)
-extern fn arca_raster_stroke_circle(h: i64, cx: f64, cy: f64, r: f64, bw: f64, rgba: i64)
-extern fn arca_raster_draw_line(h: i64, x0: f64, y0: f64, x1: f64, y1: f64, sw: f64, rgba: i64)
-extern fn arca_raster_fill_gradient_linear(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, angle_deg: f64, stops: string)
-extern fn arca_raster_fill_gradient_radial(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, cx_rel: f64, cy_rel: f64, r_rel: f64, stops: string)
-extern fn arca_raster_box_shadow(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, ox: f64, oy: f64, blur: f64, spread: f64, rgba: i64)
-extern fn arca_raster_blur(h: i64, radius: f64)
-extern fn arca_raster_backdrop_blur_rrect(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, blur_r: f64)
-extern fn arca_raster_blur_layer_begin(dst_h: i64, x: f64, y: f64, w: f64, hh: f64, blur_r: f64) -> i64
-extern fn arca_raster_blur_layer_end(layer_h: i64) -> i64
-extern fn arca_raster_color_filter(h: i64, brightness: f64, contrast: f64, saturate: f64, grayscale: f64, invert: f64)
-extern fn arca_raster_grain(h: i64, seed: i64, intensity: f64)
-extern fn arca_raster_blit(dst_h: i64, src_h: i64, dx: f64, dy: f64, dw: f64, dh: f64, alpha: f64, blend_mode: i64)
-extern fn arca_raster_path_begin(h: i64)
-extern fn arca_raster_path_move(h: i64, x: f64, y: f64)
-extern fn arca_raster_path_line(h: i64, x: f64, y: f64)
-extern fn arca_raster_path_quad(h: i64, cx: f64, cy: f64, x: f64, y: f64)
-extern fn arca_raster_path_cubic(h: i64, c1x: f64, c1y: f64, c2x: f64, c2y: f64, x: f64, y: f64)
-extern fn arca_raster_path_arc(h: i64, cx: f64, cy: f64, r: f64, a0: f64, a1: f64, ccw: i64)
-extern fn arca_raster_path_close(h: i64)
-extern fn arca_raster_path_svg_d(h: i64, d: string)
-extern fn arca_raster_path_fill(h: i64, rgba: i64, even_odd: i64)
-extern fn arca_raster_path_stroke(h: i64, sw: f64, rgba: i64)
-extern fn arca_raster_exec_canvas_cmds(h: i64, cmds: string, ox: f64, oy: f64, sx: f64, sy: f64)
-extern fn arca_raster_frame_hash(h: i64) -> i64
-extern fn arca_raster_tile_hash(h: i64, tx: i64, ty: i64, tw: i64, th: i64) -> i64
-extern fn arca_raster_copy_buf(dst_h: i64, src_h: i64)
-extern fn arca_raster_copy_tile(dst_h: i64, src_h: i64, tx: i64, ty: i64, tw: i64, th: i64)
-extern fn arca_raster_pixel_at(h: i64, x: i64, y: i64) -> i64
-extern fn arca_raster_set_pixel(h: i64, x: i64, y: i64, rgba: i64)
+extern function arca_raster_create(w: i64, h: i64): i64
+extern function arca_raster_destroy(h: i64)
+extern function arca_raster_width(h: i64): i64
+extern function arca_raster_height(h: i64): i64
+extern function arca_raster_clear(h: i64, rgba: i64)
+extern function arca_raster_save(h: i64)
+extern function arca_raster_restore(h: i64)
+extern function arca_raster_reset_state(h: i64)
+extern function arca_raster_translate(h: i64, tx: f64, ty: f64)
+extern function arca_raster_scale(h: i64, sx: f64, sy: f64)
+extern function arca_raster_rotate(h: i64, rad: f64)
+extern function arca_raster_concat(h: i64, a: f64, b: f64, c: f64, d: f64, tx: f64, ty: f64)
+extern function arca_raster_set_alpha(h: i64, alpha: f64)
+extern function arca_raster_mul_alpha(h: i64, alpha: f64)
+extern function arca_raster_set_blend(h: i64, mode: i64)
+extern function arca_raster_clip_rect(h: i64, x: f64, y: f64, w: f64, hh: f64)
+extern function arca_raster_fill_rect(h: i64, x: f64, y: f64, w: f64, hh: f64, rgba: i64)
+extern function arca_raster_fill_rrect(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, rgba: i64)
+extern function arca_raster_stroke_rrect(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, bw: f64, rgba: i64)
+extern function arca_raster_fill_circle(h: i64, cx: f64, cy: f64, r: f64, rgba: i64)
+extern function arca_raster_stroke_circle(h: i64, cx: f64, cy: f64, r: f64, bw: f64, rgba: i64)
+extern function arca_raster_draw_line(h: i64, x0: f64, y0: f64, x1: f64, y1: f64, sw: f64, rgba: i64)
+extern function arca_raster_fill_gradient_linear(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, angle_deg: f64, stops: string)
+extern function arca_raster_fill_gradient_radial(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, cx_rel: f64, cy_rel: f64, r_rel: f64, stops: string)
+extern function arca_raster_box_shadow(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, ox: f64, oy: f64, blur: f64, spread: f64, rgba: i64)
+extern function arca_raster_blur(h: i64, radius: f64)
+extern function arca_raster_backdrop_blur_rrect(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, blur_r: f64)
+extern function arca_raster_blur_layer_begin(dst_h: i64, x: f64, y: f64, w: f64, hh: f64, blur_r: f64): i64
+extern function arca_raster_blur_layer_end(layer_h: i64): i64
+extern function arca_raster_color_filter(h: i64, brightness: f64, contrast: f64, saturate: f64, grayscale: f64, invert: f64)
+extern function arca_raster_grain(h: i64, seed: i64, intensity: f64)
+extern function arca_raster_blit(dst_h: i64, src_h: i64, dx: f64, dy: f64, dw: f64, dh: f64, alpha: f64, blend_mode: i64)
+extern function arca_raster_path_begin(h: i64)
+extern function arca_raster_path_move(h: i64, x: f64, y: f64)
+extern function arca_raster_path_line(h: i64, x: f64, y: f64)
+extern function arca_raster_path_quad(h: i64, cx: f64, cy: f64, x: f64, y: f64)
+extern function arca_raster_path_cubic(h: i64, c1x: f64, c1y: f64, c2x: f64, c2y: f64, x: f64, y: f64)
+extern function arca_raster_path_arc(h: i64, cx: f64, cy: f64, r: f64, a0: f64, a1: f64, ccw: i64)
+extern function arca_raster_path_close(h: i64)
+extern function arca_raster_path_svg_d(h: i64, d: string)
+extern function arca_raster_path_fill(h: i64, rgba: i64, even_odd: i64)
+extern function arca_raster_path_stroke(h: i64, sw: f64, rgba: i64)
+extern function arca_raster_exec_canvas_cmds(h: i64, cmds: string, ox: f64, oy: f64, sx: f64, sy: f64)
+extern function arca_raster_frame_hash(h: i64): i64
+extern function arca_raster_tile_hash(h: i64, tx: i64, ty: i64, tw: i64, th: i64): i64
+extern function arca_raster_copy_buf(dst_h: i64, src_h: i64)
+extern function arca_raster_copy_tile(dst_h: i64, src_h: i64, tx: i64, ty: i64, tw: i64, th: i64)
+extern function arca_raster_pixel_at(h: i64, x: i64, y: i64): i64
+extern function arca_raster_set_pixel(h: i64, x: i64, y: i64, rgba: i64)
 
-extern fn arca_font_register(path: string, family_alias: string, weight: i64) -> i64
-extern fn arca_font_measure(text: string, family: string, size: f64, weight: i64, letter_spacing: f64) -> f64
-extern fn arca_font_draw(buf_h: i64, text: string, x: f64, y: f64, family: string, size: f64, weight: i64, rgba: i64, letter_spacing: f64, max_w: f64, align: i64)
-extern fn arca_raster_load_image(path: string) -> i64
-extern fn arca_raster_save_png(buf_h: i64, path: string) -> i64
-extern fn arca_raster_backend_info() -> string
+extern function arca_font_register(path: string, family_alias: string, weight: i64): i64
+extern function arca_font_measure(text: string, family: string, size: f64, weight: i64, letter_spacing: f64): f64
+extern function arca_font_draw(buf_h: i64, text: string, x: f64, y: f64, family: string, size: f64, weight: i64, rgba: i64, letter_spacing: f64, max_w: f64, align: i64)
+extern function arca_raster_load_image(path: string): i64
+extern function arca_raster_save_png(buf_h: i64, path: string): i64
+extern function arca_raster_backend_info(): string
 
-extern fn arca_media_pipe_open(cmd: string) -> i64
-extern fn arca_media_pipe_write_rgba(pipe_h: i64, buf_h: i64) -> i64
-extern fn arca_media_pipe_write_yuv420(pipe_h: i64, buf_h: i64) -> i64
-extern fn arca_media_pipe_close(pipe_h: i64) -> i64
-extern fn arca_media_cpu_count() -> i64
-extern fn arca_media_spawn_worker(cmd: string) -> i64
-extern fn arca_media_wait_worker(pid: i64) -> i64
-extern fn arca_media_exec_status(cmd: string) -> i64
-extern fn arca_media_self_exe() -> string
-extern fn arca_media_mkdir_p(path: string) -> i64
-extern fn arca_media_file_size(path: string) -> i64
-extern fn arca_media_file_mtime_ms(path: string) -> i64
-extern fn arca_media_read_text(path: string) -> string
-extern fn arca_media_write_text(path: string, text: string) -> i64
-extern fn arca_media_monotonic_ms() -> i64
-extern fn arca_media_bin_create() -> i64
-extern fn arca_media_bin_push_u8(h: i64, v: i64)
-extern fn arca_media_bin_push_u16_be(h: i64, v: i64)
-extern fn arca_media_bin_push_u16_le(h: i64, v: i64)
-extern fn arca_media_bin_push_u32_be(h: i64, v: i64)
-extern fn arca_media_bin_push_u32_le(h: i64, v: i64)
-extern fn arca_media_bin_push_str(h: i64, s: string)
-extern fn arca_media_bin_patch_u32_be(h: i64, off: i64, v: i64)
-extern fn arca_media_bin_append_buf(dst_h: i64, src_h: i64)
-extern fn arca_media_bin_len(h: i64) -> i64
-extern fn arca_media_bin_write_file(h: i64, path: string) -> i64
-extern fn arca_media_bin_destroy(h: i64)
-extern fn arca_media_argc() -> i64
-extern fn arca_media_argv(idx: i64) -> string
+extern function arca_media_pipe_open(cmd: string): i64
+extern function arca_media_pipe_write_rgba(pipe_h: i64, buf_h: i64): i64
+extern function arca_media_pipe_write_yuv420(pipe_h: i64, buf_h: i64): i64
+extern function arca_media_pipe_close(pipe_h: i64): i64
+extern function arca_media_cpu_count(): i64
+extern function arca_media_spawn_worker(cmd: string): i64
+extern function arca_media_wait_worker(pid: i64): i64
+extern function arca_media_exec_status(cmd: string): i64
+extern function arca_media_self_exe(): string
+extern function arca_media_mkdir_p(path: string): i64
+extern function arca_media_file_size(path: string): i64
+extern function arca_media_file_mtime_ms(path: string): i64
+extern function arca_media_read_text(path: string): string
+extern function arca_media_write_text(path: string, text: string): i64
+extern function arca_media_monotonic_ms(): i64
+extern function arca_media_bin_create(): i64
+extern function arca_media_bin_push_u8(h: i64, v: i64)
+extern function arca_media_bin_push_u16_be(h: i64, v: i64)
+extern function arca_media_bin_push_u16_le(h: i64, v: i64)
+extern function arca_media_bin_push_u32_be(h: i64, v: i64)
+extern function arca_media_bin_push_u32_le(h: i64, v: i64)
+extern function arca_media_bin_push_str(h: i64, s: string)
+extern function arca_media_bin_patch_u32_be(h: i64, off: i64, v: i64)
+extern function arca_media_bin_append_buf(dst_h: i64, src_h: i64)
+extern function arca_media_bin_len(h: i64): i64
+extern function arca_media_bin_write_file(h: i64, path: string): i64
+extern function arca_media_bin_destroy(h: i64)
+extern function arca_media_argc(): i64
+extern function arca_media_argv(idx: i64): string
 
-export fn create(w: i64, h: i64) -> i64 needs { Stdio } { return arca_raster_create(w, h) }
-export fn destroy(h: i64) needs { Stdio } { arca_raster_destroy(h) }
-export fn width(h: i64) -> i64 needs { Stdio } { return arca_raster_width(h) }
-export fn height(h: i64) -> i64 needs { Stdio } { return arca_raster_height(h) }
-export fn clear(h: i64, rgba: i64) needs { Stdio } { arca_raster_clear(h, rgba) }
-export fn save(h: i64) needs { Stdio } { arca_raster_save(h) }
-export fn restore(h: i64) needs { Stdio } { arca_raster_restore(h) }
-export fn reset_state(h: i64) needs { Stdio } { arca_raster_reset_state(h) }
-export fn translate(h: i64, tx: f64, ty: f64) needs { Stdio } { arca_raster_translate(h, tx, ty) }
-export fn scale(h: i64, sx: f64, sy: f64) needs { Stdio } { arca_raster_scale(h, sx, sy) }
-export fn rotate(h: i64, rad: f64) needs { Stdio } { arca_raster_rotate(h, rad) }
-export fn concat(h: i64, a: f64, b: f64, c: f64, d: f64, tx: f64, ty: f64) needs { Stdio } { arca_raster_concat(h, a, b, c, d, tx, ty) }
-export fn set_alpha(h: i64, alpha: f64) needs { Stdio } { arca_raster_set_alpha(h, alpha) }
-export fn mul_alpha(h: i64, alpha: f64) needs { Stdio } { arca_raster_mul_alpha(h, alpha) }
-export fn set_blend(h: i64, mode: i64) needs { Stdio } { arca_raster_set_blend(h, mode) }
-export fn clip_rect(h: i64, x: f64, y: f64, w: f64, hh: f64) needs { Stdio } { arca_raster_clip_rect(h, x, y, w, hh) }
-export fn fill_rect(h: i64, x: f64, y: f64, w: f64, hh: f64, rgba: i64) needs { Stdio } { arca_raster_fill_rect(h, x, y, w, hh, rgba) }
-export fn fill_rrect(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, rgba: i64) needs { Stdio } { arca_raster_fill_rrect(h, x, y, w, hh, radius, rgba) }
-export fn stroke_rrect(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, bw: f64, rgba: i64) needs { Stdio } { arca_raster_stroke_rrect(h, x, y, w, hh, radius, bw, rgba) }
-export fn fill_circle(h: i64, cx: f64, cy: f64, r: f64, rgba: i64) needs { Stdio } { arca_raster_fill_circle(h, cx, cy, r, rgba) }
-export fn stroke_circle(h: i64, cx: f64, cy: f64, r: f64, bw: f64, rgba: i64) needs { Stdio } { arca_raster_stroke_circle(h, cx, cy, r, bw, rgba) }
-export fn draw_line(h: i64, x0: f64, y0: f64, x1: f64, y1: f64, sw: f64, rgba: i64) needs { Stdio } { arca_raster_draw_line(h, x0, y0, x1, y1, sw, rgba) }
-export fn fill_gradient_linear(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, angle_deg: f64, stops: string) needs { Stdio } { arca_raster_fill_gradient_linear(h, x, y, w, hh, radius, angle_deg, stops) }
-export fn fill_gradient_radial(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, cx_rel: f64, cy_rel: f64, r_rel: f64, stops: string) needs { Stdio } { arca_raster_fill_gradient_radial(h, x, y, w, hh, radius, cx_rel, cy_rel, r_rel, stops) }
-export fn box_shadow(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, ox: f64, oy: f64, blur: f64, spread: f64, rgba: i64) needs { Stdio } { arca_raster_box_shadow(h, x, y, w, hh, radius, ox, oy, blur, spread, rgba) }
-export fn blur(h: i64, radius: f64) needs { Stdio } { arca_raster_blur(h, radius) }
-export fn backdrop_blur_rrect(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, blur_r: f64) needs { Stdio } { arca_raster_backdrop_blur_rrect(h, x, y, w, hh, radius, blur_r) }
-export fn blur_layer_begin(dst_h: i64, x: f64, y: f64, w: f64, hh: f64, blur_r: f64) -> i64 needs { Stdio } { return arca_raster_blur_layer_begin(dst_h, x, y, w, hh, blur_r) }
-export fn blur_layer_end(layer_h: i64) -> i64 needs { Stdio } { return arca_raster_blur_layer_end(layer_h) }
-export fn color_filter(h: i64, brightness: f64, contrast: f64, saturate: f64, grayscale: f64, invert: f64) needs { Stdio } { arca_raster_color_filter(h, brightness, contrast, saturate, grayscale, invert) }
-export fn grain(h: i64, seed: i64, intensity: f64) needs { Stdio } { arca_raster_grain(h, seed, intensity) }
-export fn blit(dst_h: i64, src_h: i64, dx: f64, dy: f64, dw: f64, dh: f64, alpha: f64, blend_mode: i64) needs { Stdio } { arca_raster_blit(dst_h, src_h, dx, dy, dw, dh, alpha, blend_mode) }
-export fn path_begin(h: i64) needs { Stdio } { arca_raster_path_begin(h) }
-export fn path_move(h: i64, x: f64, y: f64) needs { Stdio } { arca_raster_path_move(h, x, y) }
-export fn path_line(h: i64, x: f64, y: f64) needs { Stdio } { arca_raster_path_line(h, x, y) }
-export fn path_quad(h: i64, cx: f64, cy: f64, x: f64, y: f64) needs { Stdio } { arca_raster_path_quad(h, cx, cy, x, y) }
-export fn path_cubic(h: i64, c1x: f64, c1y: f64, c2x: f64, c2y: f64, x: f64, y: f64) needs { Stdio } { arca_raster_path_cubic(h, c1x, c1y, c2x, c2y, x, y) }
-export fn path_arc(h: i64, cx: f64, cy: f64, r: f64, a0: f64, a1: f64, ccw: i64) needs { Stdio } { arca_raster_path_arc(h, cx, cy, r, a0, a1, ccw) }
-export fn path_close(h: i64) needs { Stdio } { arca_raster_path_close(h) }
-export fn path_svg_d(h: i64, d: string) needs { Stdio } { arca_raster_path_svg_d(h, d) }
-export fn path_fill(h: i64, rgba: i64, even_odd: i64) needs { Stdio } { arca_raster_path_fill(h, rgba, even_odd) }
-export fn path_stroke(h: i64, sw: f64, rgba: i64) needs { Stdio } { arca_raster_path_stroke(h, sw, rgba) }
-export fn exec_canvas_cmds(h: i64, cmds: string, ox: f64, oy: f64, sx: f64, sy: f64) needs { Stdio } { arca_raster_exec_canvas_cmds(h, cmds, ox, oy, sx, sy) }
-export fn frame_hash(h: i64) -> i64 needs { Stdio } { return arca_raster_frame_hash(h) }
-export fn tile_hash(h: i64, tx: i64, ty: i64, tw: i64, th: i64) -> i64 needs { Stdio } { return arca_raster_tile_hash(h, tx, ty, tw, th) }
-export fn copy_buf(dst_h: i64, src_h: i64) needs { Stdio } { arca_raster_copy_buf(dst_h, src_h) }
-export fn copy_tile(dst_h: i64, src_h: i64, tx: i64, ty: i64, tw: i64, th: i64) needs { Stdio } { arca_raster_copy_tile(dst_h, src_h, tx, ty, tw, th) }
-export fn pixel_at(h: i64, x: i64, y: i64) -> i64 needs { Stdio } { return arca_raster_pixel_at(h, x, y) }
-export fn set_pixel(h: i64, x: i64, y: i64, rgba: i64) needs { Stdio } { arca_raster_set_pixel(h, x, y, rgba) }
+export function create(w: i64, h: i64): i64 needs { Stdio } { return arca_raster_create(w, h) }
+export function destroy(h: i64) needs { Stdio } { arca_raster_destroy(h) }
+export function width(h: i64): i64 needs { Stdio } { return arca_raster_width(h) }
+export function height(h: i64): i64 needs { Stdio } { return arca_raster_height(h) }
+export function clear(h: i64, rgba: i64) needs { Stdio } { arca_raster_clear(h, rgba) }
+export function save(h: i64) needs { Stdio } { arca_raster_save(h) }
+export function restore(h: i64) needs { Stdio } { arca_raster_restore(h) }
+export function reset_state(h: i64) needs { Stdio } { arca_raster_reset_state(h) }
+export function translate(h: i64, tx: f64, ty: f64) needs { Stdio } { arca_raster_translate(h, tx, ty) }
+export function scale(h: i64, sx: f64, sy: f64) needs { Stdio } { arca_raster_scale(h, sx, sy) }
+export function rotate(h: i64, rad: f64) needs { Stdio } { arca_raster_rotate(h, rad) }
+export function concat(h: i64, a: f64, b: f64, c: f64, d: f64, tx: f64, ty: f64) needs { Stdio } { arca_raster_concat(h, a, b, c, d, tx, ty) }
+export function set_alpha(h: i64, alpha: f64) needs { Stdio } { arca_raster_set_alpha(h, alpha) }
+export function mul_alpha(h: i64, alpha: f64) needs { Stdio } { arca_raster_mul_alpha(h, alpha) }
+export function set_blend(h: i64, mode: i64) needs { Stdio } { arca_raster_set_blend(h, mode) }
+export function clip_rect(h: i64, x: f64, y: f64, w: f64, hh: f64) needs { Stdio } { arca_raster_clip_rect(h, x, y, w, hh) }
+export function fill_rect(h: i64, x: f64, y: f64, w: f64, hh: f64, rgba: i64) needs { Stdio } { arca_raster_fill_rect(h, x, y, w, hh, rgba) }
+export function fill_rrect(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, rgba: i64) needs { Stdio } { arca_raster_fill_rrect(h, x, y, w, hh, radius, rgba) }
+export function stroke_rrect(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, bw: f64, rgba: i64) needs { Stdio } { arca_raster_stroke_rrect(h, x, y, w, hh, radius, bw, rgba) }
+export function fill_circle(h: i64, cx: f64, cy: f64, r: f64, rgba: i64) needs { Stdio } { arca_raster_fill_circle(h, cx, cy, r, rgba) }
+export function stroke_circle(h: i64, cx: f64, cy: f64, r: f64, bw: f64, rgba: i64) needs { Stdio } { arca_raster_stroke_circle(h, cx, cy, r, bw, rgba) }
+export function draw_line(h: i64, x0: f64, y0: f64, x1: f64, y1: f64, sw: f64, rgba: i64) needs { Stdio } { arca_raster_draw_line(h, x0, y0, x1, y1, sw, rgba) }
+export function fill_gradient_linear(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, angle_deg: f64, stops: string) needs { Stdio } { arca_raster_fill_gradient_linear(h, x, y, w, hh, radius, angle_deg, stops) }
+export function fill_gradient_radial(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, cx_rel: f64, cy_rel: f64, r_rel: f64, stops: string) needs { Stdio } { arca_raster_fill_gradient_radial(h, x, y, w, hh, radius, cx_rel, cy_rel, r_rel, stops) }
+export function box_shadow(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, ox: f64, oy: f64, blur: f64, spread: f64, rgba: i64) needs { Stdio } { arca_raster_box_shadow(h, x, y, w, hh, radius, ox, oy, blur, spread, rgba) }
+export function blur(h: i64, radius: f64) needs { Stdio } { arca_raster_blur(h, radius) }
+export function backdrop_blur_rrect(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, blur_r: f64) needs { Stdio } { arca_raster_backdrop_blur_rrect(h, x, y, w, hh, radius, blur_r) }
+export function blur_layer_begin(dst_h: i64, x: f64, y: f64, w: f64, hh: f64, blur_r: f64): i64 needs { Stdio } { return arca_raster_blur_layer_begin(dst_h, x, y, w, hh, blur_r) }
+export function blur_layer_end(layer_h: i64): i64 needs { Stdio } { return arca_raster_blur_layer_end(layer_h) }
+export function color_filter(h: i64, brightness: f64, contrast: f64, saturate: f64, grayscale: f64, invert: f64) needs { Stdio } { arca_raster_color_filter(h, brightness, contrast, saturate, grayscale, invert) }
+export function grain(h: i64, seed: i64, intensity: f64) needs { Stdio } { arca_raster_grain(h, seed, intensity) }
+export function blit(dst_h: i64, src_h: i64, dx: f64, dy: f64, dw: f64, dh: f64, alpha: f64, blend_mode: i64) needs { Stdio } { arca_raster_blit(dst_h, src_h, dx, dy, dw, dh, alpha, blend_mode) }
+export function path_begin(h: i64) needs { Stdio } { arca_raster_path_begin(h) }
+export function path_move(h: i64, x: f64, y: f64) needs { Stdio } { arca_raster_path_move(h, x, y) }
+export function path_line(h: i64, x: f64, y: f64) needs { Stdio } { arca_raster_path_line(h, x, y) }
+export function path_quad(h: i64, cx: f64, cy: f64, x: f64, y: f64) needs { Stdio } { arca_raster_path_quad(h, cx, cy, x, y) }
+export function path_cubic(h: i64, c1x: f64, c1y: f64, c2x: f64, c2y: f64, x: f64, y: f64) needs { Stdio } { arca_raster_path_cubic(h, c1x, c1y, c2x, c2y, x, y) }
+export function path_arc(h: i64, cx: f64, cy: f64, r: f64, a0: f64, a1: f64, ccw: i64) needs { Stdio } { arca_raster_path_arc(h, cx, cy, r, a0, a1, ccw) }
+export function path_close(h: i64) needs { Stdio } { arca_raster_path_close(h) }
+export function path_svg_d(h: i64, d: string) needs { Stdio } { arca_raster_path_svg_d(h, d) }
+export function path_fill(h: i64, rgba: i64, even_odd: i64) needs { Stdio } { arca_raster_path_fill(h, rgba, even_odd) }
+export function path_stroke(h: i64, sw: f64, rgba: i64) needs { Stdio } { arca_raster_path_stroke(h, sw, rgba) }
+export function exec_canvas_cmds(h: i64, cmds: string, ox: f64, oy: f64, sx: f64, sy: f64) needs { Stdio } { arca_raster_exec_canvas_cmds(h, cmds, ox, oy, sx, sy) }
+export function frame_hash(h: i64): i64 needs { Stdio } { return arca_raster_frame_hash(h) }
+export function tile_hash(h: i64, tx: i64, ty: i64, tw: i64, th: i64): i64 needs { Stdio } { return arca_raster_tile_hash(h, tx, ty, tw, th) }
+export function copy_buf(dst_h: i64, src_h: i64) needs { Stdio } { arca_raster_copy_buf(dst_h, src_h) }
+export function copy_tile(dst_h: i64, src_h: i64, tx: i64, ty: i64, tw: i64, th: i64) needs { Stdio } { arca_raster_copy_tile(dst_h, src_h, tx, ty, tw, th) }
+export function pixel_at(h: i64, x: i64, y: i64): i64 needs { Stdio } { return arca_raster_pixel_at(h, x, y) }
+export function set_pixel(h: i64, x: i64, y: i64, rgba: i64) needs { Stdio } { arca_raster_set_pixel(h, x, y, rgba) }
 
-export fn font_register(path: string, family_alias: string, weight: i64) -> bool needs { Fs, Stdio } { return arca_font_register(path, family_alias, weight) == 1 }
-export fn font_measure(text: string, family: string, size: f64, weight: i64, letter_spacing: f64) -> f64 needs { Stdio } { return arca_font_measure(text, family, size, weight, letter_spacing) }
-export fn font_draw(buf_h: i64, text: string, x: f64, y: f64, family: string, size: f64, weight: i64, rgba: i64, letter_spacing: f64, max_w: f64, align: i64) needs { Stdio } { arca_font_draw(buf_h, text, x, y, family, size, weight, rgba, letter_spacing, max_w, align) }
-export fn load_image(path: string) -> i64 needs { Fs, Stdio } { return arca_raster_load_image(path) }
-export fn save_png(buf_h: i64, path: string) -> bool needs { Fs, Stdio } { return arca_raster_save_png(buf_h, path) == 1 }
-export fn raster_backend_info() -> string needs { Stdio } { return arca_raster_backend_info() }
+export function font_register(path: string, family_alias: string, weight: i64): bool needs { Fs, Stdio } { return arca_font_register(path, family_alias, weight) == 1 }
+export function font_measure(text: string, family: string, size: f64, weight: i64, letter_spacing: f64): f64 needs { Stdio } { return arca_font_measure(text, family, size, weight, letter_spacing) }
+export function font_draw(buf_h: i64, text: string, x: f64, y: f64, family: string, size: f64, weight: i64, rgba: i64, letter_spacing: f64, max_w: f64, align: i64) needs { Stdio } { arca_font_draw(buf_h, text, x, y, family, size, weight, rgba, letter_spacing, max_w, align) }
+export function load_image(path: string): i64 needs { Fs, Stdio } { return arca_raster_load_image(path) }
+export function save_png(buf_h: i64, path: string): bool needs { Fs, Stdio } { return arca_raster_save_png(buf_h, path) == 1 }
+export function raster_backend_info(): string needs { Stdio } { return arca_raster_backend_info() }
 
-export fn pipe_open(cmd: string) -> i64 needs { Process } { return arca_media_pipe_open(cmd) }
-export fn pipe_write_rgba(pipe_h: i64, buf_h: i64) -> bool needs { Process } { return arca_media_pipe_write_rgba(pipe_h, buf_h) == 1 }
-export fn pipe_write_yuv420(pipe_h: i64, buf_h: i64) -> bool needs { Process } { return arca_media_pipe_write_yuv420(pipe_h, buf_h) == 1 }
-export fn pipe_close(pipe_h: i64) -> i64 needs { Process } { return arca_media_pipe_close(pipe_h) }
-export fn cpu_count() -> i64 needs { Process } { return arca_media_cpu_count() }
-export fn spawn_worker(cmd: string) -> i64 needs { Process } { return arca_media_spawn_worker(cmd) }
-export fn wait_worker(pid: i64) -> i64 needs { Process } { return arca_media_wait_worker(pid) }
-export fn exec_status(cmd: string) -> i64 needs { Process } { return arca_media_exec_status(cmd) }
-export fn self_exe() -> string needs { Process } { return arca_media_self_exe() }
-export fn mkdir_p(path: string) -> bool needs { Fs } { return arca_media_mkdir_p(path) == 1 }
-export fn file_size(path: string) -> i64 needs { Fs } { return arca_media_file_size(path) }
-export fn file_mtime_ms(path: string) -> i64 needs { Fs } { return arca_media_file_mtime_ms(path) }
-export fn read_text(path: string) -> string needs { Fs } { return arca_media_read_text(path) }
-export fn write_text(path: string, text: string) -> bool needs { Fs } { return arca_media_write_text(path, text) == 1 }
-export fn monotonic_ms() -> i64 needs { Clock } { return arca_media_monotonic_ms() }
+export function pipe_open(cmd: string): i64 needs { Process } { return arca_media_pipe_open(cmd) }
+export function pipe_write_rgba(pipe_h: i64, buf_h: i64): bool needs { Process } { return arca_media_pipe_write_rgba(pipe_h, buf_h) == 1 }
+export function pipe_write_yuv420(pipe_h: i64, buf_h: i64): bool needs { Process } { return arca_media_pipe_write_yuv420(pipe_h, buf_h) == 1 }
+export function pipe_close(pipe_h: i64): i64 needs { Process } { return arca_media_pipe_close(pipe_h) }
+export function cpu_count(): i64 needs { Process } { return arca_media_cpu_count() }
+export function spawn_worker(cmd: string): i64 needs { Process } { return arca_media_spawn_worker(cmd) }
+export function wait_worker(pid: i64): i64 needs { Process } { return arca_media_wait_worker(pid) }
+export function exec_status(cmd: string): i64 needs { Process } { return arca_media_exec_status(cmd) }
+export function self_exe(): string needs { Process } { return arca_media_self_exe() }
+export function mkdir_p(path: string): bool needs { Fs } { return arca_media_mkdir_p(path) == 1 }
+export function file_size(path: string): i64 needs { Fs } { return arca_media_file_size(path) }
+export function file_mtime_ms(path: string): i64 needs { Fs } { return arca_media_file_mtime_ms(path) }
+export function read_text(path: string): string needs { Fs } { return arca_media_read_text(path) }
+export function write_text(path: string, text: string): bool needs { Fs } { return arca_media_write_text(path, text) == 1 }
+export function monotonic_ms(): i64 needs { Clock } { return arca_media_monotonic_ms() }
 
-export fn bin_create() -> i64 needs { Stdio } { return arca_media_bin_create() }
-export fn bin_push_u8(h: i64, v: i64) needs { Stdio } { arca_media_bin_push_u8(h, v) }
-export fn bin_push_u16_be(h: i64, v: i64) needs { Stdio } { arca_media_bin_push_u16_be(h, v) }
-export fn bin_push_u16_le(h: i64, v: i64) needs { Stdio } { arca_media_bin_push_u16_le(h, v) }
-export fn bin_push_u32_be(h: i64, v: i64) needs { Stdio } { arca_media_bin_push_u32_be(h, v) }
-export fn bin_push_u32_le(h: i64, v: i64) needs { Stdio } { arca_media_bin_push_u32_le(h, v) }
-export fn bin_push_str(h: i64, s: string) needs { Stdio } { arca_media_bin_push_str(h, s) }
-export fn bin_patch_u32_be(h: i64, off: i64, v: i64) needs { Stdio } { arca_media_bin_patch_u32_be(h, off, v) }
-export fn bin_append_buf(dst_h: i64, src_h: i64) needs { Stdio } { arca_media_bin_append_buf(dst_h, src_h) }
-export fn bin_len(h: i64) -> i64 needs { Stdio } { return arca_media_bin_len(h) }
-export fn bin_write_file(h: i64, path: string) -> bool needs { Fs, Stdio } { return arca_media_bin_write_file(h, path) == 1 }
-export fn bin_destroy(h: i64) needs { Stdio } { arca_media_bin_destroy(h) }
-export fn argc() -> i64 needs { Stdio } { return arca_media_argc() }
-export fn argv(idx: i64) -> string needs { Stdio } { return arca_media_argv(idx) }
+export function bin_create(): i64 needs { Stdio } { return arca_media_bin_create() }
+export function bin_push_u8(h: i64, v: i64) needs { Stdio } { arca_media_bin_push_u8(h, v) }
+export function bin_push_u16_be(h: i64, v: i64) needs { Stdio } { arca_media_bin_push_u16_be(h, v) }
+export function bin_push_u16_le(h: i64, v: i64) needs { Stdio } { arca_media_bin_push_u16_le(h, v) }
+export function bin_push_u32_be(h: i64, v: i64) needs { Stdio } { arca_media_bin_push_u32_be(h, v) }
+export function bin_push_u32_le(h: i64, v: i64) needs { Stdio } { arca_media_bin_push_u32_le(h, v) }
+export function bin_push_str(h: i64, s: string) needs { Stdio } { arca_media_bin_push_str(h, s) }
+export function bin_patch_u32_be(h: i64, off: i64, v: i64) needs { Stdio } { arca_media_bin_patch_u32_be(h, off, v) }
+export function bin_append_buf(dst_h: i64, src_h: i64) needs { Stdio } { arca_media_bin_append_buf(dst_h, src_h) }
+export function bin_len(h: i64): i64 needs { Stdio } { return arca_media_bin_len(h) }
+export function bin_write_file(h: i64, path: string): bool needs { Fs, Stdio } { return arca_media_bin_write_file(h, path) == 1 }
+export function bin_destroy(h: i64) needs { Stdio } { arca_media_bin_destroy(h) }
+export function argc(): i64 needs { Stdio } { return arca_media_argc() }
+export function argv(idx: i64): string needs { Stdio } { return arca_media_argv(idx) }

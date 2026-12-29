@@ -3,39 +3,39 @@
 import { List } from "std/list"
 import { len, replace } from "std/string"
 
-export fn select_all(table: string) -> string {
+export function select_all(table: string): string {
     return `SELECT * FROM ${table}`
 }
 
-export fn quote_str(val: string) -> string {
-    let esc = replace(val, "'", "''")
+export function quote_str(val: string): string {
+    const esc = replace(val, "'", "''")
     return `'${esc}'`
 }
 
-export fn quote_ident(name: string) -> string {
-    let esc = replace(name, "\"", "\"\"")
+export function quote_ident(name: string): string {
+    const esc = replace(name, "\"", "\"\"")
     return `"${esc}"`
 }
 
-export fn select_query(
+export function select_query(
     table: string,
     columns: List<string>,
     where_clause: string,
     order_by: string,
     limit: i64,
     offset: i64
-) -> string {
-    let mut cols = "*"
+): string {
+    let cols = "*"
     if columns.len() > 0 {
         cols = ""
-        let mut i = 0
+        let i = 0
         while i < columns.len() {
             if i > 0 { cols = cols + ", " }
             cols = cols + columns.get(i)
             i = i + 1
         }
     }
-    let mut q = `SELECT ${cols} FROM ${table}`
+    let q = `SELECT ${cols} FROM ${table}`
     if len(where_clause) > 0 { q = q + ` WHERE ${where_clause}` }
     if len(order_by) > 0 { q = q + ` ORDER BY ${order_by}` }
     if limit > 0 { q = q + ` LIMIT ${limit}` }
@@ -43,11 +43,11 @@ export fn select_query(
     return q
 }
 
-export fn insert_query(table: string, cols: List<string>, vals: List<string>) -> string {
-    let mut c_str = ""
-    let mut v_str = ""
-    let n = if cols.len() < vals.len() { cols.len() } else { vals.len() }
-    let mut i = 0
+export function insert_query(table: string, cols: List<string>, vals: List<string>): string {
+    let c_str = ""
+    let v_str = ""
+    const n = if cols.len() < vals.len() { cols.len() } else { vals.len() }
+    let i = 0
     while i < n {
         if i > 0 {
             c_str = c_str + ", "
@@ -60,22 +60,22 @@ export fn insert_query(table: string, cols: List<string>, vals: List<string>) ->
     return `INSERT INTO ${table} (${c_str}) VALUES (${v_str})`
 }
 
-export fn update_query(table: string, cols: List<string>, vals: List<string>, where_clause: string) -> string {
-    let mut sets = ""
-    let n = if cols.len() < vals.len() { cols.len() } else { vals.len() }
-    let mut i = 0
+export function update_query(table: string, cols: List<string>, vals: List<string>, where_clause: string): string {
+    let sets = ""
+    const n = if cols.len() < vals.len() { cols.len() } else { vals.len() }
+    let i = 0
     while i < n {
         if i > 0 { sets = sets + ", " }
         sets = sets + `${cols.get(i)} = ${vals.get(i)}`
         i = i + 1
     }
-    let mut q = `UPDATE ${table} SET ${sets}`
+    let q = `UPDATE ${table} SET ${sets}`
     if len(where_clause) > 0 { q = q + ` WHERE ${where_clause}` }
     return q
 }
 
-export fn delete_query(table: string, where_clause: string) -> string {
-    let mut q = `DELETE FROM ${table}`
+export function delete_query(table: string, where_clause: string): string {
+    let q = `DELETE FROM ${table}`
     if len(where_clause) > 0 { q = q + ` WHERE ${where_clause}` }
     return q
 }

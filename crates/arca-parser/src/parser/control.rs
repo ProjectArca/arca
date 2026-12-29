@@ -125,6 +125,82 @@ impl<'a> Parser<'a> {
         })
     }
 
+    pub(crate) fn parse_switch_expr(&mut self) -> Option<Expr> {
+        let start_span = self.current_token.span;
+        self.advance(); // switch
+
+        let value = self.parse_expression(Precedence::Lowest)?;
+        if !self.expect(TokenKind::OpenBrace) {
+            return None;
+        }
+
+        let mut arms = Vec::new();
+        while self.current_token.kind != TokenKind::CloseBrace
+            && self.current_token.kind != TokenKind::Eof
+        {
+            let arm_start = self.current_token.span;
+            let pattern = if self.current_token.kind == TokenKind::Case {
+                self.advance();
+                let pat = self.parse_pattern()?;
+                self.expect(TokenKind::Colon);
+                pat
+            } else if self.current_token.kind == TokenKind::DefaultKw {
+                self.advance();
+                self.expect(TokenKind::Colon);
+                Pattern::Wildcard
+            } else {
+                self.advance();
+                continue;
+            };
+
+            let mut statements = Vec::new();
+            let mut final_expr: Option<Box<Expr>> = None;
+            while !matches!(
+                self.current_token.kind,
+                TokenKind::Case | TokenKind::DefaultKw | TokenKind::CloseBrace | TokenKind::Eof
+            ) {
+                if self.current_token.kind == TokenKind::Break {
+                    self.advance();
+                    if self.current_token.kind == TokenKind::Semicolon {
+                        self.advance();
+                    }
+                    break;
+                }
+                if let Some(stmt) = self.parse_statement() {
+                    statements.push(stmt);
+                } else {
+                    self.advance();
+                }
+            }
+            if let Some(Stmt::Expr { expr, has_semicolon: false, .. }) = statements.last() {
+                let e = expr.clone();
+                statements.pop();
+                final_expr = Some(Box::new(e));
+            }
+            let arm_end = self.current_token.span;
+            let block = BlockExpr {
+                statements,
+                final_expr,
+                span: Span::new(arm_start.start, arm_end.end, arm_start.start_loc, arm_end.end_loc),
+            };
+            arms.push(MatchArm {
+                pattern,
+                guard: None,
+                body: Expr::Block(block),
+                span: Span::new(arm_start.start, arm_end.end, arm_start.start_loc, arm_end.end_loc),
+            });
+        }
+
+        let end_span = self.current_token.span;
+        self.expect(TokenKind::CloseBrace);
+
+        Some(Expr::Match {
+            value: Box::new(value),
+            arms,
+            span: Span::new(start_span.start, end_span.end, start_span.start_loc, end_span.end_loc),
+        })
+    }
+
     pub(crate) fn parse_pattern(&mut self) -> Option<Pattern> {
         match &self.current_token.kind {
             TokenKind::IntLiteral(n) => {
@@ -136,6 +212,18 @@ impl<'a> Parser<'a> {
                 let val = s.clone();
                 self.advance();
                 Some(Pattern::Literal(LiteralKind::String(val)))
+            }
+            TokenKind::True => {
+                self.advance();
+                Some(Pattern::Literal(LiteralKind::Bool(true)))
+            }
+            TokenKind::False => {
+                self.advance();
+                Some(Pattern::Literal(LiteralKind::Bool(false)))
+            }
+            TokenKind::Null | TokenKind::NoneKw => {
+                self.advance();
+                Some(Pattern::Literal(LiteralKind::None))
             }
             TokenKind::Identifier(id) => {
                 let name = id.clone();

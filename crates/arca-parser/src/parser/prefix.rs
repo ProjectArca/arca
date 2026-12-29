@@ -63,9 +63,13 @@ impl<'a> Parser<'a> {
                 self.advance();
                 Some(Expr::Literal { value: LiteralKind::Bool(false), span: token.span })
             }
-            TokenKind::NoneKw => {
+            TokenKind::NoneKw | TokenKind::Null => {
                 self.advance();
                 Some(Expr::Literal { value: LiteralKind::None, span: token.span })
+            }
+            TokenKind::This => {
+                self.advance();
+                Some(Expr::Identifier { name: "self".into(), span: token.span })
             }
             TokenKind::Identifier(id) => self.parse_ident_prefix(id.clone(), token.span),
             TokenKind::OpenParen => self.parse_paren_or_closure(token.span),
@@ -107,6 +111,7 @@ impl<'a> Parser<'a> {
             }
             TokenKind::If => self.parse_if_expr(),
             TokenKind::Match => self.parse_match_expr(),
+            TokenKind::Switch => self.parse_switch_expr(),
             TokenKind::Comptime => self.parse_comptime_expr(token.span),
             TokenKind::Loop => self.parse_loop_expr(token.span),
             TokenKind::Move | TokenKind::Borrow => self.parse_ownership_expr(token.kind, token.span),

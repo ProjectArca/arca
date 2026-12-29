@@ -2,69 +2,69 @@
 
 import { len, sub, find, find_from, replace, trim } from "std/string"
 
-export fn escape(s: string) -> string {
-    let a = replace(s, "&", "&amp;")
-    let b = replace(a, "<", "&lt;")
-    let c = replace(b, ">", "&gt;")
-    let d = replace(c, "\"", "&quot;")
+export function escape(s: string): string {
+    const a = replace(s, "&", "&amp;")
+    const b = replace(a, "<", "&lt;")
+    const c = replace(b, ">", "&gt;")
+    const d = replace(c, "\"", "&quot;")
     return replace(d, "'", "&apos;")
 }
 
-export fn unescape(s: string) -> string {
-    let a = replace(s, "&apos;", "'")
-    let b = replace(a, "&quot;", "\"")
-    let c = replace(b, "&gt;", ">")
-    let d = replace(c, "&lt;", "<")
+export function unescape(s: string): string {
+    const a = replace(s, "&apos;", "'")
+    const b = replace(a, "&quot;", "\"")
+    const c = replace(b, "&gt;", ">")
+    const d = replace(c, "&lt;", "<")
     return replace(d, "&amp;", "&")
 }
 
-export fn element(tag: string, body: string) -> string {
+export function element(tag: string, body: string): string {
     return `<${tag}>${body}</${tag}>`
 }
 
-export fn element_text(tag: string, text: string) -> string {
+export function element_text(tag: string, text: string): string {
     return `<${tag}>${escape(text)}</${tag}>`
 }
 
-export fn element_attrs(tag: string, attrs: string, body: string) -> string {
+export function element_attrs(tag: string, attrs: string, body: string): string {
     if len(trim(attrs)) == 0 { return element(tag, body) }
     return `<${tag} ${trim(attrs)}>${body}</${tag}>`
 }
 
-export fn self_closing(tag: string, attrs: string) -> string {
+export function self_closing(tag: string, attrs: string): string {
     if len(trim(attrs)) == 0 { return `<${tag}/>` }
     return `<${tag} ${trim(attrs)}/>`
 }
 
-export fn attr(name: string, val: string) -> string {
+export function attr(name: string, val: string): string {
     return `${name}="${escape(val)}"`
 }
 
-export fn declaration(encoding: string) -> string {
+export function declaration(encoding: string): string {
     return `<?xml version="1.0" encoding="${encoding}"?>`
 }
 
 /// Extract inner text of the first `<tag ...>...</tag>` element in `xml`.
-export fn extract_tag(xml: string, tag: string) -> string {
-    let open = `<${tag}`
-    let close = `</${tag}>`
-    let start = find(xml, open)
+export function extract_tag(xml: string, tag: string): string {
+    const open = `<${tag}`
+    const close = `</${tag}>`
+    const start = find(xml, open)
     if start < 0 { return "" }
-    let gt = find_from(xml, ">", start)
+    const gt = find_from(xml, ">", start)
     if gt < 0 { return "" }
     if gt > start && sub(xml, gt - 1, gt) == "/" { return "" }
-    let end = find_from(xml, close, gt + 1)
+    const end = find_from(xml, close, gt + 1)
     if end < 0 { return "" }
     return unescape(sub(xml, gt + 1, end))
 }
 
 /// Extract attribute `attr_name="..."` from an XML snippet.
-export fn extract_attr(xml: string, attr_name: string) -> string {
-    let needle = `${attr_name}="`
-    let idx = find(xml, needle)
+export function extract_attr(xml: string, attr_name: string): string {
+    const needle = `${attr_name}="`
+    const idx = find(xml, needle)
     if idx < 0 { return "" }
-    let vs = idx + len(needle)
-    let ve = find_from(xml, "\"", vs)
+    const vs = idx + len(needle)
+    const ve = find_from(xml, "\"", vs)
     if ve < 0 { return "" }
     return unescape(sub(xml, vs, ve))
 }

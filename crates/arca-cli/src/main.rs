@@ -138,7 +138,8 @@ fn main() {
         }
         "fmt" => {
             let check_only = args.iter().any(|a| a == "--check");
-            project::handle_fmt(first_positional(&args).unwrap_or("."), check_only);
+            let migrate_ts = args.iter().any(|a| a == "--migrate-ts");
+            project::handle_fmt(first_positional(&args).unwrap_or("."), check_only, migrate_ts);
         }
         "lsp" => project::handle_lsp(),
         "lint" => {

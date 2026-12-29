@@ -3,11 +3,11 @@
 import { ByteBuf } from "std/bytes"
 
 /// Compare two byte buffers in constant time (returns true iff lengths and all bytes match).
-export fn ct_eq(a: ByteBuf, b: ByteBuf) -> bool {
-    let n = a.len()
+export function ct_eq(a: ByteBuf, b: ByteBuf): bool {
+    const n = a.len()
     if n != b.len() { return false }
-    let mut diff = 0
-    let mut i = 0
+    let diff = 0
+    let i = 0
     while i < n {
         diff = diff | ((a.at(i) & 255) ^ (b.at(i) & 255))
         i = i + 1
@@ -16,15 +16,15 @@ export fn ct_eq(a: ByteBuf, b: ByteBuf) -> bool {
 }
 
 /// Branchless conditional selection: returns `a` when `cond != 0`, else `b`.
-export fn ct_select_i64(cond: i64, a: i64, b: i64) -> i64 {
-    let mask = if cond != 0 { -1 } else { 0 }
+export function ct_select_i64(cond: i64, a: i64, b: i64): i64 {
+    const mask = if cond != 0 { -1 } else { 0 }
     return (a & mask) | (b & (mask ^ -1))
 }
 
 /// Overwrite all bytes in `buf` with zeroes.
-export fn wipe_bytes(buf: ByteBuf) {
-    let n = buf.len()
-    let mut i = 0
+export function wipe_bytes(buf: ByteBuf) {
+    const n = buf.len()
+    let i = 0
     while i < n {
         buf.set_u8(i, 0)
         i = i + 1

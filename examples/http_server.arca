@@ -3,7 +3,7 @@
 
 import { serve } from "std/http"
 
-fn main() {
+function main() {
   println("Server running on http://localhost:3000")
   serve(3000)
 }

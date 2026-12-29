@@ -14,15 +14,15 @@ export struct ResourcePool {
 }
 
 /// Number of free slots remaining given `max_size` and `in_use`.
-export fn available(max_size: i64, in_use: i64) -> i64 {
+export function available(max_size: i64, in_use: i64): i64 {
     if in_use >= max_size { return 0 }
     return max_size - in_use
 }
 
-export fn pool_new(max_size: i64) -> ResourcePool {
-    let cap = if max_size < 0 { 0 } else { max_size }
-    let slots = List<i64>.new()
-    let mut i = cap - 1
+export function pool_new(max_size: i64): ResourcePool {
+    const cap = if max_size < 0 { 0 } else { max_size }
+    const slots = List<i64>.new()
+    let i = cap - 1
     while i >= 0 {
         slots.push(i)
         i = i - 1
@@ -39,12 +39,12 @@ export fn pool_new(max_size: i64) -> ResourcePool {
 }
 
 /// Acquire a slot ID (`>= 0`), or `-1` when exhausted.
-export fn pool_acquire(p: ResourcePool) -> i64 {
+export function pool_acquire(p: ResourcePool): i64 {
     if p.free_slots.is_empty() {
         p.rejected_total = p.rejected_total + 1
         return -1
     }
-    let slot = p.free_slots.pop()
+    const slot = p.free_slots.pop()
     p.in_use = p.in_use + 1
     p.acquired_total = p.acquired_total + 1
     if p.in_use > p.peak_in_use {
@@ -54,12 +54,12 @@ export fn pool_acquire(p: ResourcePool) -> i64 {
 }
 
 /// Release a previously acquired slot ID back to the pool.
-export fn pool_release(p: ResourcePool, slot: i64) -> bool {
+export function pool_release(p: ResourcePool, slot: i64): bool {
     if slot < 0 || slot >= p.max_size || p.in_use <= 0 {
         return false
     }
-    let n = p.free_slots.len()
-    let mut i = 0
+    const n = p.free_slots.len()
+    let i = 0
     while i < n {
         if p.free_slots.get(i) == slot {
             return false
@@ -72,11 +72,11 @@ export fn pool_release(p: ResourcePool, slot: i64) -> bool {
     return true
 }
 
-export fn pool_available(p: ResourcePool) -> i64 {
+export function pool_available(p: ResourcePool): i64 {
     return available(p.max_size, p.in_use)
 }
 
-export fn pool_utilization(p: ResourcePool) -> f64 {
+export function pool_utilization(p: ResourcePool): f64 {
     if p.max_size <= 0 {
         return 0.0
     }

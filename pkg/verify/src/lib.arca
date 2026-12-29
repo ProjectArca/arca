@@ -16,8 +16,8 @@ export struct CheckReport {
 }
 
 /// Deterministic LCG/xorshift step for property-based testing.
-export fn next_seed(seed: i64) -> i64 {
-    let mut x = seed
+export function next_seed(seed: i64): i64 {
+    let x = seed
     if x == 0 {
         x = 88172645463325252
     }
@@ -25,29 +25,29 @@ export fn next_seed(seed: i64) -> i64 {
     return x
 }
 
-export fn rng_new(seed: i64) -> Rng {
+export function rng_new(seed: i64): Rng {
     return Rng { state: if seed == 0 { 88172645463325252 } else { seed } }
 }
 
-export fn rng_next_i64(r: Rng) -> i64 {
+export function rng_next_i64(r: Rng): i64 {
     r.state = next_seed(r.state)
     return r.state
 }
 
-export fn rng_range(r: Rng, lo: i64, hi: i64) -> i64 {
+export function rng_range(r: Rng, lo: i64, hi: i64): i64 {
     if hi <= lo { return lo }
-    let span = hi - lo + 1
-    let mut v = rng_next_i64(r)
+    const span = hi - lo + 1
+    let v = rng_next_i64(r)
     if v < 0 { v = -v }
     return lo + (v % span)
 }
 
-export fn rng_bool(r: Rng) -> bool {
+export function rng_bool(r: Rng): bool {
     return (rng_next_i64(r) & 1) != 0
 }
 
 /// Shrink a failing non-negative integer towards zero.
-export fn shrink_i64(val: i64) -> i64 {
+export function shrink_i64(val: i64): i64 {
     if val <= 0 {
         return 0
     }
@@ -55,15 +55,15 @@ export fn shrink_i64(val: i64) -> i64 {
 }
 
 /// Shrink a failing integer toward zero while `pred(candidate)` remains false.
-export fn shrink_until_pass(failing: i64, pred: (i64) -> bool) -> i64 {
-    let mut best = failing
+export function shrink_until_pass(failing: i64, pred: (i64) -> bool): i64 {
+    let best = failing
     while best > 0 {
-        let cand = shrink_i64(best)
+        const cand = shrink_i64(best)
         if cand == best { break }
         if !pred(cand) {
             best = cand
         } else {
-            let mid = (cand + best) / 2
+            const mid = (cand + best) / 2
             if mid > cand && mid < best && !pred(mid) {
                 best = mid
             } else {
@@ -75,20 +75,20 @@ export fn shrink_until_pass(failing: i64, pred: (i64) -> bool) -> i64 {
 }
 
 /// Format a deterministic `--replay` token for reproducing a failing property trial.
-export fn replay_token(seed: i64, trial: i64) -> string {
+export function replay_token(seed: i64, trial: i64): string {
     return `s${seed}:t${trial}`
 }
 
-export fn parse_replay_seed(token: string) -> i64 {
-    let colon = find(token, ":")
+export function parse_replay_seed(token: string): i64 {
+    const colon = find(token, ":")
     if len(token) < 2 || sub(token, 0, 1) != "s" || colon < 2 {
         return 0
     }
     return parse_i64(sub(token, 1, colon))
 }
 
-export fn parse_replay_trial(token: string) -> i64 {
-    let colon = find(token, ":")
+export function parse_replay_trial(token: string): i64 {
+    const colon = find(token, ":")
     if colon < 0 || colon + 2 >= len(token) || sub(token, colon + 1, colon + 2) != "t" {
         return 0
     }
@@ -96,13 +96,13 @@ export fn parse_replay_trial(token: string) -> i64 {
 }
 
 /// Run `trials` property tests on generated integers in `[lo, hi]` with automatic shrinking.
-export fn forall_i64(seed: i64, trials: i64, lo: i64, hi: i64, prop: (i64) -> bool) -> CheckReport {
-    let r = rng_new(seed)
-    let mut t = 0
+export function forall_i64(seed: i64, trials: i64, lo: i64, hi: i64, prop: (i64) -> bool): CheckReport {
+    const r = rng_new(seed)
+    let t = 0
     while t < trials {
         let x = rng_range(r, lo, hi)
         if !prop(x) {
-            let shrunk = shrink_until_pass(x, prop)
+            const shrunk = shrink_until_pass(x, prop)
             return CheckReport {
                 passed: false,
                 trials_run: t + 1,

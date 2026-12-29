@@ -8,71 +8,71 @@ export struct MetricsRegistry {
     gauges: Dict<i64>
 }
 
-export fn counter_line(name: string, val: i64) -> string {
+export function counter_line(name: string, val: i64): string {
     return `${name} ${val}`
 }
 
-export fn gauge_line(name: string, val: f64) -> string {
+export function gauge_line(name: string, val: f64): string {
     return `${name} ${val}`
 }
 
-export fn labeled_counter_line(name: string, label_k: string, label_v: string, val: i64) -> string {
+export function labeled_counter_line(name: string, label_k: string, label_v: string, val: i64): string {
     return `${name}{${label_k}="${label_v}"} ${val}`
 }
 
-export fn registry_new() -> MetricsRegistry {
+export function registry_new(): MetricsRegistry {
     return MetricsRegistry {
         counters: Dict<i64>.new(),
         gauges: Dict<i64>.new()
     }
 }
 
-export fn counter_inc(r: MetricsRegistry, name: string, delta: i64) {
-    let cur = if r.counters.has(name) { r.counters.get(name) } else { 0 }
+export function counter_inc(r: MetricsRegistry, name: string, delta: i64) {
+    const cur = if r.counters.has(name) { r.counters.get(name) } else { 0 }
     r.counters.set(name, cur + delta)
 }
 
-export fn counter_get(r: MetricsRegistry, name: string) -> i64 {
+export function counter_get(r: MetricsRegistry, name: string): i64 {
     if !r.counters.has(name) { return 0 }
     return r.counters.get(name)
 }
 
-export fn gauge_set(r: MetricsRegistry, name: string, val: i64) {
+export function gauge_set(r: MetricsRegistry, name: string, val: i64) {
     r.gauges.set(name, val)
 }
 
-export fn gauge_get(r: MetricsRegistry, name: string) -> i64 {
+export function gauge_get(r: MetricsRegistry, name: string): i64 {
     if !r.gauges.has(name) { return 0 }
     return r.gauges.get(name)
 }
 
 /// Export all registered counters and gauges in Prometheus text exposition format.
-export fn render_prometheus(r: MetricsRegistry) -> string {
-    let mut out = ""
-    let mut i = 0
+export function render_prometheus(r: MetricsRegistry): string {
+    let out = ""
+    let i = 0
     while i < r.counters.len() {
-        let k = r.counters.key_at(i)
-        let v = r.counters.val_at(i)
+        const k = r.counters.key_at(i)
+        const v = r.counters.val_at(i)
         out = out + `# TYPE ${k} counter\n${counter_line(k, v)}\n`
         i = i + 1
     }
     i = 0
     while i < r.gauges.len() {
-        let k = r.gauges.key_at(i)
-        let v = r.gauges.val_at(i)
+        const k = r.gauges.key_at(i)
+        const v = r.gauges.val_at(i)
         out = out + `# TYPE ${k} gauge\n${k} ${v}\n`
         i = i + 1
     }
     return out
 }
 
-export fn histogram_bucket_counts(samples: List<i64>, bounds: List<i64>) -> List<i64> {
-    let counts = List<i64>.new()
-    let mut bi = 0
+export function histogram_bucket_counts(samples: List<i64>, bounds: List<i64>): List<i64> {
+    const counts = List<i64>.new()
+    let bi = 0
     while bi < bounds.len() {
-        let b = bounds.get(bi)
-        let mut c = 0
-        let mut si = 0
+        const b = bounds.get(bi)
+        let c = 0
+        let si = 0
         while si < samples.len() {
             if samples.get(si) <= b { c = c + 1 }
             si = si + 1

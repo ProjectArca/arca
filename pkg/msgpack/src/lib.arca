@@ -2,19 +2,19 @@
 
 import { ByteBuf } from "std/bytes"
 
-export fn fixint_ok(val: i64) -> bool {
+export function fixint_ok(val: i64): bool {
     return val >= 0 && val <= 127
 }
 
-export fn encode_nil(out: ByteBuf) {
+export function encode_nil(out: ByteBuf) {
     out.write_u8(192)
 }
 
-export fn encode_bool(out: ByteBuf, val: bool) {
+export function encode_bool(out: ByteBuf, val: bool) {
     out.write_u8(if val { 195 } else { 194 })
 }
 
-export fn encode_int(out: ByteBuf, val: i64) {
+export function encode_int(out: ByteBuf, val: i64) {
     if val >= 0 && val <= 127 {
         out.write_u8(val)
     } else if val >= -32 && val < 0 {
@@ -31,9 +31,9 @@ export fn encode_int(out: ByteBuf, val: i64) {
     }
 }
 
-export fn encode_str(out: ByteBuf, text: string) {
-    let raw = ByteBuf.from_str(text)
-    let n = raw.len()
+export function encode_str(out: ByteBuf, text: string) {
+    const raw = ByteBuf.from_str(text)
+    const n = raw.len()
     if n <= 31 {
         out.write_u8((160 | n))
     } else if n <= 255 {
@@ -46,7 +46,7 @@ export fn encode_str(out: ByteBuf, text: string) {
     out.append(raw)
 }
 
-export fn encode_array_header(out: ByteBuf, count: i64) {
+export function encode_array_header(out: ByteBuf, count: i64) {
     if count <= 15 {
         out.write_u8((144 | count))
     } else {
@@ -55,7 +55,7 @@ export fn encode_array_header(out: ByteBuf, count: i64) {
     }
 }
 
-export fn encode_map_header(out: ByteBuf, pairs: i64) {
+export function encode_map_header(out: ByteBuf, pairs: i64) {
     if pairs <= 15 {
         out.write_u8((128 | pairs))
     } else {
@@ -64,9 +64,9 @@ export fn encode_map_header(out: ByteBuf, pairs: i64) {
     }
 }
 
-export fn decode_int(buf: ByteBuf, off: i64) -> i64 {
+export function decode_int(buf: ByteBuf, off: i64): i64 {
     if off >= buf.len() { return 0 }
-    let b = buf.at(off)
+    const b = buf.at(off)
     if b <= 127 { return b }
     if b >= 224 { return b - 256 }
     if b == 204 && off + 1 < buf.len() { return buf.at(off + 1) }
@@ -74,7 +74,7 @@ export fn decode_int(buf: ByteBuf, off: i64) -> i64 {
         return ((buf.at(off + 1)) << 8) | (buf.at(off + 2))
     }
     if b == 210 && off + 4 < buf.len() {
-        let u = ((buf.at(off + 1)) << 24)
+        const u = ((buf.at(off + 1)) << 24)
             | ((buf.at(off + 2)) << 16)
             | ((buf.at(off + 3)) << 8)
             | (buf.at(off + 4))
@@ -84,11 +84,11 @@ export fn decode_int(buf: ByteBuf, off: i64) -> i64 {
     return 0
 }
 
-export fn decode_str(buf: ByteBuf, off: i64) -> string {
+export function decode_str(buf: ByteBuf, off: i64): string {
     if off >= buf.len() { return "" }
-    let b = buf.at(off)
-    let mut start = off
-    let mut slen = 0
+    const b = buf.at(off)
+    let start = off
+    let slen = 0
     if b >= 160 && b <= 191 {
         slen = b & 31
         start = off + 1

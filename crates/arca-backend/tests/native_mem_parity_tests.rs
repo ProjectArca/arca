@@ -58,7 +58,8 @@ fn test_c99_linear_memory_and_trig_codegen() {
     assert!(c_code.contains("arca_lin_alloc("), "missing arca_lin_alloc");
     assert!(c_code.contains("arca_lin_mark("), "missing arca_lin_mark");
     assert!(c_code.contains("arca_lin_reset("), "missing arca_lin_reset");
-    assert!(c_code.contains("arca_mem_store_f32("), "missing arca_mem_store_f32");
+    assert!(c_code.contains("memcpy("), "missing inline memcpy for arca_mem_store/load");
+    assert!(c_code.contains("memset("), "missing inline memset for arca_mem_zero");
     assert!(c_code.contains("arca_f32_bits("), "missing arca_f32_bits");
     assert!(c_code.contains("acos("), "missing acos");
     assert!(c_code.contains("asin("), "missing asin");

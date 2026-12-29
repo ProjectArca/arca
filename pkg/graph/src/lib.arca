@@ -14,32 +14,32 @@ export struct Graph {
     edges: List<Edge>
 }
 
-export fn edge_key(u: i64, v: i64) -> string {
+export function edge_key(u: i64, v: i64): string {
     return `${u}->${v}`
 }
 
-export fn graph_new(node_count: i64) -> Graph {
-    let n = if node_count < 0 { 0 } else { node_count }
+export function graph_new(node_count: i64): Graph {
+    const n = if node_count < 0 { 0 } else { node_count }
     return Graph { node_count: n, edges: List<Edge>.new() }
 }
 
-export fn graph_add_node(g: Graph) -> i64 {
-    let id = g.node_count
+export function graph_add_node(g: Graph): i64 {
+    const id = g.node_count
     g.node_count = g.node_count + 1
     return id
 }
 
-export fn graph_add_edge(g: Graph, u: i64, v: i64, weight: i64) {
+export function graph_add_edge(g: Graph, u: i64, v: i64, weight: i64) {
     if u >= g.node_count { g.node_count = u + 1 }
     if v >= g.node_count { g.node_count = v + 1 }
     g.edges.push(Edge { from_node: u, to_node: v, weight: weight })
 }
 
-export fn graph_has_edge(g: Graph, u: i64, v: i64) -> bool {
-    let n = g.edges.len()
-    let mut i = 0
+export function graph_has_edge(g: Graph, u: i64, v: i64): bool {
+    const n = g.edges.len()
+    let i = 0
     while i < n {
-        let e = g.edges.get(i)
+        const e = g.edges.get(i)
         if e.from_node == u && e.to_node == v {
             return true
         }
@@ -48,10 +48,10 @@ export fn graph_has_edge(g: Graph, u: i64, v: i64) -> bool {
     return false
 }
 
-export fn graph_out_degree(g: Graph, u: i64) -> i64 {
-    let n = g.edges.len()
-    let mut deg = 0
-    let mut i = 0
+export function graph_out_degree(g: Graph, u: i64): i64 {
+    const n = g.edges.len()
+    let deg = 0
+    let i = 0
     while i < n {
         if g.edges.get(i).from_node == u {
             deg = deg + 1
@@ -61,10 +61,10 @@ export fn graph_out_degree(g: Graph, u: i64) -> i64 {
     return deg
 }
 
-export fn graph_in_degree(g: Graph, v: i64) -> i64 {
-    let n = g.edges.len()
-    let mut deg = 0
-    let mut i = 0
+export function graph_in_degree(g: Graph, v: i64): i64 {
+    const n = g.edges.len()
+    let deg = 0
+    let i = 0
     while i < n {
         if g.edges.get(i).to_node == v {
             deg = deg + 1
@@ -75,29 +75,29 @@ export fn graph_in_degree(g: Graph, v: i64) -> i64 {
 }
 
 /// Shortest unweighted hop distance from `src` to `dst`, or `-1` if unreachable.
-export fn graph_bfs_distance(g: Graph, src: i64, dst: i64) -> i64 {
+export function graph_bfs_distance(g: Graph, src: i64, dst: i64): i64 {
     if src < 0 || dst < 0 || src >= g.node_count || dst >= g.node_count {
         return -1
     }
     if src == dst { return 0 }
-    let dist = List<i64>.new()
-    let mut i = 0
+    const dist = List<i64>.new()
+    let i = 0
     while i < g.node_count {
         dist.push(-1)
         i = i + 1
     }
     dist.set(src, 0)
-    let queue = List<i64>.new()
+    const queue = List<i64>.new()
     queue.push(src)
-    let mut head = 0
-    let ec = g.edges.len()
+    let head = 0
+    const ec = g.edges.len()
     while head < queue.len() {
         let u = queue.get(head)
         head = head + 1
-        let d = dist.get(u)
-        let mut ei = 0
+        const d = dist.get(u)
+        let ei = 0
         while ei < ec {
-            let e = g.edges.get(ei)
+            const e = g.edges.get(ei)
             if e.from_node == u && dist.get(e.to_node) < 0 {
                 dist.set(e.to_node, d + 1)
                 if e.to_node == dst {
@@ -111,28 +111,28 @@ export fn graph_bfs_distance(g: Graph, src: i64, dst: i64) -> i64 {
     return -1
 }
 
-export fn graph_reachable(g: Graph, src: i64, dst: i64) -> bool {
+export function graph_reachable(g: Graph, src: i64, dst: i64): bool {
     return graph_bfs_distance(g, src, dst) >= 0
 }
 
 /// Kahn's algorithm: returns true when the directed graph contains a cycle.
-export fn graph_has_cycle(g: Graph) -> bool {
-    let n = g.node_count
+export function graph_has_cycle(g: Graph): bool {
+    const n = g.node_count
     if n <= 0 { return false }
-    let indeg = List<i64>.new()
-    let mut i = 0
+    const indeg = List<i64>.new()
+    let i = 0
     while i < n {
         indeg.push(0)
         i = i + 1
     }
-    let ec = g.edges.len()
-    let mut ei = 0
+    const ec = g.edges.len()
+    let ei = 0
     while ei < ec {
-        let v = g.edges.get(ei).to_node
+        const v = g.edges.get(ei).to_node
         indeg.set(v, indeg.get(v) + 1)
         ei = ei + 1
     }
-    let queue = List<i64>.new()
+    const queue = List<i64>.new()
     i = 0
     while i < n {
         if indeg.get(i) == 0 {
@@ -140,17 +140,17 @@ export fn graph_has_cycle(g: Graph) -> bool {
         }
         i = i + 1
     }
-    let mut visited = 0
-    let mut head = 0
+    let visited = 0
+    let head = 0
     while head < queue.len() {
         let u = queue.get(head)
         head = head + 1
         visited = visited + 1
         ei = 0
         while ei < ec {
-            let e = g.edges.get(ei)
+            const e = g.edges.get(ei)
             if e.from_node == u {
-                let next_deg = indeg.get(e.to_node) - 1
+                const next_deg = indeg.get(e.to_node) - 1
                 indeg.set(e.to_node, next_deg)
                 if next_deg == 0 {
                     queue.push(e.to_node)
@@ -163,24 +163,24 @@ export fn graph_has_cycle(g: Graph) -> bool {
 }
 
 /// Shortest non-negative weighted distance (Dijkstra), or `-1` if unreachable.
-export fn graph_dijkstra(g: Graph, src: i64, dst: i64) -> i64 {
-    let n = g.node_count
+export function graph_dijkstra(g: Graph, src: i64, dst: i64): i64 {
+    const n = g.node_count
     if src < 0 || dst < 0 || src >= n || dst >= n { return -1 }
-    let inf = 900000000000000000
-    let dist = List<i64>.new()
-    let done = List<i64>.new()
-    let mut i = 0
+    const inf = 900000000000000000
+    const dist = List<i64>.new()
+    const done = List<i64>.new()
+    let i = 0
     while i < n {
         dist.push(inf)
         done.push(0)
         i = i + 1
     }
     dist.set(src, 0)
-    let ec = g.edges.len()
-    let mut step = 0
+    const ec = g.edges.len()
+    let step = 0
     while step < n {
-        let mut u = -1
-        let mut best = inf
+        let u = -1
+        let best = inf
         i = 0
         while i < n {
             if done.get(i) == 0 && dist.get(i) < best {
@@ -191,11 +191,11 @@ export fn graph_dijkstra(g: Graph, src: i64, dst: i64) -> i64 {
         }
         if u < 0 || u == dst { break }
         done.set(u, 1)
-        let mut ei = 0
+        let ei = 0
         while ei < ec {
-            let e = g.edges.get(ei)
+            const e = g.edges.get(ei)
             if e.from_node == u && e.weight >= 0 {
-                let cand = best + e.weight
+                const cand = best + e.weight
                 if cand < dist.get(e.to_node) {
                     dist.set(e.to_node, cand)
                 }
@@ -204,7 +204,7 @@ export fn graph_dijkstra(g: Graph, src: i64, dst: i64) -> i64 {
         }
         step = step + 1
     }
-    let ans = dist.get(dst)
+    const ans = dist.get(dst)
     if ans >= inf { return -1 }
     return ans
 }

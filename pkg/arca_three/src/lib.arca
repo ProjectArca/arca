@@ -18,66 +18,66 @@ export struct ThreeNativeHost {
     headless: bool
 }
 
-export fn three_native_available() -> bool {
+export function three_native_available(): bool {
     return native_metal_available() && jsc_available()
 }
 
 /// Open a native Metal viewport + JavaScriptCore runtime and preload `arca-three-renderer.js`.
-export fn three_host_open(
+export function three_host_open(
     title: string,
     width: i64,
     height: i64,
     headless: bool,
     three_js_path: string,
     renderer_js_path: string
-) -> ThreeNativeHost {
-    let vp = viewport_open(title, width, height, headless)
-    let vm = jsc_create(vp)
+): ThreeNativeHost {
+    const vp = viewport_open(title, width, height, headless)
+    const vm = jsc_create(vp)
     if headless {
-        let _h = jsc_eval(vm, "globalThis.__ARCA_HEADLESS = true;", "arca:headless")
+        const _h = jsc_eval(vm, "globalThis.__ARCA_HEADLESS = true;", "arca:headless")
     } else {
-        let _h = jsc_eval(vm, "globalThis.__ARCA_HEADLESS = false;", "arca:headless")
+        const _h = jsc_eval(vm, "globalThis.__ARCA_HEADLESS = false;", "arca:headless")
     }
     if three_js_path != "" {
-        let _ok1 = jsc_eval_file(vm, three_js_path)
+        const _ok1 = jsc_eval_file(vm, three_js_path)
     }
     if renderer_js_path != "" {
-        let _ok2 = jsc_eval_file(vm, renderer_js_path)
+        const _ok2 = jsc_eval_file(vm, renderer_js_path)
     }
     return ThreeNativeHost { vp: vp, vm: vm, headless: headless }
 }
 
 /// Evaluate a Three.js application script file inside the native runtime.
-export fn three_host_load_script(host: ThreeNativeHost, script_path: string) -> bool {
+export function three_host_load_script(host: ThreeNativeHost, script_path: string): bool {
     return jsc_eval_file(host.vm, script_path)
 }
 
 /// Evaluate inline JavaScript inside the native runtime.
-export fn three_host_eval(host: ThreeNativeHost, code: string, name: string) -> bool {
+export function three_host_eval(host: ThreeNativeHost, code: string, name: string): bool {
     return jsc_eval(host.vm, code, name)
 }
 
 /// Run the native Cocoa + Metal + JSC `requestAnimationFrame` event loop until closed or `max_frames` reached (`<= 0` = infinite).
-export fn three_host_run(host: ThreeNativeHost, max_frames: i64) -> i64 {
-    let mut frames = 0
-    let mut running = true
-    let mut sim_ms = 0.0
+export function three_host_run(host: ThreeNativeHost, max_frames: i64): i64 {
+    let frames = 0
+    let running = true
+    let sim_ms = 0.0
 
     while running {
         if !host.headless {
             if !viewport_is_open(host.vp) {
                 running = false
             } else {
-                let mut guard = 0
+                let guard = 0
                 while guard < 128 {
-                    let ev = viewport_poll_raw_event(host.vp)
+                    const ev = viewport_poll_raw_event(host.vp)
                     if ev == 0 {
                         guard = 128
                     } else if ev == 1 {
                         running = false
                         guard = 128
                     } else {
-                        let code = viewport_ev_code(host.vp)
+                        const code = viewport_ev_code(host.vp)
                         if ev == 2 && code == 27 {
                             running = false
                             guard = 128
@@ -91,9 +91,9 @@ export fn three_host_run(host: ThreeNativeHost, max_frames: i64) -> i64 {
         }
 
         if running {
-            let now_ms = if host.headless { sim_ms } else { viewport_time_sec() * 1000.0 }
+            const now_ms = if host.headless { sim_ms } else { viewport_time_sec() * 1000.0 }
             sim_ms = sim_ms + (1000.0 / 60.0)
-            let _ran = jsc_tick_raf(host.vm, now_ms)
+            const _ran = jsc_tick_raf(host.vm, now_ms)
             frames = frames + 1
             if jsc_should_quit(host.vm) { running = false }
             if max_frames > 0 && frames >= max_frames { running = false }
@@ -102,7 +102,7 @@ export fn three_host_run(host: ThreeNativeHost, max_frames: i64) -> i64 {
     return frames
 }
 
-export fn three_host_close(host: ThreeNativeHost) {
+export function three_host_close(host: ThreeNativeHost) {
     jsc_destroy(host.vm)
     viewport_close(host.vp)
 }

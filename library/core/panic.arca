@@ -3,7 +3,7 @@
 struct Panic {}
 
 extend Panic {
-  fn catch_unwind(f: fn()) {
+  function catch_unwind(f: fn()) {
     f()
   }
 }

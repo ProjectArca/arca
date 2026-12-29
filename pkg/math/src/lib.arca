@@ -18,31 +18,31 @@ export struct Rect {
     h: f64
 }
 
-export fn lerp(a: f64, b: f64, t: f64) -> f64 {
+export function lerp(a: f64, b: f64, t: f64): f64 {
     return a + (b - a) * t
 }
 
-export fn clamp(x: f64, lo: f64, hi: f64) -> f64 {
+export function clamp(x: f64, lo: f64, hi: f64): f64 {
     if x < lo { return lo }
     if x > hi { return hi }
     return x
 }
 
-export fn smoothstep(edge0: f64, edge1: f64, x: f64) -> f64 {
+export function smoothstep(edge0: f64, edge1: f64, x: f64): f64 {
     if edge1 == edge0 { return 0.0 }
-    let t = clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0)
+    const t = clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0)
     return t * t * (3.0 - 2.0 * t)
 }
 
-export fn dot2(ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+export function dot2(ax: f64, ay: f64, bx: f64, by: f64): f64 {
     return ax * bx + ay * by
 }
 
-export fn dot3(a: Vec3, b: Vec3) -> f64 {
+export function dot3(a: Vec3, b: Vec3): f64 {
     return a.x * b.x + a.y * b.y + a.z * b.z
 }
 
-export fn cross3(a: Vec3, b: Vec3) -> Vec3 {
+export function cross3(a: Vec3, b: Vec3): Vec3 {
     return Vec3 {
         x: a.y * b.z - a.z * b.y,
         y: a.z * b.x - a.x * b.z,
@@ -50,44 +50,44 @@ export fn cross3(a: Vec3, b: Vec3) -> Vec3 {
     }
 }
 
-export fn vec2_add(a: Vec2, b: Vec2) -> Vec2 { return Vec2 { x: a.x + b.x, y: a.y + b.y } }
-export fn vec2_sub(a: Vec2, b: Vec2) -> Vec2 { return Vec2 { x: a.x - b.x, y: a.y - b.y } }
-export fn vec2_scale(a: Vec2, s: f64) -> Vec2 { return Vec2 { x: a.x * s, y: a.y * s } }
-export fn vec2_len_sq(a: Vec2) -> f64 { return a.x * a.x + a.y * a.y }
-export fn vec2_len(a: Vec2) -> f64 { return f_sqrt(vec2_len_sq(a)) }
+export function vec2_add(a: Vec2, b: Vec2): Vec2 { return Vec2 { x: a.x + b.x, y: a.y + b.y } }
+export function vec2_sub(a: Vec2, b: Vec2): Vec2 { return Vec2 { x: a.x - b.x, y: a.y - b.y } }
+export function vec2_scale(a: Vec2, s: f64): Vec2 { return Vec2 { x: a.x * s, y: a.y * s } }
+export function vec2_len_sq(a: Vec2): f64 { return a.x * a.x + a.y * a.y }
+export function vec2_len(a: Vec2): f64 { return f_sqrt(vec2_len_sq(a)) }
 
-export fn vec2_norm(a: Vec2) -> Vec2 {
-    let l = vec2_len(a)
+export function vec2_norm(a: Vec2): Vec2 {
+    const l = vec2_len(a)
     if l <= 0.0000001 { return Vec2 { x: 0.0, y: 0.0 } }
     return Vec2 { x: a.x / l, y: a.y / l }
 }
 
-export fn vec3_len(a: Vec3) -> f64 { return f_sqrt(dot3(a, a)) }
+export function vec3_len(a: Vec3): f64 { return f_sqrt(dot3(a, a)) }
 
-export fn vec3_norm(a: Vec3) -> Vec3 {
-    let l = vec3_len(a)
+export function vec3_norm(a: Vec3): Vec3 {
+    const l = vec3_len(a)
     if l <= 0.0000001 { return Vec3 { x: 0.0, y: 0.0, z: 0.0 } }
     return Vec3 { x: a.x / l, y: a.y / l, z: a.z / l }
 }
 
-export fn rect_contains(r: Rect, px: f64, py: f64) -> bool {
+export function rect_contains(r: Rect, px: f64, py: f64): bool {
     return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h
 }
 
-export fn rect_intersects(a: Rect, b: Rect) -> bool {
+export function rect_intersects(a: Rect, b: Rect): bool {
     return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
 }
 
-export fn rect_union(a: Rect, b: Rect) -> Rect {
-    let x0 = if a.x < b.x { a.x } else { b.x }
-    let y0 = if a.y < b.y { a.y } else { b.y }
-    let x1 = if a.x + a.w > b.x + b.w { a.x + a.w } else { b.x + b.w }
-    let y1 = if a.y + a.h > b.y + b.h { a.y + a.h } else { b.y + b.h }
+export function rect_union(a: Rect, b: Rect): Rect {
+    const x0 = if a.x < b.x { a.x } else { b.x }
+    const y0 = if a.y < b.y { a.y } else { b.y }
+    const x1 = if a.x + a.w > b.x + b.w { a.x + a.w } else { b.x + b.w }
+    const y1 = if a.y + a.h > b.y + b.h { a.y + a.h } else { b.y + b.h }
     return Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
 }
 
-export fn remap(val: f64, in_min: f64, in_max: f64, out_min: f64, out_max: f64) -> f64 {
+export function remap(val: f64, in_min: f64, in_max: f64, out_min: f64, out_max: f64): f64 {
     if in_max == in_min { return out_min }
-    let t = (val - in_min) / (in_max - in_min)
+    const t = (val - in_min) / (in_max - in_min)
     return out_min + (out_max - out_min) * t
 }

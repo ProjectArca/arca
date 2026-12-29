@@ -11,18 +11,18 @@ export struct MerkleProof {
     is_left: List<i64>      // 1 if sibling goes on left, 0 if sibling goes on right
 }
 
-fn hex_nibble(c: i64) -> i64 {
+function hex_nibble(c: i64): i64 {
     if c >= 48 && c <= 57 { return c - 48 }
     if c >= 65 && c <= 70 { return c - 55 }
     if c >= 97 && c <= 102 { return c - 87 }
     return 0
 }
 
-fn hex_to_bytes(s: string) -> ByteBuf {
-    let raw = ByteBuf.from_str(s)
-    let out = ByteBuf.new()
-    let n = raw.len()
-    let mut i = 0
+function hex_to_bytes(s: string): ByteBuf {
+    const raw = ByteBuf.from_str(s)
+    const out = ByteBuf.new()
+    const n = raw.len()
+    let i = 0
     while i + 1 < n {
         out.write_u8((hex_nibble(raw.at(i)) << 4) | hex_nibble(raw.at(i + 1)))
         i = i + 2
@@ -30,20 +30,20 @@ fn hex_to_bytes(s: string) -> ByteBuf {
     return out
 }
 
-fn lex_lt(a: ByteBuf, b: ByteBuf) -> bool {
-    let n = if a.len() < b.len() { a.len() } else { b.len() }
-    let mut i = 0
+function lex_lt(a: ByteBuf, b: ByteBuf): bool {
+    const n = if a.len() < b.len() { a.len() } else { b.len() }
+    let i = 0
     while i < n {
-        let ba = a.at(i) & 255
-        let bb = b.at(i) & 255
+        const ba = a.at(i) & 255
+        const bb = b.at(i) & 255
         if ba != bb { return ba < bb }
         i = i + 1
     }
     return a.len() < b.len()
 }
 
-fn hash_pair(a: ByteBuf, b: ByteBuf, use_keccak: bool, sort_pairs: bool) -> ByteBuf {
-    let buf = ByteBuf.new()
+function hash_pair(a: ByteBuf, b: ByteBuf, use_keccak: bool, sort_pairs: bool): ByteBuf {
+    const buf = ByteBuf.new()
     if sort_pairs && lex_lt(b, a) {
         buf.append(b)
         buf.append(a)
@@ -55,32 +55,32 @@ fn hash_pair(a: ByteBuf, b: ByteBuf, use_keccak: bool, sort_pairs: bool) -> Byte
     return sha256(buf)
 }
 
-fn hash_leaf(data: string, use_keccak: bool) -> ByteBuf {
-    let raw = ByteBuf.from_str(data)
+function hash_leaf(data: string, use_keccak: bool): ByteBuf {
+    const raw = ByteBuf.from_str(data)
     if use_keccak { return keccak256(raw) }
     return sha256(raw)
 }
 
 /// Compute the 32-byte Merkle root hex string for a list of leaf strings.
-export fn compute_root(leaves: List<string>, use_keccak: bool, sort_pairs: bool) -> string {
-    let n = leaves.len()
+export function compute_root(leaves: List<string>, use_keccak: bool, sort_pairs: bool): string {
+    const n = leaves.len()
     if n == 0 {
         return hash_leaf("", use_keccak).to_hex()
     }
-    let mut layer = List<string>.new()
-    let mut i = 0
+    let layer = List<string>.new()
+    let i = 0
     while i < n {
         layer.push(hash_leaf(leaves.get(i), use_keccak).to_hex())
         i = i + 1
     }
     while layer.len() > 1 {
-        let next = List<string>.new()
-        let cur_n = layer.len()
+        const next = List<string>.new()
+        const cur_n = layer.len()
         i = 0
         while i < cur_n {
-            let left_b = hex_to_bytes(layer.get(i))
-            let right_h = if i + 1 < cur_n { layer.get(i + 1) } else { layer.get(i) }
-            let right_b = hex_to_bytes(right_h)
+            const left_b = hex_to_bytes(layer.get(i))
+            const right_h = if i + 1 < cur_n { layer.get(i + 1) } else { layer.get(i) }
+            const right_b = hex_to_bytes(right_h)
             next.push(hash_pair(left_b, right_b, use_keccak, sort_pairs).to_hex())
             i = i + 2
         }
@@ -90,23 +90,23 @@ export fn compute_root(leaves: List<string>, use_keccak: bool, sort_pairs: bool)
 }
 
 /// Generate a Merkle inclusion proof for `leaf_idx`.
-export fn build_proof(leaves: List<string>, leaf_idx: i64, use_keccak: bool, sort_pairs: bool) -> MerkleProof {
-    let siblings = List<string>.new()
-    let is_left = List<i64>.new()
-    let n = leaves.len()
+export function build_proof(leaves: List<string>, leaf_idx: i64, use_keccak: bool, sort_pairs: bool): MerkleProof {
+    const siblings = List<string>.new()
+    const is_left = List<i64>.new()
+    const n = leaves.len()
     if n <= 1 || leaf_idx < 0 || leaf_idx >= n {
         return MerkleProof { siblings: siblings, is_left: is_left }
     }
-    let mut layer = List<string>.new()
-    let mut i = 0
+    let layer = List<string>.new()
+    let i = 0
     while i < n {
         layer.push(hash_leaf(leaves.get(i), use_keccak).to_hex())
         i = i + 1
     }
-    let mut idx = leaf_idx
+    let idx = leaf_idx
     while layer.len() > 1 {
-        let cur_n = layer.len()
-        let sib_idx = if (idx % 2) == 0 {
+        const cur_n = layer.len()
+        const sib_idx = if (idx % 2) == 0 {
             if idx + 1 < cur_n { idx + 1 } else { idx }
         } else {
             idx - 1
@@ -114,12 +114,12 @@ export fn build_proof(leaves: List<string>, leaf_idx: i64, use_keccak: bool, sor
         siblings.push(layer.get(sib_idx))
         is_left.push(if (idx % 2) == 1 { 1 } else { 0 })
 
-        let next = List<string>.new()
+        const next = List<string>.new()
         i = 0
         while i < cur_n {
-            let left_b = hex_to_bytes(layer.get(i))
-            let right_h = if i + 1 < cur_n { layer.get(i + 1) } else { layer.get(i) }
-            let right_b = hex_to_bytes(right_h)
+            const left_b = hex_to_bytes(layer.get(i))
+            const right_h = if i + 1 < cur_n { layer.get(i + 1) } else { layer.get(i) }
+            const right_b = hex_to_bytes(right_h)
             next.push(hash_pair(left_b, right_b, use_keccak, sort_pairs).to_hex())
             i = i + 2
         }
@@ -130,11 +130,11 @@ export fn build_proof(leaves: List<string>, leaf_idx: i64, use_keccak: bool, sor
 }
 
 /// Verify a Merkle inclusion proof against `root_hex` in constant time.
-export fn verify_proof(leaf: string, proof: MerkleProof, root_hex: string, use_keccak: bool, sort_pairs: bool) -> bool {
-    let mut cur = hash_leaf(leaf, use_keccak)
-    let mut i = 0
+export function verify_proof(leaf: string, proof: MerkleProof, root_hex: string, use_keccak: bool, sort_pairs: bool): bool {
+    let cur = hash_leaf(leaf, use_keccak)
+    let i = 0
     while i < proof.siblings.len() {
-        let sib = hex_to_bytes(proof.siblings.get(i))
+        const sib = hex_to_bytes(proof.siblings.get(i))
         if proof.is_left.get(i) == 1 {
             cur = hash_pair(sib, cur, use_keccak, sort_pairs)
         } else {

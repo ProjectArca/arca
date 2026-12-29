@@ -6,12 +6,12 @@ import { mem_alloc, mem_zero, store_f64_at, load_f64_at, store_i32_at, load_i32_
 import { Vec3, Ray, Aabb, v3, v3_sub, v3_dot, v3_cross, quat_mul, quat_norm, Quat } from "./math3d"
 import { World, entity_alive, entity_set_pos, entity_set_quat, entity_get_pos, entity_get_quat } from "./ecs"
 
-export fn body_static() -> i64 { return 0 }
-export fn body_dynamic() -> i64 { return 1 }
-export fn body_kinematic() -> i64 { return 2 }
+export function body_static(): i64 { return 0 }
+export function body_dynamic(): i64 { return 1 }
+export function body_kinematic(): i64 { return 2 }
 
-export fn shape_sphere() -> i64 { return 0 }
-export fn shape_box() -> i64 { return 1 }
+export function shape_sphere(): i64 { return 0 }
+export function shape_box(): i64 { return 1 }
 
 // Meta layout at meta_ptr:
 //   i32[4] at offset 0: [count, cap, floor_enabled, _pad]
@@ -31,9 +31,9 @@ export struct PhysicsWorld {
     max_bodies: i64
 }
 
-export fn physics_create(max_bodies: i64) -> PhysicsWorld {
-    let cap = if max_bodies < 32 { 32 } else { max_bodies }
-    let meta = mem_alloc(64)
+export function physics_create(max_bodies: i64): PhysicsWorld {
+    const cap = if max_bodies < 32 { 32 } else { max_bodies }
+    const meta = mem_alloc(64)
     mem_zero(meta, 64)
     store_i32_at(meta, 0, 0)
     store_i32_at(meta, 1, cap)
@@ -43,8 +43,8 @@ export fn physics_create(max_bodies: i64) -> PhysicsWorld {
     store_f64_at(meta + 16, 2, 0.0)         // accumulator
     store_f64_at(meta + 16, 3, 0.0)         // floor_y
 
-    let ib = cap * 4
-    let fb = cap * 8
+    const ib = cap * 4
+    const fb = cap * 8
     return PhysicsWorld {
         meta_ptr: meta,
         entity_ptr: mem_alloc(ib),
@@ -61,19 +61,19 @@ export fn physics_create(max_bodies: i64) -> PhysicsWorld {
     }
 }
 
-export fn physics_body_count(pw: PhysicsWorld) -> i64 { return load_i32_at(pw.meta_ptr, 0) }
-export fn physics_set_gravity(pw: PhysicsWorld, gy: f64) { store_f64_at(pw.meta_ptr + 16, 0, gy) }
-export fn physics_set_floor(pw: PhysicsWorld, enabled: i64, floor_y: f64) {
+export function physics_body_count(pw: PhysicsWorld): i64 { return load_i32_at(pw.meta_ptr, 0) }
+export function physics_set_gravity(pw: PhysicsWorld, gy: f64) { store_f64_at(pw.meta_ptr + 16, 0, gy) }
+export function physics_set_floor(pw: PhysicsWorld, enabled: i64, floor_y: f64) {
     store_i32_at(pw.meta_ptr, 2, if enabled != 0 { 1 } else { 0 })
     store_f64_at(pw.meta_ptr + 16, 3, floor_y)
 }
 
-export fn physics_add_sphere(
+export function physics_add_sphere(
     pw: PhysicsWorld, entity_id: i64, kind: i64,
     x: f64, y: f64, z: f64, radius: f64,
     mass: f64, restitution: f64, friction: f64
-) -> i64 {
-    let idx = load_i32_at(pw.meta_ptr, 0)
+): i64 {
+    const idx = load_i32_at(pw.meta_ptr, 0)
     if idx >= pw.max_bodies { return -1 }
     store_i32_at(pw.meta_ptr, 0, idx + 1)
     store_i32_at(pw.entity_ptr, idx, entity_id)
@@ -91,19 +91,19 @@ export fn physics_add_sphere(
     store_f64_at(pw.hx_ptr, idx, radius)
     store_f64_at(pw.hy_ptr, idx, radius)
     store_f64_at(pw.hz_ptr, idx, radius)
-    let inv_m = if kind == body_dynamic() && mass > 0.0001 { 1.0 / mass } else { 0.0 }
+    const inv_m = if kind == body_dynamic() && mass > 0.0001 { 1.0 / mass } else { 0.0 }
     store_f64_at(pw.inv_mass_ptr, idx, inv_m)
     store_f64_at(pw.restitution_ptr, idx, f_clamp(restitution, 0.0, 1.0))
     store_f64_at(pw.friction_ptr, idx, f_clamp(friction, 0.0, 1.0))
     return idx
 }
 
-export fn physics_add_box(
+export function physics_add_box(
     pw: PhysicsWorld, entity_id: i64, kind: i64,
     x: f64, y: f64, z: f64, hx: f64, hy: f64, hz: f64,
     mass: f64, restitution: f64, friction: f64
-) -> i64 {
-    let idx = physics_add_sphere(pw, entity_id, kind, x, y, z, hx, mass, restitution, friction)
+): i64 {
+    const idx = physics_add_sphere(pw, entity_id, kind, x, y, z, hx, mass, restitution, friction)
     if idx < 0 { return -1 }
     store_i32_at(pw.shape_ptr, idx, shape_box())
     store_f64_at(pw.hx_ptr, idx, hx)
@@ -112,40 +112,40 @@ export fn physics_add_box(
     return idx
 }
 
-export fn physics_set_velocity(pw: PhysicsWorld, idx: i64, vx: f64, vy: f64, vz: f64) {
+export function physics_set_velocity(pw: PhysicsWorld, idx: i64, vx: f64, vy: f64, vz: f64) {
     if idx < 0 || idx >= physics_body_count(pw) { return }
     store_f64_at(pw.vx_ptr, idx, vx)
     store_f64_at(pw.vy_ptr, idx, vy)
     store_f64_at(pw.vz_ptr, idx, vz)
 }
 
-export fn physics_get_pos(pw: PhysicsWorld, idx: i64) -> Vec3 {
+export function physics_get_pos(pw: PhysicsWorld, idx: i64): Vec3 {
     if idx < 0 || idx >= physics_body_count(pw) { return v3(0.0, 0.0, 0.0) }
     return v3(load_f64_at(pw.px_ptr, idx), load_f64_at(pw.py_ptr, idx), load_f64_at(pw.pz_ptr, idx))
 }
 
-export fn physics_get_vel(pw: PhysicsWorld, idx: i64) -> Vec3 {
+export function physics_get_vel(pw: PhysicsWorld, idx: i64): Vec3 {
     if idx < 0 || idx >= physics_body_count(pw) { return v3(0.0, 0.0, 0.0) }
     return v3(load_f64_at(pw.vx_ptr, idx), load_f64_at(pw.vy_ptr, idx), load_f64_at(pw.vz_ptr, idx))
 }
 
-export fn physics_body_shape(pw: PhysicsWorld, idx: i64) -> i64 { return load_i32_at(pw.shape_ptr, idx) }
-export fn physics_body_extents(pw: PhysicsWorld, idx: i64) -> Vec3 {
+export function physics_body_shape(pw: PhysicsWorld, idx: i64): i64 { return load_i32_at(pw.shape_ptr, idx) }
+export function physics_body_extents(pw: PhysicsWorld, idx: i64): Vec3 {
     return v3(load_f64_at(pw.hx_ptr, idx), load_f64_at(pw.hy_ptr, idx), load_f64_at(pw.hz_ptr, idx))
 }
 
-fn resolve_contact(
+function resolve_contact(
     pw: PhysicsWorld, a: i64, b: i64,
     nx: f64, ny: f64, nz: f64, pen: f64
 ) {
-    let im_a = load_f64_at(pw.inv_mass_ptr, a)
-    let im_b = load_f64_at(pw.inv_mass_ptr, b)
-    let im_sum = im_a + im_b
+    const im_a = load_f64_at(pw.inv_mass_ptr, a)
+    const im_b = load_f64_at(pw.inv_mass_ptr, b)
+    const im_sum = im_a + im_b
     if im_sum <= 0.0 { return }
 
     // Positional correction (Baumgarte slop)
-    let slop = 0.002
-    let corr = f_max(pen - slop, 0.0) * 0.65 / im_sum
+    const slop = 0.002
+    const corr = f_max(pen - slop, 0.0) * 0.65 / im_sum
     store_f64_at(pw.px_ptr, a, load_f64_at(pw.px_ptr, a) - nx * corr * im_a)
     store_f64_at(pw.py_ptr, a, load_f64_at(pw.py_ptr, a) - ny * corr * im_a)
     store_f64_at(pw.pz_ptr, a, load_f64_at(pw.pz_ptr, a) - nz * corr * im_a)
@@ -153,18 +153,18 @@ fn resolve_contact(
     store_f64_at(pw.py_ptr, b, load_f64_at(pw.py_ptr, b) + ny * corr * im_b)
     store_f64_at(pw.pz_ptr, b, load_f64_at(pw.pz_ptr, b) + nz * corr * im_b)
 
-    let rvx = load_f64_at(pw.vx_ptr, b) - load_f64_at(pw.vx_ptr, a)
-    let rvy = load_f64_at(pw.vy_ptr, b) - load_f64_at(pw.vy_ptr, a)
-    let rvz = load_f64_at(pw.vz_ptr, b) - load_f64_at(pw.vz_ptr, a)
-    let vn = rvx * nx + rvy * ny + rvz * nz
+    const rvx = load_f64_at(pw.vx_ptr, b) - load_f64_at(pw.vx_ptr, a)
+    const rvy = load_f64_at(pw.vy_ptr, b) - load_f64_at(pw.vy_ptr, a)
+    const rvz = load_f64_at(pw.vz_ptr, b) - load_f64_at(pw.vz_ptr, a)
+    const vn = rvx * nx + rvy * ny + rvz * nz
     if vn > 0.0 { return }
 
-    let e = f_min(load_f64_at(pw.restitution_ptr, a), load_f64_at(pw.restitution_ptr, b))
+    const e = f_min(load_f64_at(pw.restitution_ptr, a), load_f64_at(pw.restitution_ptr, b))
     let j = -(1.0 + e) * vn / im_sum
 
-    let jx = nx * j
-    let jy = ny * j
-    let jz = nz * j
+    const jx = nx * j
+    const jy = ny * j
+    const jz = nz * j
     store_f64_at(pw.vx_ptr, a, load_f64_at(pw.vx_ptr, a) - jx * im_a)
     store_f64_at(pw.vy_ptr, a, load_f64_at(pw.vy_ptr, a) - jy * im_a)
     store_f64_at(pw.vz_ptr, a, load_f64_at(pw.vz_ptr, a) - jz * im_a)
@@ -173,16 +173,16 @@ fn resolve_contact(
     store_f64_at(pw.vz_ptr, b, load_f64_at(pw.vz_ptr, b) + jz * im_b)
 
     // Tangential Coulomb friction
-    let mut tx = rvx - nx * vn
-    let mut ty = rvy - ny * vn
-    let mut tz = rvz - nz * vn
-    let tl = f_sqrt(tx * tx + ty * ty + tz * tz)
+    let tx = rvx - nx * vn
+    let ty = rvy - ny * vn
+    let tz = rvz - nz * vn
+    const tl = f_sqrt(tx * tx + ty * ty + tz * tz)
     if tl > 0.0001 {
         tx = tx / tl
         ty = ty / tl
         tz = tz / tl
-        let mu = 0.5 * (load_f64_at(pw.friction_ptr, a) + load_f64_at(pw.friction_ptr, b))
-        let jt = f_clamp(-(rvx * tx + rvy * ty + rvz * tz) / im_sum, -j * mu, j * mu)
+        const mu = 0.5 * (load_f64_at(pw.friction_ptr, a) + load_f64_at(pw.friction_ptr, b))
+        const jt = f_clamp(-(rvx * tx + rvy * ty + rvz * tz) / im_sum, -j * mu, j * mu)
         store_f64_at(pw.vx_ptr, a, load_f64_at(pw.vx_ptr, a) - tx * jt * im_a)
         store_f64_at(pw.vy_ptr, a, load_f64_at(pw.vy_ptr, a) - ty * jt * im_a)
         store_f64_at(pw.vz_ptr, a, load_f64_at(pw.vz_ptr, a) - tz * jt * im_a)
@@ -192,20 +192,20 @@ fn resolve_contact(
     }
 }
 
-fn step_substep(pw: PhysicsWorld, dt: f64) {
-    let n = physics_body_count(pw)
-    let gy = load_f64_at(pw.meta_ptr + 16, 0)
-    let floor_on = load_i32_at(pw.meta_ptr, 2) != 0
-    let floor_y = load_f64_at(pw.meta_ptr + 16, 3)
+function step_substep(pw: PhysicsWorld, dt: f64) {
+    const n = physics_body_count(pw)
+    const gy = load_f64_at(pw.meta_ptr + 16, 0)
+    const floor_on = load_i32_at(pw.meta_ptr, 2) != 0
+    const floor_y = load_f64_at(pw.meta_ptr + 16, 3)
 
     // 1. Semi-implicit Euler integration
-    let mut i = 0
+    let i = 0
     while i < n {
         if load_i32_at(pw.kind_ptr, i) == body_dynamic() {
-            let damp = 1.0 - 0.12 * dt
-            let vx = load_f64_at(pw.vx_ptr, i) * damp
-            let vy = (load_f64_at(pw.vy_ptr, i) + gy * dt) * damp
-            let vz = load_f64_at(pw.vz_ptr, i) * damp
+            const damp = 1.0 - 0.12 * dt
+            const vx = load_f64_at(pw.vx_ptr, i) * damp
+            const vy = (load_f64_at(pw.vy_ptr, i) + gy * dt) * damp
+            const vz = load_f64_at(pw.vz_ptr, i) * damp
             store_f64_at(pw.vx_ptr, i, vx)
             store_f64_at(pw.vy_ptr, i, vy)
             store_f64_at(pw.vz_ptr, i, vz)
@@ -215,17 +215,17 @@ fn step_substep(pw: PhysicsWorld, dt: f64) {
 
             // Floor plane contact
             if floor_on {
-                let half_y = load_f64_at(pw.hy_ptr, i)
-                let py = load_f64_at(pw.py_ptr, i)
+                const half_y = load_f64_at(pw.hy_ptr, i)
+                const py = load_f64_at(pw.py_ptr, i)
                 if py - half_y < floor_y {
                     store_f64_at(pw.py_ptr, i, floor_y + half_y)
-                    let cur_vy = load_f64_at(pw.vy_ptr, i)
+                    const cur_vy = load_f64_at(pw.vy_ptr, i)
                     if cur_vy < 0.0 {
-                        let e = load_f64_at(pw.restitution_ptr, i)
-                        let next_vy = if f_abs(cur_vy) < 0.35 { 0.0 } else { -cur_vy * e }
+                        const e = load_f64_at(pw.restitution_ptr, i)
+                        const next_vy = if f_abs(cur_vy) < 0.35 { 0.0 } else { -cur_vy * e }
                         store_f64_at(pw.vy_ptr, i, next_vy)
-                        let fr = 1.0 - load_f64_at(pw.friction_ptr, i) * 4.5 * dt
-                        let f_clamp_fr = f_clamp(fr, 0.0, 1.0)
+                        const fr = 1.0 - load_f64_at(pw.friction_ptr, i) * 4.5 * dt
+                        const f_clamp_fr = f_clamp(fr, 0.0, 1.0)
                         store_f64_at(pw.vx_ptr, i, load_f64_at(pw.vx_ptr, i) * f_clamp_fr)
                         store_f64_at(pw.vz_ptr, i, load_f64_at(pw.vz_ptr, i) * f_clamp_fr)
                     }
@@ -236,32 +236,32 @@ fn step_substep(pw: PhysicsWorld, dt: f64) {
     }
 
     // 2. Pairwise narrow-phase collisions (2 solver iterations for stable stacking)
-    let mut iter = 0
+    let iter = 0
     while iter < 2 {
         i = 0
         while i < n {
-            let mut j = i + 1
+            let j = i + 1
             while j < n {
-                let im_a = load_f64_at(pw.inv_mass_ptr, i)
-                let im_b = load_f64_at(pw.inv_mass_ptr, j)
+                const im_a = load_f64_at(pw.inv_mass_ptr, i)
+                const im_b = load_f64_at(pw.inv_mass_ptr, j)
                 if im_a + im_b > 0.0 {
-                    let sa = load_i32_at(pw.shape_ptr, i)
-                    let sb = load_i32_at(pw.shape_ptr, j)
-                    let pax = load_f64_at(pw.px_ptr, i)
-                    let pay = load_f64_at(pw.py_ptr, i)
-                    let paz = load_f64_at(pw.pz_ptr, i)
-                    let pbx = load_f64_at(pw.px_ptr, j)
-                    let pby = load_f64_at(pw.py_ptr, j)
-                    let pbz = load_f64_at(pw.pz_ptr, j)
+                    const sa = load_i32_at(pw.shape_ptr, i)
+                    const sb = load_i32_at(pw.shape_ptr, j)
+                    const pax = load_f64_at(pw.px_ptr, i)
+                    const pay = load_f64_at(pw.py_ptr, i)
+                    const paz = load_f64_at(pw.pz_ptr, i)
+                    const pbx = load_f64_at(pw.px_ptr, j)
+                    const pby = load_f64_at(pw.py_ptr, j)
+                    const pbz = load_f64_at(pw.pz_ptr, j)
 
                     if sa == shape_sphere() && sb == shape_sphere() {
-                        let dx = pbx - pax
-                        let dy = pby - pay
-                        let dz = pbz - paz
-                        let rsum = load_f64_at(pw.hx_ptr, i) + load_f64_at(pw.hx_ptr, j)
-                        let d2 = dx * dx + dy * dy + dz * dz
+                        const dx = pbx - pax
+                        const dy = pby - pay
+                        const dz = pbz - paz
+                        const rsum = load_f64_at(pw.hx_ptr, i) + load_f64_at(pw.hx_ptr, j)
+                        const d2 = dx * dx + dy * dy + dz * dz
                         if d2 < rsum * rsum {
-                            let d = f_sqrt(d2)
+                            const d = f_sqrt(d2)
                             if d > 0.00001 {
                                 resolve_contact(pw, i, j, dx / d, dy / d, dz / d, rsum - d)
                             } else {
@@ -269,41 +269,41 @@ fn step_substep(pw: PhysicsWorld, dt: f64) {
                             }
                         }
                     } else if sa == shape_box() && sb == shape_box() {
-                        let ox = (load_f64_at(pw.hx_ptr, i) + load_f64_at(pw.hx_ptr, j)) - f_abs(pbx - pax)
-                        let oy = (load_f64_at(pw.hy_ptr, i) + load_f64_at(pw.hy_ptr, j)) - f_abs(pby - pay)
-                        let oz = (load_f64_at(pw.hz_ptr, i) + load_f64_at(pw.hz_ptr, j)) - f_abs(pbz - paz)
+                        const ox = (load_f64_at(pw.hx_ptr, i) + load_f64_at(pw.hx_ptr, j)) - f_abs(pbx - pax)
+                        const oy = (load_f64_at(pw.hy_ptr, i) + load_f64_at(pw.hy_ptr, j)) - f_abs(pby - pay)
+                        const oz = (load_f64_at(pw.hz_ptr, i) + load_f64_at(pw.hz_ptr, j)) - f_abs(pbz - paz)
                         if ox > 0.0 && oy > 0.0 && oz > 0.0 {
                             if ox <= oy && ox <= oz {
-                                let sx = if pbx >= pax { 1.0 } else { -1.0 }
+                                const sx = if pbx >= pax { 1.0 } else { -1.0 }
                                 resolve_contact(pw, i, j, sx, 0.0, 0.0, ox)
                             } else if oy <= ox && oy <= oz {
-                                let sy = if pby >= pay { 1.0 } else { -1.0 }
+                                const sy = if pby >= pay { 1.0 } else { -1.0 }
                                 resolve_contact(pw, i, j, 0.0, sy, 0.0, oy)
                             } else {
-                                let sz = if pbz >= paz { 1.0 } else { -1.0 }
+                                const sz = if pbz >= paz { 1.0 } else { -1.0 }
                                 resolve_contact(pw, i, j, 0.0, 0.0, sz, oz)
                             }
                         }
                     } else {
                         // Sphere vs Box
-                        let sp = if sa == shape_sphere() { i } else { j }
-                        let bx = if sa == shape_sphere() { j } else { i }
-                        let sx = load_f64_at(pw.px_ptr, sp)
-                        let sy = load_f64_at(pw.py_ptr, sp)
-                        let sz = load_f64_at(pw.pz_ptr, sp)
-                        let sr = load_f64_at(pw.hx_ptr, sp)
-                        let cx = f_clamp(sx, load_f64_at(pw.px_ptr, bx) - load_f64_at(pw.hx_ptr, bx), load_f64_at(pw.px_ptr, bx) + load_f64_at(pw.hx_ptr, bx))
-                        let cy = f_clamp(sy, load_f64_at(pw.py_ptr, bx) - load_f64_at(pw.hy_ptr, bx), load_f64_at(pw.py_ptr, bx) + load_f64_at(pw.hy_ptr, bx))
-                        let cz = f_clamp(sz, load_f64_at(pw.pz_ptr, bx) - load_f64_at(pw.hz_ptr, bx), load_f64_at(pw.pz_ptr, bx) + load_f64_at(pw.hz_ptr, bx))
-                        let dx = sx - cx
-                        let dy = sy - cy
-                        let dz = sz - cz
-                        let d2 = dx * dx + dy * dy + dz * dz
+                        const sp = if sa == shape_sphere() { i } else { j }
+                        const bx = if sa == shape_sphere() { j } else { i }
+                        const sx = load_f64_at(pw.px_ptr, sp)
+                        const sy = load_f64_at(pw.py_ptr, sp)
+                        const sz = load_f64_at(pw.pz_ptr, sp)
+                        const sr = load_f64_at(pw.hx_ptr, sp)
+                        const cx = f_clamp(sx, load_f64_at(pw.px_ptr, bx) - load_f64_at(pw.hx_ptr, bx), load_f64_at(pw.px_ptr, bx) + load_f64_at(pw.hx_ptr, bx))
+                        const cy = f_clamp(sy, load_f64_at(pw.py_ptr, bx) - load_f64_at(pw.hy_ptr, bx), load_f64_at(pw.py_ptr, bx) + load_f64_at(pw.hy_ptr, bx))
+                        const cz = f_clamp(sz, load_f64_at(pw.pz_ptr, bx) - load_f64_at(pw.hz_ptr, bx), load_f64_at(pw.pz_ptr, bx) + load_f64_at(pw.hz_ptr, bx))
+                        const dx = sx - cx
+                        const dy = sy - cy
+                        const dz = sz - cz
+                        const d2 = dx * dx + dy * dy + dz * dz
                         if d2 < sr * sr {
-                            let d = f_sqrt(d2)
-                            let nx = if d > 0.00001 { dx / d } else { 0.0 }
-                            let ny = if d > 0.00001 { dy / d } else { 1.0 }
-                            let nz = if d > 0.00001 { dz / d } else { 0.0 }
+                            const d = f_sqrt(d2)
+                            const nx = if d > 0.00001 { dx / d } else { 0.0 }
+                            const ny = if d > 0.00001 { dy / d } else { 1.0 }
+                            const nz = if d > 0.00001 { dz / d } else { 0.0 }
                             resolve_contact(pw, bx, sp, nx, ny, nz, sr - d)
                         }
                     }
@@ -317,11 +317,11 @@ fn step_substep(pw: PhysicsWorld, dt: f64) {
 }
 
 /// Advance deterministic fixed-timestep physics and write simulated poses back to `ecs.World`.
-export fn physics_step(pw: PhysicsWorld, world: World, dt: f64) {
-    let clamped_dt = f_clamp(dt, 0.0, 0.05)
-    let fixed_dt = load_f64_at(pw.meta_ptr + 16, 1)
-    let mut accum = load_f64_at(pw.meta_ptr + 16, 2) + clamped_dt
-    let mut steps = 0
+export function physics_step(pw: PhysicsWorld, world: World, dt: f64) {
+    const clamped_dt = f_clamp(dt, 0.0, 0.05)
+    const fixed_dt = load_f64_at(pw.meta_ptr + 16, 1)
+    let accum = load_f64_at(pw.meta_ptr + 16, 2) + clamped_dt
+    let steps = 0
     while accum >= fixed_dt && steps < 4 {
         step_substep(pw, fixed_dt)
         accum = accum - fixed_dt
@@ -330,21 +330,21 @@ export fn physics_step(pw: PhysicsWorld, world: World, dt: f64) {
     store_f64_at(pw.meta_ptr + 16, 2, accum)
 
     // Sync bodies back to ECS World (rolling spin for moving spheres)
-    let n = physics_body_count(pw)
-    let mut i = 0
+    const n = physics_body_count(pw)
+    let i = 0
     while i < n {
-        let ent = load_i32_at(pw.entity_ptr, i)
+        const ent = load_i32_at(pw.entity_ptr, i)
         if ent >= 0 && entity_alive(world, ent) && load_i32_at(pw.kind_ptr, i) == body_dynamic() {
             entity_set_pos(world, ent, load_f64_at(pw.px_ptr, i), load_f64_at(pw.py_ptr, i), load_f64_at(pw.pz_ptr, i))
             if load_i32_at(pw.shape_ptr, i) == shape_sphere() && steps > 0 {
-                let r = f_max(0.05, load_f64_at(pw.hx_ptr, i))
-                let vx = load_f64_at(pw.vx_ptr, i)
-                let vz = load_f64_at(pw.vz_ptr, i)
-                let wx = vz / r
-                let wz = -vx / r
-                let q = entity_get_quat(world, ent)
-                let half_dt = 0.5 * fixed_dt * to_f64(steps)
-                let dq = Quat { x: wx * half_dt, y: 0.0, z: wz * half_dt, w: 1.0 }
+                const r = f_max(0.05, load_f64_at(pw.hx_ptr, i))
+                const vx = load_f64_at(pw.vx_ptr, i)
+                const vz = load_f64_at(pw.vz_ptr, i)
+                const wx = vz / r
+                const wz = -vx / r
+                const q = entity_get_quat(world, ent)
+                const half_dt = 0.5 * fixed_dt * to_f64(steps)
+                const dq = Quat { x: wx * half_dt, y: 0.0, z: wz * half_dt, w: 1.0 }
                 entity_set_quat(world, ent, quat_norm(quat_mul(dq, q)))
             }
         }
@@ -353,38 +353,38 @@ export fn physics_step(pw: PhysicsWorld, world: World, dt: f64) {
 }
 
 /// Exact Möller–Trumbore ray-triangle intersection in `f64`. Returns hit distance `> 0`, or `-1.0`.
-export fn ray_vs_triangle(ray: Ray, a: Vec3, b: Vec3, c: Vec3) -> f64 {
-    let e1 = v3_sub(b, a)
-    let e2 = v3_sub(c, a)
-    let rd = v3(ray.dx, ray.dy, ray.dz)
-    let h = v3_cross(rd, e2)
-    let det = v3_dot(e1, h)
+export function ray_vs_triangle(ray: Ray, a: Vec3, b: Vec3, c: Vec3): f64 {
+    const e1 = v3_sub(b, a)
+    const e2 = v3_sub(c, a)
+    const rd = v3(ray.dx, ray.dy, ray.dz)
+    const h = v3_cross(rd, e2)
+    const det = v3_dot(e1, h)
     if f_abs(det) < 0.0000001 { return -1.0 }
-    let inv_det = 1.0 / det
-    let s = v3_sub(v3(ray.ox, ray.oy, ray.oz), a)
-    let u = inv_det * v3_dot(s, h)
+    const inv_det = 1.0 / det
+    const s = v3_sub(v3(ray.ox, ray.oy, ray.oz), a)
+    const u = inv_det * v3_dot(s, h)
     if u < 0.0 || u > 1.0 { return -1.0 }
-    let q = v3_cross(s, e1)
-    let v = inv_det * v3_dot(rd, q)
+    const q = v3_cross(s, e1)
+    const v = inv_det * v3_dot(rd, q)
     if v < 0.0 || u + v > 1.0 { return -1.0 }
-    let t = inv_det * v3_dot(e2, q)
+    const t = inv_det * v3_dot(e2, q)
     if t > 0.000001 { return t }
     return -1.0
 }
 
 /// Exact Ray-AABB slab intersection in `f64`. Returns hit distance `>= 0`, or `-1.0`.
-export fn ray_vs_aabb(ray: Ray, box_b: Aabb) -> f64 {
-    let inv_x = if f_abs(ray.dx) > 0.0000001 { 1.0 / ray.dx } else { 1000000000.0 }
-    let inv_y = if f_abs(ray.dy) > 0.0000001 { 1.0 / ray.dy } else { 1000000000.0 }
-    let inv_z = if f_abs(ray.dz) > 0.0000001 { 1.0 / ray.dz } else { 1000000000.0 }
-    let t1 = (box_b.min_x - ray.ox) * inv_x
-    let t2 = (box_b.max_x - ray.ox) * inv_x
-    let t3 = (box_b.min_y - ray.oy) * inv_y
-    let t4 = (box_b.max_y - ray.oy) * inv_y
-    let t5 = (box_b.min_z - ray.oz) * inv_z
-    let t6 = (box_b.max_z - ray.oz) * inv_z
-    let tmin = f_max(f_max(f_min(t1, t2), f_min(t3, t4)), f_min(t5, t6))
-    let tmax = f_min(f_min(f_max(t1, t2), f_max(t3, t4)), f_max(t5, t6))
+export function ray_vs_aabb(ray: Ray, box_b: Aabb): f64 {
+    const inv_x = if f_abs(ray.dx) > 0.0000001 { 1.0 / ray.dx } else { 1000000000.0 }
+    const inv_y = if f_abs(ray.dy) > 0.0000001 { 1.0 / ray.dy } else { 1000000000.0 }
+    const inv_z = if f_abs(ray.dz) > 0.0000001 { 1.0 / ray.dz } else { 1000000000.0 }
+    const t1 = (box_b.min_x - ray.ox) * inv_x
+    const t2 = (box_b.max_x - ray.ox) * inv_x
+    const t3 = (box_b.min_y - ray.oy) * inv_y
+    const t4 = (box_b.max_y - ray.oy) * inv_y
+    const t5 = (box_b.min_z - ray.oz) * inv_z
+    const t6 = (box_b.max_z - ray.oz) * inv_z
+    const tmin = f_max(f_max(f_min(t1, t2), f_min(t3, t4)), f_min(t5, t6))
+    const tmax = f_min(f_min(f_max(t1, t2), f_max(t3, t4)), f_max(t5, t6))
     if tmax < 0.0 || tmin > tmax { return -1.0 }
     return if tmin >= 0.0 { tmin } else { tmax }
 }

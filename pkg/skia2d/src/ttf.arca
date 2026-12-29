@@ -26,30 +26,30 @@ export struct TtfFont {
     off_hmtx: i64
 }
 
-fn read_u8(b: ByteBuf, o: i64) -> i64 {
+function read_u8(b: ByteBuf, o: i64): i64 {
     if o < 0 || o >= b.len() { return 0 }
     return b.at(o) & 255
 }
 
-fn read_u16(b: ByteBuf, o: i64) -> i64 {
+function read_u16(b: ByteBuf, o: i64): i64 {
     return (read_u8(b, o) << 8) | read_u8(b, o + 1)
 }
 
-fn read_i16(b: ByteBuf, o: i64) -> i64 {
-    let v = read_u16(b, o)
+function read_i16(b: ByteBuf, o: i64): i64 {
+    const v = read_u16(b, o)
     if v >= 32768 { return v - 65536 }
     return v
 }
 
-fn read_u32(b: ByteBuf, o: i64) -> i64 {
+function read_u32(b: ByteBuf, o: i64): i64 {
     return (read_u8(b, o) << 24) | (read_u8(b, o + 1) << 16) | (read_u8(b, o + 2) << 8) | read_u8(b, o + 3)
 }
 
-fn tag_eq(b: ByteBuf, o: i64, a: i64, c: i64, d: i64, e: i64) -> bool {
+function tag_eq(b: ByteBuf, o: i64, a: i64, c: i64, d: i64, e: i64): bool {
     return read_u8(b, o) == a && read_u8(b, o + 1) == c && read_u8(b, o + 2) == d && read_u8(b, o + 3) == e
 }
 
-fn empty_font() -> TtfFont {
+function empty_font(): TtfFont {
     return TtfFont {
         valid: false, data: ByteBuf.alloc_zero(0),
         units_per_em: 1000, ascender: 800, descender: -200,
@@ -59,22 +59,22 @@ fn empty_font() -> TtfFont {
 }
 
 /// Parses an in-memory `.ttf` binary buffer into a sans-I/O `TtfFont`.
-export fn ttf_parse(data: ByteBuf) -> TtfFont {
+export function ttf_parse(data: ByteBuf): TtfFont {
     if data.len() < 12 { return empty_font() }
-    let num_tables = read_u16(data, 4)
-    let mut off_head: i64 = 0
-    let mut off_maxp: i64 = 0
-    let mut off_hhea: i64 = 0
-    let mut off_hmtx: i64 = 0
-    let mut off_cmap: i64 = 0
-    let mut off_loca: i64 = 0
-    let mut off_glyf: i64 = 0
+    const num_tables = read_u16(data, 4)
+    let off_head: i64 = 0
+    let off_maxp: i64 = 0
+    let off_hhea: i64 = 0
+    let off_hmtx: i64 = 0
+    let off_cmap: i64 = 0
+    let off_loca: i64 = 0
+    let off_glyf: i64 = 0
 
-    let mut i: i64 = 0
+    let i: i64 = 0
     while i < num_tables {
-        let rec = 12 + i * 16
+        const rec = 12 + i * 16
         if rec + 16 > data.len() { break }
-        let tbl_off = read_u32(data, rec + 8)
+        const tbl_off = read_u32(data, rec + 8)
         if tag_eq(data, rec, 104, 101, 97, 100) { off_head = tbl_off } // head
         else if tag_eq(data, rec, 109, 97, 120, 112) { off_maxp = tbl_off } // maxp
         else if tag_eq(data, rec, 104, 104, 101, 97) { off_hhea = tbl_off } // hhea
@@ -88,12 +88,12 @@ export fn ttf_parse(data: ByteBuf) -> TtfFont {
     if off_head == 0 || off_maxp == 0 || off_cmap == 0 || off_loca == 0 || off_glyf == 0 {
         return empty_font()
     }
-    let upm = read_u16(data, off_head + 18)
-    let loca_fmt = read_i16(data, off_head + 50)
-    let ng = read_u16(data, off_maxp + 4)
-    let asc = if off_hhea > 0 { read_i16(data, off_hhea + 4) } else { 800 }
-    let desc = if off_hhea > 0 { read_i16(data, off_hhea + 6) } else { -200 }
-    let nhm = if off_hhea > 0 { read_u16(data, off_hhea + 34) } else { ng }
+    const upm = read_u16(data, off_head + 18)
+    const loca_fmt = read_i16(data, off_head + 50)
+    const ng = read_u16(data, off_maxp + 4)
+    const asc = if off_hhea > 0 { read_i16(data, off_hhea + 4) } else { 800 }
+    const desc = if off_hhea > 0 { read_i16(data, off_hhea + 6) } else { -200 }
+    const nhm = if off_hhea > 0 { read_u16(data, off_hhea + 34) } else { ng }
     if upm <= 0 { return empty_font() }
 
     return TtfFont {
@@ -112,20 +112,20 @@ export fn ttf_parse(data: ByteBuf) -> TtfFont {
     }
 }
 
-export fn ttf_free(f: TtfFont) {
+export function ttf_free(f: TtfFont) {
     f.data.free()
 }
 
-fn find_cmap_subtable(f: TtfFont) -> i64 {
-    let n = read_u16(f.data, f.off_cmap + 2)
-    let mut best_off: i64 = 0
-    let mut i: i64 = 0
+function find_cmap_subtable(f: TtfFont): i64 {
+    const n = read_u16(f.data, f.off_cmap + 2)
+    let best_off: i64 = 0
+    let i: i64 = 0
     while i < n {
-        let rec = f.off_cmap + 4 + i * 8
-        let pid = read_u16(f.data, rec)
-        let eid = read_u16(f.data, rec + 2)
-        let sub_off = f.off_cmap + read_u32(f.data, rec + 4)
-        let fmt = read_u16(f.data, sub_off)
+        const rec = f.off_cmap + 4 + i * 8
+        const pid = read_u16(f.data, rec)
+        const eid = read_u16(f.data, rec + 2)
+        const sub_off = f.off_cmap + read_u32(f.data, rec + 4)
+        const fmt = read_u16(f.data, sub_off)
         if fmt == 12 && (pid == 3 || pid == 0) {
             return sub_off
         }
@@ -140,19 +140,19 @@ fn find_cmap_subtable(f: TtfFont) -> i64 {
 }
 
 /// Maps a Unicode codepoint to a glyph index using `cmap` format 4 or format 12.
-export fn ttf_glyph_index(f: TtfFont, cp: i64) -> i64 {
+export function ttf_glyph_index(f: TtfFont, cp: i64): i64 {
     if !f.valid { return 0 }
-    let sub = find_cmap_subtable(f)
+    const sub = find_cmap_subtable(f)
     if sub <= 0 { return 0 }
-    let fmt = read_u16(f.data, sub)
+    const fmt = read_u16(f.data, sub)
     if fmt == 12 {
-        let ngroups = read_u32(f.data, sub + 12)
-        let mut i: i64 = 0
+        const ngroups = read_u32(f.data, sub + 12)
+        let i: i64 = 0
         while i < ngroups {
-            let g = sub + 16 + i * 12
-            let sc = read_u32(f.data, g)
-            let ec = read_u32(f.data, g + 4)
-            let sg = read_u32(f.data, g + 8)
+            const g = sub + 16 + i * 12
+            const sc = read_u32(f.data, g)
+            const ec = read_u32(f.data, g + 4)
+            const sg = read_u32(f.data, g + 8)
             if cp >= sc && cp <= ec {
                 return sg + (cp - sc)
             }
@@ -161,25 +161,25 @@ export fn ttf_glyph_index(f: TtfFont, cp: i64) -> i64 {
         return 0
     }
     if fmt == 4 {
-        let seg_count = read_u16(f.data, sub + 6) / 2
-        let end_base = sub + 14
-        let start_base = end_base + seg_count * 2 + 2
-        let delta_base = start_base + seg_count * 2
-        let range_base = delta_base + seg_count * 2
-        let mut i: i64 = 0
+        const seg_count = read_u16(f.data, sub + 6) / 2
+        const end_base = sub + 14
+        const start_base = end_base + seg_count * 2 + 2
+        const delta_base = start_base + seg_count * 2
+        const range_base = delta_base + seg_count * 2
+        let i: i64 = 0
         while i < seg_count {
-            let ec = read_u16(f.data, end_base + i * 2)
+            const ec = read_u16(f.data, end_base + i * 2)
             if cp <= ec {
-                let sc = read_u16(f.data, start_base + i * 2)
+                const sc = read_u16(f.data, start_base + i * 2)
                 if cp < sc { return 0 }
-                let id_delta = read_i16(f.data, delta_base + i * 2)
-                let ro_pos = range_base + i * 2
-                let id_range_off = read_u16(f.data, ro_pos)
+                const id_delta = read_i16(f.data, delta_base + i * 2)
+                const ro_pos = range_base + i * 2
+                const id_range_off = read_u16(f.data, ro_pos)
                 if id_range_off == 0 {
                     return (cp + id_delta) & 65535
                 }
-                let gpos = ro_pos + id_range_off + (cp - sc) * 2
-                let gid = read_u16(f.data, gpos)
+                const gpos = ro_pos + id_range_off + (cp - sc) * 2
+                const gid = read_u16(f.data, gpos)
                 if gid == 0 { return 0 }
                 return (gid + id_delta) & 65535
             }
@@ -190,16 +190,16 @@ export fn ttf_glyph_index(f: TtfFont, cp: i64) -> i64 {
 }
 
 /// Returns glyph advance width in font design units.
-export fn ttf_advance_units(f: TtfFont, gid: i64) -> i64 {
+export function ttf_advance_units(f: TtfFont, gid: i64): i64 {
     if !f.valid || f.off_hmtx == 0 || f.num_hmetrics <= 0 { return f.units_per_em / 2 }
-    let idx = if gid < f.num_hmetrics { gid } else { f.num_hmetrics - 1 }
+    const idx = if gid < f.num_hmetrics { gid } else { f.num_hmetrics - 1 }
     return read_u16(f.data, f.off_hmtx + idx * 4)
 }
 
-fn glyph_data_offset(f: TtfFont, gid: i64) -> i64 {
+function glyph_data_offset(f: TtfFont, gid: i64): i64 {
     if gid < 0 || gid >= f.num_glyphs { return -1 }
-    let mut o0: i64 = 0
-    let mut o1: i64 = 0
+    let o0: i64 = 0
+    let o1: i64 = 0
     if f.loca_format == 0 {
         o0 = read_u16(f.data, f.off_loca + gid * 2) * 2
         o1 = read_u16(f.data, f.off_loca + (gid + 1) * 2) * 2
@@ -211,27 +211,27 @@ fn glyph_data_offset(f: TtfFont, gid: i64) -> i64 {
     return f.off_glyf + o0
 }
 
-fn append_simple_glyph(out: Path, f: TtfFont, g_off: i64, n_contours: i64, ox: f64, oy: f64, sx: f64, sy: f64) {
-    let b = f.data
-    let end_pts = List<i64>.new()
-    let mut ci: i64 = 0
+function append_simple_glyph(out: Path, f: TtfFont, g_off: i64, n_contours: i64, ox: f64, oy: f64, sx: f64, sy: f64) {
+    const b = f.data
+    const end_pts = List<i64>.new()
+    let ci: i64 = 0
     while ci < n_contours {
         end_pts.push(read_u16(b, g_off + 10 + ci * 2))
         ci = ci + 1
     }
-    let n_pts = end_pts.get(n_contours - 1) + 1
-    let ins_pos = g_off + 10 + n_contours * 2
-    let ins_len = read_u16(b, ins_pos)
-    let mut p = ins_pos + 2 + ins_len
+    const n_pts = end_pts.get(n_contours - 1) + 1
+    const ins_pos = g_off + 10 + n_contours * 2
+    const ins_len = read_u16(b, ins_pos)
+    let p = ins_pos + 2 + ins_len
 
     // Unpack flags (RLE repeat bit 0x08)
-    let flags = List<i64>.new()
+    const flags = List<i64>.new()
     while flags.len() < n_pts {
-        let fl = read_u8(b, p); p = p + 1
+        const fl = read_u8(b, p); p = p + 1
         flags.push(fl)
         if (fl & 8) != 0 {
-            let rep = read_u8(b, p); p = p + 1
-            let mut r: i64 = 0
+            const rep = read_u8(b, p); p = p + 1
+            let r: i64 = 0
             while r < rep && flags.len() < n_pts {
                 flags.push(fl)
                 r = r + 1
@@ -240,13 +240,13 @@ fn append_simple_glyph(out: Path, f: TtfFont, g_off: i64, n_contours: i64, ox: f
     }
 
     // Unpack delta X coordinates
-    let xs = List<i64>.new()
-    let mut cx: i64 = 0
-    let mut i: i64 = 0
+    const xs = List<i64>.new()
+    let cx: i64 = 0
+    let i: i64 = 0
     while i < n_pts {
-        let fl = flags.get(i)
+        const fl = flags.get(i)
         if (fl & 2) != 0 {
-            let dx = read_u8(b, p); p = p + 1
+            const dx = read_u8(b, p); p = p + 1
             if (fl & 16) != 0 { cx = cx + dx } else { cx = cx - dx }
         } else if (fl & 16) == 0 {
             cx = cx + read_i16(b, p); p = p + 2
@@ -256,13 +256,13 @@ fn append_simple_glyph(out: Path, f: TtfFont, g_off: i64, n_contours: i64, ox: f
     }
 
     // Unpack delta Y coordinates
-    let ys = List<i64>.new()
-    let mut cy: i64 = 0
+    const ys = List<i64>.new()
+    let cy: i64 = 0
     i = 0
     while i < n_pts {
-        let fl = flags.get(i)
+        const fl = flags.get(i)
         if (fl & 4) != 0 {
-            let dy = read_u8(b, p); p = p + 1
+            const dy = read_u8(b, p); p = p + 1
             if (fl & 32) != 0 { cy = cy + dy } else { cy = cy - dy }
         } else if (fl & 32) == 0 {
             cy = cy + read_i16(b, p); p = p + 2
@@ -272,32 +272,32 @@ fn append_simple_glyph(out: Path, f: TtfFont, g_off: i64, n_contours: i64, ox: f
     }
 
     // Build closed contours with exact quadratic Bézier off-curve midpoint insertion
-    let mut start: i64 = 0
+    let start: i64 = 0
     ci = 0
     while ci < n_contours {
-        let last = end_pts.get(ci)
-        let cnt = last - start + 1
+        const last = end_pts.get(ci)
+        const cnt = last - start + 1
         if cnt >= 2 {
-            let x0 = ox + to_f64(xs.get(start)) * sx
-            let y0 = oy + to_f64(ys.get(start)) * sy
-            let on0 = (flags.get(start) & 1) != 0
-            let xl = ox + to_f64(xs.get(last)) * sx
-            let yl = oy + to_f64(ys.get(last)) * sy
-            let onl = (flags.get(last) & 1) != 0
+            const x0 = ox + to_f64(xs.get(start)) * sx
+            const y0 = oy + to_f64(ys.get(start)) * sy
+            const on0 = (flags.get(start) & 1) != 0
+            const xl = ox + to_f64(xs.get(last)) * sx
+            const yl = oy + to_f64(ys.get(last)) * sy
+            const onl = (flags.get(last) & 1) != 0
 
-            let sx_pt = if on0 { x0 } else if onl { xl } else { (x0 + xl) * 0.5 }
-            let sy_pt = if on0 { y0 } else if onl { yl } else { (y0 + yl) * 0.5 }
+            const sx_pt = if on0 { x0 } else if onl { xl } else { (x0 + xl) * 0.5 }
+            const sy_pt = if on0 { y0 } else if onl { yl } else { (y0 + yl) * 0.5 }
             path_move_to(out, sx_pt, sy_pt)
 
-            let mut k: i64 = 0
-            let mut has_off = false
-            let mut offx = 0.0
-            let mut offy = 0.0
+            let k: i64 = 0
+            let has_off = false
+            let offx = 0.0
+            let offy = 0.0
             while k < cnt {
-                let idx = start + k
-                let px = ox + to_f64(xs.get(idx)) * sx
-                let py = oy + to_f64(ys.get(idx)) * sy
-                let on = (flags.get(idx) & 1) != 0
+                const idx = start + k
+                const px = ox + to_f64(xs.get(idx)) * sx
+                const py = oy + to_f64(ys.get(idx)) * sy
+                const on = (flags.get(idx) & 1) != 0
                 if on {
                     if has_off {
                         path_quad_to(out, offx, offy, px, py)
@@ -323,30 +323,30 @@ fn append_simple_glyph(out: Path, f: TtfFont, g_off: i64, n_contours: i64, ox: f
     }
 }
 
-fn append_glyph_rec(out: Path, f: TtfFont, gid: i64, ox: f64, oy: f64, sx: f64, sy: f64, depth: i64) {
+function append_glyph_rec(out: Path, f: TtfFont, gid: i64, ox: f64, oy: f64, sx: f64, sy: f64, depth: i64) {
     if depth > 4 { return }
-    let g_off = glyph_data_offset(f, gid)
+    const g_off = glyph_data_offset(f, gid)
     if g_off < 0 { return }
-    let nc = read_i16(f.data, g_off)
+    const nc = read_i16(f.data, g_off)
     if nc > 0 {
         append_simple_glyph(out, f, g_off, nc, ox, oy, sx, sy)
         return
     }
     if nc < 0 { // Compound glyph
-        let mut p = g_off + 10
-        let mut more = true
+        let p = g_off + 10
+        let more = true
         while more {
-            let fl = read_u16(f.data, p); p = p + 2
-            let sub_gid = read_u16(f.data, p); p = p + 2
-            let mut tx = 0.0
-            let mut ty = 0.0
+            const fl = read_u16(f.data, p); p = p + 2
+            const sub_gid = read_u16(f.data, p); p = p + 2
+            let tx = 0.0
+            let ty = 0.0
             if (fl & 1) != 0 { // ARG_1_AND_2_ARE_WORDS
                 let a1 = read_i16(f.data, p); p = p + 2
                 let a2 = read_i16(f.data, p); p = p + 2
                 if (fl & 2) != 0 { tx = to_f64(a1); ty = to_f64(a2) }
             } else {
-                let mut a1 = read_u8(f.data, p); p = p + 1
-                let mut a2 = read_u8(f.data, p); p = p + 1
+                let a1 = read_u8(f.data, p); p = p + 1
+                let a2 = read_u8(f.data, p); p = p + 1
                 if a1 >= 128 { a1 = a1 - 256 }
                 if a2 >= 128 { a2 = a2 - 256 }
                 if (fl & 2) != 0 { tx = to_f64(a1); ty = to_f64(a2) }
@@ -361,11 +361,11 @@ fn append_glyph_rec(out: Path, f: TtfFont, gid: i64, ox: f64, oy: f64, sx: f64, 
 }
 
 /// Appends one glyph outline scaled to `px_size` at baseline origin `(x, baseline_y)`.
-export fn ttf_glyph_to_path(f: TtfFont, cp: i64, x: f64, baseline_y: f64, px_size: f64) -> Path {
-    let out = path_new()
+export function ttf_glyph_to_path(f: TtfFont, cp: i64, x: f64, baseline_y: f64, px_size: f64): Path {
+    const out = path_new()
     if !f.valid { return out }
-    let gid = ttf_glyph_index(f, cp)
-    let sc = px_size / to_f64(f.units_per_em)
+    const gid = ttf_glyph_index(f, cp)
+    const sc = px_size / to_f64(f.units_per_em)
     // Flip Y axis: TTF Y goes up, screen Y goes down
     append_glyph_rec(out, f, gid, x, baseline_y, sc, -sc, 0)
     return out
@@ -374,40 +374,40 @@ export fn ttf_glyph_to_path(f: TtfFont, cp: i64, x: f64, baseline_y: f64, px_siz
 // Decode next UTF-8 codepoint from ByteBuf
 struct Utf8Step { cp: i64, next: i64 }
 
-fn utf8_step(b: ByteBuf, i: i64, n: i64) -> Utf8Step {
+function utf8_step(b: ByteBuf, i: i64, n: i64): Utf8Step {
     if i >= n { return Utf8Step { cp: 0, next: n } }
-    let c0 = read_u8(b, i)
+    const c0 = read_u8(b, i)
     if c0 < 128 { return Utf8Step { cp: c0, next: i + 1 } }
     if (c0 & 224) == 192 && i + 1 < n {
-        let c1 = read_u8(b, i + 1)
+        const c1 = read_u8(b, i + 1)
         return Utf8Step { cp: ((c0 & 31) << 6) | (c1 & 63), next: i + 2 }
     }
     if (c0 & 240) == 224 && i + 2 < n {
-        let c1 = read_u8(b, i + 1)
-        let c2 = read_u8(b, i + 2)
+        const c1 = read_u8(b, i + 1)
+        const c2 = read_u8(b, i + 2)
         return Utf8Step { cp: ((c0 & 15) << 12) | ((c1 & 63) << 6) | (c2 & 63), next: i + 3 }
     }
     if (c0 & 248) == 240 && i + 3 < n {
-        let c1 = read_u8(b, i + 1)
-        let c2 = read_u8(b, i + 2)
-        let c3 = read_u8(b, i + 3)
+        const c1 = read_u8(b, i + 1)
+        const c2 = read_u8(b, i + 2)
+        const c3 = read_u8(b, i + 3)
         return Utf8Step { cp: ((c0 & 7) << 18) | ((c1 & 63) << 12) | ((c2 & 63) << 6) | (c3 & 63), next: i + 4 }
     }
     return Utf8Step { cp: 63, next: i + 1 }
 }
 
 /// Measures UTF-8 string width in pixels at `px_size`.
-export fn ttf_measure_text(f: TtfFont, text: string, px_size: f64, letter_spacing: f64) -> f64 {
+export function ttf_measure_text(f: TtfFont, text: string, px_size: f64, letter_spacing: f64): f64 {
     if !f.valid { return 0.0 }
-    let buf = ByteBuf.from_str(text)
-    let n = buf.len()
-    let sc = px_size / to_f64(f.units_per_em)
-    let mut i: i64 = 0
-    let mut w = 0.0
-    let mut count: i64 = 0
+    const buf = ByteBuf.from_str(text)
+    const n = buf.len()
+    const sc = px_size / to_f64(f.units_per_em)
+    let i: i64 = 0
+    let w = 0.0
+    let count: i64 = 0
     while i < n {
-        let st = utf8_step(buf, i, n)
-        let gid = ttf_glyph_index(f, st.cp)
+        const st = utf8_step(buf, i, n)
+        const gid = ttf_glyph_index(f, st.cp)
         if count > 0 { w = w + letter_spacing }
         w = w + to_f64(ttf_advance_units(f, gid)) * sc
         count = count + 1
@@ -418,17 +418,17 @@ export fn ttf_measure_text(f: TtfFont, text: string, px_size: f64, letter_spacin
 }
 
 /// Builds a combined vector `Path` for an entire UTF-8 string (baseline at `baseline_y`).
-export fn ttf_text_to_path(f: TtfFont, text: string, x: f64, baseline_y: f64, px_size: f64, letter_spacing: f64) -> Path {
-    let out = path_new()
+export function ttf_text_to_path(f: TtfFont, text: string, x: f64, baseline_y: f64, px_size: f64, letter_spacing: f64): Path {
+    const out = path_new()
     if !f.valid { return out }
-    let buf = ByteBuf.from_str(text)
-    let n = buf.len()
-    let sc = px_size / to_f64(f.units_per_em)
-    let mut pen_x = x
-    let mut i: i64 = 0
+    const buf = ByteBuf.from_str(text)
+    const n = buf.len()
+    const sc = px_size / to_f64(f.units_per_em)
+    let pen_x = x
+    let i: i64 = 0
     while i < n {
-        let st = utf8_step(buf, i, n)
-        let gid = ttf_glyph_index(f, st.cp)
+        const st = utf8_step(buf, i, n)
+        const gid = ttf_glyph_index(f, st.cp)
         append_glyph_rec(out, f, gid, pen_x, baseline_y, sc, -sc, 0)
         pen_x = pen_x + to_f64(ttf_advance_units(f, gid)) * sc + letter_spacing
         i = st.next
@@ -438,9 +438,9 @@ export fn ttf_text_to_path(f: TtfFont, text: string, x: f64, baseline_y: f64, px
 }
 
 /// Renders UTF-8 text onto `pm` using `pkg/skia2d`'s analytical AA vector filler (zero C/OS font deps!).
-export fn ttf_draw_text(pm: Pixmap, f: TtfFont, text: string, x: f64, baseline_y: f64, px_size: f64, straight_rgba: i64, letter_spacing: f64, ts: Transform) {
+export function ttf_draw_text(pm: Pixmap, f: TtfFont, text: string, x: f64, baseline_y: f64, px_size: f64, straight_rgba: i64, letter_spacing: f64, ts: Transform) {
     if !f.valid { return }
     let p = ttf_text_to_path(f, text, x, baseline_y, px_size, letter_spacing)
-    let dummy_mask = mask_new(1, 1)
+    const dummy_mask = mask_new(1, 1)
     fill_path_to_pixmap(pm, p, ts, 0, shader_solid(straight_rgba), 1.0, 0, false, dummy_mask)
 }

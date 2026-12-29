@@ -4,8 +4,8 @@ import { ByteBuf } from "std/bytes"
 import { List } from "std/list"
 import { rotl32, mask32, read_u32_le, write_u32_le } from "std/bits"
 
-fn qround(st: List<i64>, a: i64, b: i64, c: i64, d: i64) {
-    let mut x = st.get(a); let mut y = st.get(b); let mut z = st.get(c); let mut w = st.get(d)
+function qround(st: List<i64>, a: i64, b: i64, c: i64, d: i64) {
+    let x = st.get(a); let y = st.get(b); let z = st.get(c); let w = st.get(d)
     x = mask32(x + y); w = rotl32(w ^ x, 16)
     z = mask32(z + w); y = rotl32(y ^ z, 12)
     x = mask32(x + y); w = rotl32(w ^ x, 8)
@@ -14,11 +14,11 @@ fn qround(st: List<i64>, a: i64, b: i64, c: i64, d: i64) {
 }
 
 /// Generate a single 64-byte RFC 8439 ChaCha20 keystream block.
-export fn chacha20_block(key32: ByteBuf, counter: i64, nonce12: ByteBuf) -> ByteBuf {
-    let st = List<i64>.new()
+export function chacha20_block(key32: ByteBuf, counter: i64, nonce12: ByteBuf): ByteBuf {
+    const st = List<i64>.new()
     // "expand 32-byte k"
     st.push(1634760805); st.push(857760878); st.push(2036477234); st.push(1797285236)
-    let mut i = 0
+    let i = 0
     while i < 8 {
         st.push(read_u32_le(key32, i * 4))
         i = i + 1
@@ -28,11 +28,11 @@ export fn chacha20_block(key32: ByteBuf, counter: i64, nonce12: ByteBuf) -> Byte
     st.push(read_u32_le(nonce12, 4))
     st.push(read_u32_le(nonce12, 8))
 
-    let work = List<i64>.new()
+    const work = List<i64>.new()
     i = 0
     while i < 16 { work.push(st.get(i)); i = i + 1 }
 
-    let mut r = 0
+    let r = 0
     while r < 10 {
         qround(work, 0, 4, 8, 12)
         qround(work, 1, 5, 9, 13)
@@ -45,7 +45,7 @@ export fn chacha20_block(key32: ByteBuf, counter: i64, nonce12: ByteBuf) -> Byte
         r = r + 1
     }
 
-    let out = ByteBuf.new()
+    const out = ByteBuf.new()
     i = 0
     while i < 16 {
         write_u32_le(out, mask32(work.get(i) + st.get(i)))
@@ -55,14 +55,14 @@ export fn chacha20_block(key32: ByteBuf, counter: i64, nonce12: ByteBuf) -> Byte
 }
 
 /// Encrypt or decrypt `data` with RFC 8439 ChaCha20 (32-byte key, 12-byte nonce, initial block counter).
-export fn chacha20_xor(key32: ByteBuf, nonce12: ByteBuf, initial_counter: i64, data: ByteBuf) -> ByteBuf {
-    let n = data.len()
-    let out = ByteBuf.new()
-    let mut off = 0
-    let mut ctr = initial_counter
+export function chacha20_xor(key32: ByteBuf, nonce12: ByteBuf, initial_counter: i64, data: ByteBuf): ByteBuf {
+    const n = data.len()
+    const out = ByteBuf.new()
+    let off = 0
+    let ctr = initial_counter
     while off < n {
-        let block = chacha20_block(key32, ctr, nonce12)
-        let mut i = 0
+        const block = chacha20_block(key32, ctr, nonce12)
+        let i = 0
         while i < 64 && off + i < n {
             out.write_u8((data.at(off + i) ^ block.at(i)) & 255)
             i = i + 1

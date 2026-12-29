@@ -2,26 +2,26 @@
 
 import { ByteBuf } from "std/bytes"
 
-export fn magic_header() -> string {
+export function magic_header(): string {
     return "PAR1"
 }
 
-export fn is_parquet_buffer(buf: ByteBuf) -> bool {
-    let n = buf.len()
+export function is_parquet_buffer(buf: ByteBuf): bool {
+    const n = buf.len()
     if n < 12 { return false }
-    let head = buf.slice(0, 4).to_str()
-    let tail = buf.slice(n - 4, n).to_str()
+    const head = buf.slice(0, 4).to_str()
+    const tail = buf.slice(n - 4, n).to_str()
     return head == "PAR1" && tail == "PAR1"
 }
 
-fn write_u32_le(buf: ByteBuf, v: i64) {
+function write_u32_le(buf: ByteBuf, v: i64) {
     buf.write_u8((v & 255))
     buf.write_u8(((v >> 8) & 255))
     buf.write_u8(((v >> 16) & 255))
     buf.write_u8(((v >> 24) & 255))
 }
 
-fn read_u32_le(buf: ByteBuf, off: i64) -> i64 {
+function read_u32_le(buf: ByteBuf, off: i64): i64 {
     return (buf.at(off))
         | ((buf.at(off + 1)) << 8)
         | ((buf.at(off + 2)) << 16)
@@ -29,8 +29,8 @@ fn read_u32_le(buf: ByteBuf, off: i64) -> i64 {
 }
 
 /// Frame raw page payload and metadata footer bytes into a valid `PAR1 ... footer_len PAR1` container.
-export fn frame_parquet(pages: ByteBuf, footer_meta: ByteBuf) -> ByteBuf {
-    let out = ByteBuf.new()
+export function frame_parquet(pages: ByteBuf, footer_meta: ByteBuf): ByteBuf {
+    const out = ByteBuf.new()
     out.write_str("PAR1")
     out.append(pages)
     out.append(footer_meta)
@@ -39,20 +39,20 @@ export fn frame_parquet(pages: ByteBuf, footer_meta: ByteBuf) -> ByteBuf {
     return out
 }
 
-export fn footer_length(buf: ByteBuf) -> i64 {
+export function footer_length(buf: ByteBuf): i64 {
     if !is_parquet_buffer(buf) { return -1 }
     return read_u32_le(buf, buf.len() - 8)
 }
 
 /// Encode a Parquet RLE run header (`(count << 1) | 0`) followed by value bytes.
-export fn encode_rle_run(out: ByteBuf, count: i64, value: i64, byte_width: i64) {
-    let mut h = count << 1
+export function encode_rle_run(out: ByteBuf, count: i64, value: i64, byte_width: i64) {
+    let h = count << 1
     while h >= 128 {
         out.write_u8(((h & 127) | 128))
         h = h >> 7
     }
     out.write_u8((h & 127))
-    let mut b = 0
+    let b = 0
     while b < byte_width {
         out.write_u8(((value >> (b * 8)) & 255))
         b = b + 1

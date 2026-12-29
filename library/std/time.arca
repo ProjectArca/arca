@@ -4,43 +4,43 @@
 // measure how long something took. `unix_ms` is the wall-clock time shared
 // with the rest of the world.
 
-extern fn arca_time_ms() -> i64
-extern fn arca_time_ns() -> i64
-extern fn arca_unix_ms() -> i64
-extern fn arca_sleep_ms(ms: i64)
-extern fn arca_time_format_iso8601(ms: i64) -> string
-extern fn arca_time_parse_iso8601(s: string) -> i64
-extern fn arca_time_iso_ok() -> i32
-extern fn arca_time_iso_err() -> string
+extern function arca_time_ms(): i64
+extern function arca_time_ns(): i64
+extern function arca_unix_ms(): i64
+extern function arca_sleep_ms(ms: i64)
+extern function arca_time_format_iso8601(ms: i64): string
+extern function arca_time_parse_iso8601(s: string): i64
+extern function arca_time_iso_ok(): i32
+extern function arca_time_iso_err(): string
 
 // Milliseconds since an unspecified fixed point; never decreases.
-export fn now_ms() -> i64 {
+export function now_ms(): i64 {
   arca_time_ms()
 }
 
 // Nanoseconds since the same point as `now_ms`; never decreases.
-export fn now_ns() -> i64 {
+export function now_ns(): i64 {
   arca_time_ns()
 }
 
 // Milliseconds since 1 January 1970 UTC (the wall clock).
-export fn unix_ms() -> i64 {
+export function unix_ms(): i64 {
   arca_unix_ms()
 }
 
 // Pauses the current thread for at least `ms` milliseconds.
-export fn sleep(ms: i64) {
+export function sleep(ms: i64) {
   arca_sleep_ms(ms)
 }
 
 // Formats epoch milliseconds as UTC ISO-8601 (`YYYY-MM-DDTHH:MM:SS.mmmZ`).
-export fn format_iso8601(ms: i64) -> string {
+export function format_iso8601(ms: i64): string {
   arca_time_format_iso8601(ms)
 }
 
 // Parses an ISO-8601 timestamp string into Unix epoch milliseconds.
-export fn parse_iso8601(s: string) -> i64 ! string {
-  let ms = arca_time_parse_iso8601(s)
+export function parse_iso8601(s: string): i64 ! string {
+  const ms = arca_time_parse_iso8601(s)
   if arca_time_iso_ok() == 0 {
     return fail(arca_time_iso_err())
   }
@@ -54,12 +54,12 @@ export struct Instant {
 
 extend Instant {
   // The current time.
-  fn now() -> Instant {
+  function now(): Instant {
     Instant { start: arca_time_ns() }
   }
 
   // Milliseconds passed since this instant.
-  fn elapsed_ms(self) -> i64 {
+  function elapsed_ms(self): i64 {
     (arca_time_ns() - self.start) / 1000000
   }
 }

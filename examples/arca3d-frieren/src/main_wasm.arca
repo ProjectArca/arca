@@ -14,52 +14,52 @@ import {
     frieren_set_camera_preset, frieren_export_mesh
 } from "./frieren_app"
 
-export fn wasm_init(width: i32, height: i32) -> FrierenApp {
+export function wasm_init(width: i32, height: i32): FrierenApp {
     return frieren_create(to_f64(width), to_f64(height), 0)
 }
 
-export fn wasm_resize(app: FrierenApp, width: i32, height: i32) {
+export function wasm_resize(app: FrierenApp, width: i32, height: i32) {
     camera_resize(app.eng.camera, to_f64(width), to_f64(height))
 }
 
-export fn wasm_key(app: FrierenApp, code: i32, down: i32) {
+export function wasm_key(app: FrierenApp, code: i32, down: i32) {
     input_set_key(app.eng.input, code, down)
 }
 
-export fn wasm_mouse_pos(app: FrierenApp, x: f64, y: f64) {
+export function wasm_mouse_pos(app: FrierenApp, x: f64, y: f64) {
     input_set_mouse_pos(app.eng.input, x, y)
 }
 
-export fn wasm_mouse_btn(app: FrierenApp, btn: i32, down: i32) {
+export function wasm_mouse_btn(app: FrierenApp, btn: i32, down: i32) {
     input_set_mouse_btn(app.eng.input, btn, down)
 }
 
-export fn wasm_wheel(app: FrierenApp, dx: f64, dy: f64) {
+export function wasm_wheel(app: FrierenApp, dx: f64, dy: f64) {
     input_add_wheel(app.eng.input, dx, dy)
 }
 
-export fn wasm_frame(app: FrierenApp, dt: f64) -> i64 {
-    let m = arena_mark()
-    let ptr = frieren_step(app, dt)
+export function wasm_frame(app: FrierenApp, dt: f64): i64 {
+    const m = arena_mark()
+    const ptr = frieren_step(app, dt)
     input_end_frame(app.eng.input)
     arena_reset(m)
     return ptr
 }
 
-export fn wasm_set_anim(app: FrierenApp, state: i32)  { frieren_set_anim(app, state) }
-export fn wasm_set_expr(app: FrierenApp, expr: i32)   { frieren_set_expr(app, expr) }
-export fn wasm_set_cam(app: FrierenApp, preset: i32)  { frieren_set_camera_preset(app, preset) }
-export fn wasm_toggle_toon(app: FrierenApp)           { frieren_toggle_toon(app) }
-export fn wasm_toggle_turntable(app: FrierenApp)      { frieren_toggle_turntable(app) }
-export fn wasm_cycle_swarm(app: FrierenApp)           { frieren_cycle_swarm(app) }
+export function wasm_set_anim(app: FrierenApp, state: i32)  { frieren_set_anim(app, state) }
+export function wasm_set_expr(app: FrierenApp, expr: i32)   { frieren_set_expr(app, expr) }
+export function wasm_set_cam(app: FrierenApp, preset: i32)  { frieren_set_camera_preset(app, preset) }
+export function wasm_toggle_toon(app: FrierenApp)           { frieren_toggle_toon(app) }
+export function wasm_toggle_turntable(app: FrierenApp)      { frieren_toggle_turntable(app) }
+export function wasm_cycle_swarm(app: FrierenApp)           { frieren_cycle_swarm(app) }
 
-export fn wasm_anim_state(app: FrierenApp) -> i64     { return frieren_anim_state(app) }
-export fn wasm_expr_mode(app: FrierenApp) -> i64      { return frieren_expr_mode(app) }
-export fn wasm_toon_on(app: FrierenApp) -> i64        { return frieren_toon_on(app) }
-export fn wasm_swarm_count(app: FrierenApp) -> i64    { return frieren_swarm_count(app) }
-export fn wasm_visible(app: FrierenApp) -> i64        { return engine3d_last_visible(app.eng) }
-export fn wasm_draws(app: FrierenApp) -> i64          { return engine3d_last_draw_calls(app.eng) }
-export fn wasm_heap() -> i64                          { return heap_bytes() }
+export function wasm_anim_state(app: FrierenApp): i64     { return frieren_anim_state(app) }
+export function wasm_expr_mode(app: FrierenApp): i64      { return frieren_expr_mode(app) }
+export function wasm_toon_on(app: FrierenApp): i64        { return frieren_toon_on(app) }
+export function wasm_swarm_count(app: FrierenApp): i64    { return frieren_swarm_count(app) }
+export function wasm_visible(app: FrierenApp): i64        { return engine3d_last_visible(app.eng) }
+export function wasm_draws(app: FrierenApp): i64          { return engine3d_last_draw_calls(app.eng) }
+export function wasm_heap(): i64                          { return heap_bytes() }
 
-export fn wasm_export_ptr(app: FrierenApp, fmt: i32) -> i64 { return frieren_export_mesh(app, fmt).ptr }
-export fn wasm_export_len(app: FrierenApp, fmt: i32) -> i64 { return frieren_export_mesh(app, fmt).len }
+export function wasm_export_ptr(app: FrierenApp, fmt: i32): i64 { return frieren_export_mesh(app, fmt).ptr }
+export function wasm_export_len(app: FrierenApp, fmt: i32): i64 { return frieren_export_mesh(app, fmt).len }

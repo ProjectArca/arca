@@ -156,7 +156,19 @@ impl TypeChecker {
                 params: params.iter().map(|p| self.resolve_ast_type(p)).collect(),
                 return_type: Box::new(self.resolve_ast_type(return_type)),
             }),
-            TypeAnnotation::Union(variants) => Type::ErrorUnion(variants.iter().map(|v| self.resolve_ast_type(v)).collect()),
+            TypeAnnotation::Union(variants) => {
+                if variants.len() == 2
+                    && variants.iter().any(|v| matches!(v, TypeAnnotation::Named(n) if n == "null"))
+                {
+                    let inner = variants
+                        .iter()
+                        .find(|v| !matches!(v, TypeAnnotation::Named(n) if n == "null"))
+                        .unwrap();
+                    Type::Option(Box::new(self.resolve_ast_type(inner)))
+                } else {
+                    Type::ErrorUnion(variants.iter().map(|v| self.resolve_ast_type(v)).collect())
+                }
+            }
             TypeAnnotation::ErrorUnion { ok, err } => Type::ErrorUnion(vec![
                 self.resolve_ast_type(ok),
                 self.resolve_ast_type(err),

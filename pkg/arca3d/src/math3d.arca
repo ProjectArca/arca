@@ -3,7 +3,7 @@
 
 import { store_f32_at, load_f32_at, store_f64_at, load_f64_at } from "./mem"
 
-export fn pi() -> f64 {
+export function pi(): f64 {
     return 3.141592653589793
 }
 
@@ -45,16 +45,16 @@ export struct Aabb {
     max_z: f64
 }
 
-export fn v3(x: f64, y: f64, z: f64) -> Vec3 { return Vec3 { x: x, y: y, z: z } }
-export fn v3_add(a: Vec3, b: Vec3) -> Vec3 { return Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
-export fn v3_sub(a: Vec3, b: Vec3) -> Vec3 { return Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
-export fn v3_scale(a: Vec3, s: f64) -> Vec3 { return Vec3 { x: a.x * s, y: a.y * s, z: a.z * s } }
-export fn v3_neg(a: Vec3) -> Vec3 { return Vec3 { x: -a.x, y: -a.y, z: -a.z } }
-export fn v3_dot(a: Vec3, b: Vec3) -> f64 { return a.x * b.x + a.y * b.y + a.z * b.z }
-export fn v3_len_sq(a: Vec3) -> f64 { return a.x * a.x + a.y * a.y + a.z * a.z }
-export fn v3_len(a: Vec3) -> f64 { return f_sqrt(v3_len_sq(a)) }
+export function v3(x: f64, y: f64, z: f64): Vec3 { return Vec3 { x: x, y: y, z: z } }
+export function v3_add(a: Vec3, b: Vec3): Vec3 { return Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
+export function v3_sub(a: Vec3, b: Vec3): Vec3 { return Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
+export function v3_scale(a: Vec3, s: f64): Vec3 { return Vec3 { x: a.x * s, y: a.y * s, z: a.z * s } }
+export function v3_neg(a: Vec3): Vec3 { return Vec3 { x: -a.x, y: -a.y, z: -a.z } }
+export function v3_dot(a: Vec3, b: Vec3): f64 { return a.x * b.x + a.y * b.y + a.z * b.z }
+export function v3_len_sq(a: Vec3): f64 { return a.x * a.x + a.y * a.y + a.z * a.z }
+export function v3_len(a: Vec3): f64 { return f_sqrt(v3_len_sq(a)) }
 
-export fn v3_cross(a: Vec3, b: Vec3) -> Vec3 {
+export function v3_cross(a: Vec3, b: Vec3): Vec3 {
     return Vec3 {
         x: a.y * b.z - a.z * b.y,
         y: a.z * b.x - a.x * b.z,
@@ -62,14 +62,14 @@ export fn v3_cross(a: Vec3, b: Vec3) -> Vec3 {
     }
 }
 
-export fn v3_norm(a: Vec3) -> Vec3 {
-    let l = v3_len(a)
+export function v3_norm(a: Vec3): Vec3 {
+    const l = v3_len(a)
     if l <= 0.000000001 { return Vec3 { x: 0.0, y: 0.0, z: 0.0 } }
-    let inv = 1.0 / l
+    const inv = 1.0 / l
     return Vec3 { x: a.x * inv, y: a.y * inv, z: a.z * inv }
 }
 
-export fn v3_lerp(a: Vec3, b: Vec3, t: f64) -> Vec3 {
+export function v3_lerp(a: Vec3, b: Vec3, t: f64): Vec3 {
     return Vec3 {
         x: a.x + (b.x - a.x) * t,
         y: a.y + (b.y - a.y) * t,
@@ -77,40 +77,40 @@ export fn v3_lerp(a: Vec3, b: Vec3, t: f64) -> Vec3 {
     }
 }
 
-export fn v3_min(a: Vec3, b: Vec3) -> Vec3 {
+export function v3_min(a: Vec3, b: Vec3): Vec3 {
     return Vec3 { x: f_min(a.x, b.x), y: f_min(a.y, b.y), z: f_min(a.z, b.z) }
 }
 
-export fn v3_max(a: Vec3, b: Vec3) -> Vec3 {
+export function v3_max(a: Vec3, b: Vec3): Vec3 {
     return Vec3 { x: f_max(a.x, b.x), y: f_max(a.y, b.y), z: f_max(a.z, b.z) }
 }
 
-export fn quat_identity() -> Quat {
+export function quat_identity(): Quat {
     return Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
 }
 
-export fn quat_norm(q: Quat) -> Quat {
-    let l = f_sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w)
+export function quat_norm(q: Quat): Quat {
+    const l = f_sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w)
     if l <= 0.000000001 { return quat_identity() }
-    let inv = 1.0 / l
+    const inv = 1.0 / l
     return Quat { x: q.x * inv, y: q.y * inv, z: q.z * inv, w: q.w * inv }
 }
 
-export fn quat_from_axis_angle(ax: f64, ay: f64, az: f64, angle_rad: f64) -> Quat {
-    let l = f_sqrt(ax * ax + ay * ay + az * az)
+export function quat_from_axis_angle(ax: f64, ay: f64, az: f64, angle_rad: f64): Quat {
+    const l = f_sqrt(ax * ax + ay * ay + az * az)
     if l <= 0.000000001 { return quat_identity() }
-    let half = angle_rad * 0.5
-    let s = f_sin(half) / l
+    const half = angle_rad * 0.5
+    const s = f_sin(half) / l
     return Quat { x: ax * s, y: ay * s, z: az * s, w: f_cos(half) }
 }
 
-export fn quat_from_euler(rx: f64, ry: f64, rz: f64) -> Quat {
-    let cx = f_cos(rx * 0.5)
-    let sx = f_sin(rx * 0.5)
-    let cy = f_cos(ry * 0.5)
-    let sy = f_sin(ry * 0.5)
-    let cz = f_cos(rz * 0.5)
-    let sz = f_sin(rz * 0.5)
+export function quat_from_euler(rx: f64, ry: f64, rz: f64): Quat {
+    const cx = f_cos(rx * 0.5)
+    const sx = f_sin(rx * 0.5)
+    const cy = f_cos(ry * 0.5)
+    const sy = f_sin(ry * 0.5)
+    const cz = f_cos(rz * 0.5)
+    const sz = f_sin(rz * 0.5)
     return Quat {
         x: sx * cy * cz - cx * sy * sz,
         y: cx * sy * cz + sx * cy * sz,
@@ -119,7 +119,7 @@ export fn quat_from_euler(rx: f64, ry: f64, rz: f64) -> Quat {
     }
 }
 
-export fn quat_mul(a: Quat, b: Quat) -> Quat {
+export function quat_mul(a: Quat, b: Quat): Quat {
     return Quat {
         x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
         y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
@@ -128,12 +128,12 @@ export fn quat_mul(a: Quat, b: Quat) -> Quat {
     }
 }
 
-export fn quat_slerp(a: Quat, b_in: Quat, t: f64) -> Quat {
-    let mut bx = b_in.x
-    let mut by = b_in.y
-    let mut bz = b_in.z
-    let mut bw = b_in.w
-    let mut dot = a.x * bx + a.y * by + a.z * bz + a.w * bw
+export function quat_slerp(a: Quat, b_in: Quat, t: f64): Quat {
+    let bx = b_in.x
+    let by = b_in.y
+    let bz = b_in.z
+    let bw = b_in.w
+    let dot = a.x * bx + a.y * by + a.z * bz + a.w * bw
     if dot < 0.0 {
         dot = -dot
         bx = -bx
@@ -149,12 +149,12 @@ export fn quat_slerp(a: Quat, b_in: Quat, t: f64) -> Quat {
             w: a.w + (bw - a.w) * t
         })
     }
-    let theta0 = f_acos(f_clamp(dot, -1.0, 1.0))
-    let theta = theta0 * t
-    let sin_t = f_sin(theta)
-    let sin_t0 = f_sin(theta0)
-    let s0 = f_cos(theta) - dot * sin_t / sin_t0
-    let s1 = sin_t / sin_t0
+    const theta0 = f_acos(f_clamp(dot, -1.0, 1.0))
+    const theta = theta0 * t
+    const sin_t = f_sin(theta)
+    const sin_t0 = f_sin(theta0)
+    const s0 = f_cos(theta) - dot * sin_t / sin_t0
+    const s1 = sin_t / sin_t0
     return Quat {
         x: a.x * s0 + bx * s1,
         y: a.y * s0 + by * s1,
@@ -163,10 +163,10 @@ export fn quat_slerp(a: Quat, b_in: Quat, t: f64) -> Quat {
     }
 }
 
-export fn quat_rotate_vec3(q: Quat, v: Vec3) -> Vec3 {
-    let tx = 2.0 * (q.y * v.z - q.z * v.y)
-    let ty = 2.0 * (q.z * v.x - q.x * v.z)
-    let tz = 2.0 * (q.x * v.y - q.y * v.x)
+export function quat_rotate_vec3(q: Quat, v: Vec3): Vec3 {
+    const tx = 2.0 * (q.y * v.z - q.z * v.y)
+    const ty = 2.0 * (q.z * v.x - q.x * v.z)
+    const tz = 2.0 * (q.x * v.y - q.y * v.x)
     return Vec3 {
         x: v.x + q.w * tx + (q.y * tz - q.z * ty),
         y: v.y + q.w * ty + (q.z * tx - q.x * tz),
@@ -175,24 +175,24 @@ export fn quat_rotate_vec3(q: Quat, v: Vec3) -> Vec3 {
 }
 
 /// Compose TRS using a quaternion rotation directly into column-major `f32[16]`.
-export fn mat4_compose_trsq(
+export function mat4_compose_trsq(
     px: f64, py: f64, pz: f64,
     qx: f64, qy: f64, qz: f64, qw: f64,
     sx: f64, sy: f64, sz: f64,
     out: i64
 ) {
-    let x2 = qx + qx
-    let y2 = qy + qy
-    let z2 = qz + qz
-    let xx = qx * x2
-    let xy = qx * y2
-    let xz = qx * z2
-    let yy = qy * y2
-    let yz = qy * z2
-    let zz = qz * z2
-    let wx = qw * x2
-    let wy = qw * y2
-    let wz = qw * z2
+    const x2 = qx + qx
+    const y2 = qy + qy
+    const z2 = qz + qz
+    const xx = qx * x2
+    const xy = qx * y2
+    const xz = qx * z2
+    const yy = qy * y2
+    const yz = qy * z2
+    const zz = qz * z2
+    const wx = qw * x2
+    const wy = qw * y2
+    const wz = qw * z2
 
     store_f32_at(out, 0, (1.0 - (yy + zz)) * sx)
     store_f32_at(out, 1, (xy + wz) * sx)
@@ -216,15 +216,15 @@ export fn mat4_compose_trsq(
 }
 
 /// Metal / Vulkan / WebGPU right-handed perspective projection (`z in [0, 1]`).
-export fn mat4_perspective_zo(fov_rad: f64, aspect: f64, near: f64, far: f64, out: i64) {
-    let f = 1.0 / f_tan(fov_rad * 0.5)
-    let nf = 1.0 / (near - far)
-    let mut i = 0
+export function mat4_perspective_zo(fov_rad: f64, aspect: f64, near: f64, far: f64, out: i64) {
+    const f = 1.0 / f_tan(fov_rad * 0.5)
+    const nf = 1.0 / (near - far)
+    let i = 0
     while i < 16 {
         store_f32_at(out, i, 0.0)
         i = i + 1
     }
-    let safe_aspect = if aspect > 0.001 { aspect } else { 1.0 }
+    const safe_aspect = if aspect > 0.001 { aspect } else { 1.0 }
     store_f32_at(out, 0, f / safe_aspect)
     store_f32_at(out, 5, f)
     store_f32_at(out, 10, far * nf)
@@ -233,15 +233,15 @@ export fn mat4_perspective_zo(fov_rad: f64, aspect: f64, near: f64, far: f64, ou
 }
 
 /// Right-handed orthographic projection for `[0, 1]` clip depth (Metal/Vulkan shadow maps).
-export fn mat4_ortho_zo(left: f64, right: f64, bottom: f64, top: f64, near: f64, far: f64, out: i64) {
-    let mut i = 0
+export function mat4_ortho_zo(left: f64, right: f64, bottom: f64, top: f64, near: f64, far: f64, out: i64) {
+    let i = 0
     while i < 16 {
         store_f32_at(out, i, 0.0)
         i = i + 1
     }
-    let rl = 1.0 / (right - left)
-    let tb = 1.0 / (top - bottom)
-    let fn_inv = 1.0 / (far - near)
+    const rl = 1.0 / (right - left)
+    const tb = 1.0 / (top - bottom)
+    const fn_inv = 1.0 / (far - near)
     store_f32_at(out, 0, 2.0 * rl)
     store_f32_at(out, 5, 2.0 * tb)
     store_f32_at(out, 10, -fn_inv)
@@ -252,15 +252,15 @@ export fn mat4_ortho_zo(left: f64, right: f64, bottom: f64, top: f64, near: f64,
 }
 
 /// Right-handed orthographic projection for `[-1, 1]` clip depth (OpenGL/WebGL2 shadow maps).
-export fn mat4_ortho_gl(left: f64, right: f64, bottom: f64, top: f64, near: f64, far: f64, out: i64) {
-    let mut i = 0
+export function mat4_ortho_gl(left: f64, right: f64, bottom: f64, top: f64, near: f64, far: f64, out: i64) {
+    let i = 0
     while i < 16 {
         store_f32_at(out, i, 0.0)
         i = i + 1
     }
-    let rl = 1.0 / (right - left)
-    let tb = 1.0 / (top - bottom)
-    let fn_inv = 1.0 / (far - near)
+    const rl = 1.0 / (right - left)
+    const tb = 1.0 / (top - bottom)
+    const fn_inv = 1.0 / (far - near)
     store_f32_at(out, 0, 2.0 * rl)
     store_f32_at(out, 5, 2.0 * tb)
     store_f32_at(out, 10, -2.0 * fn_inv)
@@ -272,43 +272,43 @@ export fn mat4_ortho_gl(left: f64, right: f64, bottom: f64, top: f64, near: f64,
 
 /// Invert a column-major 4x4 matrix (`f32[16]` -> `f32[16]`) using `f64` cofactors.
 /// Returns `true` if invertible, `false` if singular (writes identity).
-export fn mat4_invert(m: i64, out: i64) -> bool {
-    let a00 = load_f32_at(m, 0)
-    let a01 = load_f32_at(m, 1)
-    let a02 = load_f32_at(m, 2)
-    let a03 = load_f32_at(m, 3)
-    let a10 = load_f32_at(m, 4)
-    let a11 = load_f32_at(m, 5)
-    let a12 = load_f32_at(m, 6)
-    let a13 = load_f32_at(m, 7)
-    let a20 = load_f32_at(m, 8)
-    let a21 = load_f32_at(m, 9)
-    let a22 = load_f32_at(m, 10)
-    let a23 = load_f32_at(m, 11)
-    let a30 = load_f32_at(m, 12)
-    let a31 = load_f32_at(m, 13)
-    let a32 = load_f32_at(m, 14)
-    let a33 = load_f32_at(m, 15)
+export function mat4_invert(m: i64, out: i64): bool {
+    const a00 = load_f32_at(m, 0)
+    const a01 = load_f32_at(m, 1)
+    const a02 = load_f32_at(m, 2)
+    const a03 = load_f32_at(m, 3)
+    const a10 = load_f32_at(m, 4)
+    const a11 = load_f32_at(m, 5)
+    const a12 = load_f32_at(m, 6)
+    const a13 = load_f32_at(m, 7)
+    const a20 = load_f32_at(m, 8)
+    const a21 = load_f32_at(m, 9)
+    const a22 = load_f32_at(m, 10)
+    const a23 = load_f32_at(m, 11)
+    const a30 = load_f32_at(m, 12)
+    const a31 = load_f32_at(m, 13)
+    const a32 = load_f32_at(m, 14)
+    const a33 = load_f32_at(m, 15)
 
-    let b00 = a00 * a11 - a01 * a10
-    let b01 = a00 * a12 - a02 * a10
-    let b02 = a00 * a13 - a03 * a10
-    let b03 = a01 * a12 - a02 * a11
-    let b04 = a01 * a13 - a03 * a11
-    let b05 = a02 * a13 - a03 * a12
-    let b06 = a20 * a31 - a21 * a30
-    let b07 = a20 * a32 - a22 * a30
-    let b08 = a20 * a33 - a23 * a30
-    let b09 = a21 * a32 - a22 * a31
-    let b10 = a21 * a33 - a23 * a31
-    let b11 = a22 * a33 - a23 * a32
+    const b00 = a00 * a11 - a01 * a10
+    const b01 = a00 * a12 - a02 * a10
+    const b02 = a00 * a13 - a03 * a10
+    const b03 = a01 * a12 - a02 * a11
+    const b04 = a01 * a13 - a03 * a11
+    const b05 = a02 * a13 - a03 * a12
+    const b06 = a20 * a31 - a21 * a30
+    const b07 = a20 * a32 - a22 * a30
+    const b08 = a20 * a33 - a23 * a30
+    const b09 = a21 * a32 - a22 * a31
+    const b10 = a21 * a33 - a23 * a31
+    const b11 = a22 * a33 - a23 * a32
 
-    let det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06
+    const det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06
     if f_abs(det) <= 0.000000000001 {
         mat4_identity(out)
         return false
     }
-    let inv = 1.0 / det
+    const inv = 1.0 / det
     store_f32_at(out, 0, (a11 * b11 - a12 * b10 + a13 * b09) * inv)
     store_f32_at(out, 1, (a02 * b10 - a01 * b11 - a03 * b09) * inv)
     store_f32_at(out, 2, (a31 * b05 - a32 * b04 + a33 * b03) * inv)
@@ -328,13 +328,13 @@ export fn mat4_invert(m: i64, out: i64) -> bool {
     return true
 }
 
-export fn mat4_transform_point(m: i64, x: f64, y: f64, z: f64) -> Vec3 {
+export function mat4_transform_point(m: i64, x: f64, y: f64, z: f64): Vec3 {
     let rx = load_f32_at(m, 0) * x + load_f32_at(m, 4) * y + load_f32_at(m, 8) * z + load_f32_at(m, 12)
     let ry = load_f32_at(m, 1) * x + load_f32_at(m, 5) * y + load_f32_at(m, 9) * z + load_f32_at(m, 13)
     let rz = load_f32_at(m, 2) * x + load_f32_at(m, 6) * y + load_f32_at(m, 10) * z + load_f32_at(m, 14)
-    let rw = load_f32_at(m, 3) * x + load_f32_at(m, 7) * y + load_f32_at(m, 11) * z + load_f32_at(m, 15)
+    const rw = load_f32_at(m, 3) * x + load_f32_at(m, 7) * y + load_f32_at(m, 11) * z + load_f32_at(m, 15)
     if f_abs(rw) > 0.0000001 && f_abs(rw - 1.0) > 0.0000001 {
-        let inv = 1.0 / rw
+        const inv = 1.0 / rw
         return Vec3 { x: rx * inv, y: ry * inv, z: rz * inv }
     }
     return Vec3 { x: rx, y: ry, z: rz }
@@ -342,15 +342,15 @@ export fn mat4_transform_point(m: i64, x: f64, y: f64, z: f64) -> Vec3 {
 
 /// Unproject normalized device coordinates (`ndc_x, ndc_y in [-1, 1]`) into a world-space `Ray`.
 /// `z_near_ndc` is `0.0` for Metal/Vulkan `[0,1]` depth or `-1.0` for OpenGL/WebGL2 `[-1,1]` depth.
-export fn ray_from_ndc(inv_vp: i64, ndc_x: f64, ndc_y: f64, z_near_ndc: f64) -> Ray {
-    let p0 = mat4_transform_point(inv_vp, ndc_x, ndc_y, z_near_ndc)
-    let p1 = mat4_transform_point(inv_vp, ndc_x, ndc_y, 1.0)
-    let d = v3_norm(v3_sub(p1, p0))
+export function ray_from_ndc(inv_vp: i64, ndc_x: f64, ndc_y: f64, z_near_ndc: f64): Ray {
+    const p0 = mat4_transform_point(inv_vp, ndc_x, ndc_y, z_near_ndc)
+    const p1 = mat4_transform_point(inv_vp, ndc_x, ndc_y, 1.0)
+    const d = v3_norm(v3_sub(p1, p0))
     return Ray { ox: p0.x, oy: p0.y, oz: p0.z, dx: d.x, dy: d.y, dz: d.z }
 }
 
-export fn mat4_identity(out: i64) {
-    let mut i = 0
+export function mat4_identity(out: i64) {
+    let i = 0
     while i < 16 {
         store_f32_at(out, i, 0.0)
         i = i + 1
@@ -362,16 +362,16 @@ export fn mat4_identity(out: i64) {
 }
 
 /// Column-major 4x4 matrix multiply: `out = a * b`. (`out` must not alias `a` or `b`.)
-export fn mat4_mul(a: i64, b: i64, out: i64) {
-    let mut col = 0
+export function mat4_mul(a: i64, b: i64, out: i64) {
+    let col = 0
     while col < 4 {
-        let b0 = load_f32_at(b, col * 4 + 0)
-        let b1 = load_f32_at(b, col * 4 + 1)
-        let b2 = load_f32_at(b, col * 4 + 2)
-        let b3 = load_f32_at(b, col * 4 + 3)
-        let mut row = 0
+        const b0 = load_f32_at(b, col * 4 + 0)
+        const b1 = load_f32_at(b, col * 4 + 1)
+        const b2 = load_f32_at(b, col * 4 + 2)
+        const b3 = load_f32_at(b, col * 4 + 3)
+        let row = 0
         while row < 4 {
-            let v = load_f32_at(a, 0 * 4 + row) * b0
+            const v = load_f32_at(a, 0 * 4 + row) * b0
                   + load_f32_at(a, 1 * 4 + row) * b1
                   + load_f32_at(a, 2 * 4 + row) * b2
                   + load_f32_at(a, 3 * 4 + row) * b3
@@ -383,15 +383,15 @@ export fn mat4_mul(a: i64, b: i64, out: i64) {
 }
 
 /// OpenGL / WebGL2 right-handed perspective projection (`z in [-1, 1]`).
-export fn mat4_perspective(fov_rad: f64, aspect: f64, near: f64, far: f64, out: i64) {
-    let f = 1.0 / f_tan(fov_rad * 0.5)
-    let nf = 1.0 / (near - far)
-    let mut i = 0
+export function mat4_perspective(fov_rad: f64, aspect: f64, near: f64, far: f64, out: i64) {
+    const f = 1.0 / f_tan(fov_rad * 0.5)
+    const nf = 1.0 / (near - far)
+    let i = 0
     while i < 16 {
         store_f32_at(out, i, 0.0)
         i = i + 1
     }
-    let safe_aspect = if aspect > 0.001 { aspect } else { 1.0 }
+    const safe_aspect = if aspect > 0.001 { aspect } else { 1.0 }
     store_f32_at(out, 0, f / safe_aspect)
     store_f32_at(out, 5, f)
     store_f32_at(out, 10, (far + near) * nf)
@@ -400,37 +400,37 @@ export fn mat4_perspective(fov_rad: f64, aspect: f64, near: f64, far: f64, out: 
 }
 
 /// Right-handed look-at view matrix.
-export fn mat4_look_at(
+export function mat4_look_at(
     ex: f64, ey: f64, ez: f64,
     tx: f64, ty: f64, tz: f64,
     ux: f64, uy: f64, uz: f64,
     out: i64
 ) {
-    let mut fx = ex - tx
-    let mut fy = ey - ty
-    let mut fz = ez - tz
-    let fl = f_sqrt(fx * fx + fy * fy + fz * fz)
+    let fx = ex - tx
+    let fy = ey - ty
+    let fz = ez - tz
+    const fl = f_sqrt(fx * fx + fy * fy + fz * fz)
     if fl > 0.000001 {
-        let inv = 1.0 / fl
+        const inv = 1.0 / fl
         fx = fx * inv
         fy = fy * inv
         fz = fz * inv
     }
 
-    let mut rx = uy * fz - uz * fy
-    let mut ry = uz * fx - ux * fz
-    let mut rz = ux * fy - uy * fx
-    let rl = f_sqrt(rx * rx + ry * ry + rz * rz)
+    let rx = uy * fz - uz * fy
+    let ry = uz * fx - ux * fz
+    let rz = ux * fy - uy * fx
+    const rl = f_sqrt(rx * rx + ry * ry + rz * rz)
     if rl > 0.000001 {
-        let inv = 1.0 / rl
+        const inv = 1.0 / rl
         rx = rx * inv
         ry = ry * inv
         rz = rz * inv
     }
 
-    let vx = fy * rz - fz * ry
-    let vy = fz * rx - fx * rz
-    let vz = fx * ry - fy * rx
+    const vx = fy * rz - fz * ry
+    const vy = fz * rx - fx * rz
+    const vz = fx * ry - fy * rx
 
     store_f32_at(out, 0, rx)
     store_f32_at(out, 1, vx)
@@ -454,30 +454,30 @@ export fn mat4_look_at(
 }
 
 /// Compose TRS (XYZ Euler) directly into column-major `f32[16]` slot.
-export fn mat4_compose_trs(
+export function mat4_compose_trs(
     px: f64, py: f64, pz: f64,
     rx: f64, ry: f64, rz: f64,
     sx: f64, sy: f64, sz: f64,
     out: i64
 ) {
-    let cx = f_cos(rx)
-    let sxr = f_sin(rx)
-    let cy = f_cos(ry)
-    let syr = f_sin(ry)
-    let cz = f_cos(rz)
-    let szr = f_sin(rz)
+    const cx = f_cos(rx)
+    const sxr = f_sin(rx)
+    const cy = f_cos(ry)
+    const syr = f_sin(ry)
+    const cz = f_cos(rz)
+    const szr = f_sin(rz)
 
-    let m00 = cy * cz
-    let m01 = cy * szr
-    let m02 = -syr
+    const m00 = cy * cz
+    const m01 = cy * szr
+    const m02 = -syr
 
-    let m10 = sxr * syr * cz - cx * szr
-    let m11 = sxr * syr * szr + cx * cz
-    let m12 = sxr * cy
+    const m10 = sxr * syr * cz - cx * szr
+    const m11 = sxr * syr * szr + cx * cz
+    const m12 = sxr * cy
 
-    let m20 = cx * syr * cz + sxr * szr
-    let m21 = cx * syr * szr - sxr * cz
-    let m22 = cx * cy
+    const m20 = cx * syr * cz + sxr * szr
+    const m21 = cx * syr * szr - sxr * cz
+    const m22 = cx * cy
 
     store_f32_at(out, 0, m00 * sx)
     store_f32_at(out, 1, m01 * sx)
@@ -501,14 +501,14 @@ export fn mat4_compose_trs(
 }
 
 /// Fast path for Y-axis rotated instanced objects (only 1 `sin` + 1 `cos`).
-export fn mat4_compose_y_scale(
+export function mat4_compose_y_scale(
     px: f64, py: f64, pz: f64,
     ry: f64,
     sx: f64, sy: f64, sz: f64,
     out: i64
 ) {
-    let c = f_cos(ry)
-    let s = f_sin(ry)
+    const c = f_cos(ry)
+    const s = f_sin(ry)
     store_f32_at(out, 0, c * sx)
     store_f32_at(out, 1, 0.0)
     store_f32_at(out, 2, -s * sx)
@@ -531,10 +531,10 @@ export fn mat4_compose_y_scale(
 }
 
 /// Write a single normalized Gribb-Hartmann frustum plane into `planes[slot*4..slot*4+4]`.
-fn store_plane_norm(planes: i64, slot: i64, a: f64, b: f64, c: f64, d: f64) {
-    let l = f_sqrt(a * a + b * b + c * c)
-    let inv = if l > 0.0000001 { 1.0 / l } else { 1.0 }
-    let base = slot * 4
+function store_plane_norm(planes: i64, slot: i64, a: f64, b: f64, c: f64, d: f64) {
+    const l = f_sqrt(a * a + b * b + c * c)
+    const inv = if l > 0.0000001 { 1.0 / l } else { 1.0 }
+    const base = slot * 4
     store_f64_at(planes, base + 0, a * inv)
     store_f64_at(planes, base + 1, b * inv)
     store_f64_at(planes, base + 2, c * inv)
@@ -542,26 +542,26 @@ fn store_plane_norm(planes: i64, slot: i64, a: f64, b: f64, c: f64, d: f64) {
 }
 
 /// Extract 6 normalized frustum planes (192 bytes = 24 `f64`) from column-major `vp_ptr`.
-export fn frustum_extract(vp: i64, planes: i64) {
-    let r0x = load_f32_at(vp, 0)
-    let r0y = load_f32_at(vp, 4)
-    let r0z = load_f32_at(vp, 8)
-    let r0w = load_f32_at(vp, 12)
+export function frustum_extract(vp: i64, planes: i64) {
+    const r0x = load_f32_at(vp, 0)
+    const r0y = load_f32_at(vp, 4)
+    const r0z = load_f32_at(vp, 8)
+    const r0w = load_f32_at(vp, 12)
 
-    let r1x = load_f32_at(vp, 1)
-    let r1y = load_f32_at(vp, 5)
-    let r1z = load_f32_at(vp, 9)
-    let r1w = load_f32_at(vp, 13)
+    const r1x = load_f32_at(vp, 1)
+    const r1y = load_f32_at(vp, 5)
+    const r1z = load_f32_at(vp, 9)
+    const r1w = load_f32_at(vp, 13)
 
-    let r2x = load_f32_at(vp, 2)
-    let r2y = load_f32_at(vp, 6)
-    let r2z = load_f32_at(vp, 10)
-    let r2w = load_f32_at(vp, 14)
+    const r2x = load_f32_at(vp, 2)
+    const r2y = load_f32_at(vp, 6)
+    const r2z = load_f32_at(vp, 10)
+    const r2w = load_f32_at(vp, 14)
 
-    let r3x = load_f32_at(vp, 3)
-    let r3y = load_f32_at(vp, 7)
-    let r3z = load_f32_at(vp, 11)
-    let r3w = load_f32_at(vp, 15)
+    const r3x = load_f32_at(vp, 3)
+    const r3y = load_f32_at(vp, 7)
+    const r3z = load_f32_at(vp, 11)
+    const r3w = load_f32_at(vp, 15)
 
     // Left, Right, Bottom, Top, Near, Far
     store_plane_norm(planes, 0, r3x + r0x, r3y + r0y, r3z + r0z, r3w + r0w)
@@ -573,12 +573,12 @@ export fn frustum_extract(vp: i64, planes: i64) {
 }
 
 /// Fast CPU sphere-vs-frustum test. Returns `true` if sphere intersects or is inside frustum.
-export fn frustum_sphere_visible(planes: i64, cx: f64, cy: f64, cz: f64, radius: f64) -> bool {
-    let neg_r = -radius
-    let mut i = 0
+export function frustum_sphere_visible(planes: i64, cx: f64, cy: f64, cz: f64, radius: f64): bool {
+    const neg_r = -radius
+    let i = 0
     while i < 6 {
-        let base = i * 4
-        let dist = load_f64_at(planes, base + 0) * cx
+        const base = i * 4
+        const dist = load_f64_at(planes, base + 0) * cx
                  + load_f64_at(planes, base + 1) * cy
                  + load_f64_at(planes, base + 2) * cz
                  + load_f64_at(planes, base + 3)

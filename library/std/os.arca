@@ -2,21 +2,21 @@
 //
 // The answers describe the machine the program runs on.
 
-extern fn arca_os_arch() -> string
-extern fn arca_os_name() -> string
-extern fn arca_os_cpu_count() -> i32
+extern function arca_os_arch(): string
+extern function arca_os_name(): string
+extern function arca_os_cpu_count(): i32
 
 // The instruction set of the machine, as the system names it ("arm64", "x86_64").
-export fn arch() -> string {
+export function arch(): string {
   arca_os_arch()
 }
 
 // The kernel of the machine ("Darwin", "Linux").
-export fn name() -> string {
+export function name(): string {
   arca_os_name()
 }
 
 // The number of processors the process can use.
-export fn cpu_count() -> i32 {
+export function cpu_count(): i32 {
   arca_os_cpu_count()
 }

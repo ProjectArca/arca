@@ -8,7 +8,7 @@ import { HeapMap, rt_slot_get, rt_slot_set } from "std/cell"
 import { len as str_len, sub as str_sub, find as str_find, eq as str_eq } from "std/string"
 import { TwStyle, tw_empty, tw_merge } from "react"
 
-fn slot_tw_cache() -> i64 { return 30 }
+function slot_tw_cache(): i64 { return 30 }
 
 export struct Theme {
     is_dark: bool,
@@ -38,7 +38,7 @@ export struct Theme {
     info: i64
 }
 
-export fn dark_theme() -> Theme {
+export function dark_theme(): Theme {
     return Theme {
         is_dark: true,
         bg: 0x09090BFF,
@@ -68,7 +68,7 @@ export fn dark_theme() -> Theme {
     }
 }
 
-export fn light_theme() -> Theme {
+export function light_theme(): Theme {
     return Theme {
         is_dark: false,
         bg: 0xFAFAFBFF,
@@ -99,7 +99,7 @@ export fn light_theme() -> Theme {
 }
 
 /// Resolve a packed `TwStyle` color value (`0` = unset, negative = semantic token, positive = RGBA).
-export fn tw_resolve_color(code: i64, theme: Theme) -> i64 {
+export function tw_resolve_color(code: i64, theme: Theme): i64 {
     if code == 0 { return 0 }
     if code > 0 { return code }
     if code == -1 { return theme.bg }
@@ -131,31 +131,31 @@ export fn tw_resolve_color(code: i64, theme: Theme) -> i64 {
 }
 
 /// Compose Tailwind class strings cleanly, omitting empty segments.
-export fn cn(a: string, b: string) -> string {
+export function cn(a: string, b: string): string {
     if str_len(a) == 0 { return b }
     if str_len(b) == 0 { return a }
     return `${a} ${b}`
 }
 
-export fn cn3(a: string, b: string, c: string) -> string {
+export function cn3(a: string, b: string, c: string): string {
     return cn(cn(a, b), c)
 }
 
-export fn cn4(a: string, b: string, c: string, d: string) -> string {
+export function cn4(a: string, b: string, c: string, d: string): string {
     return cn(cn3(a, b, c), d)
 }
 
-fn ensure_tw_cache() -> HeapMap<TwStyle> {
-    let h = rt_slot_get(slot_tw_cache())
+function ensure_tw_cache(): HeapMap<TwStyle> {
+    const h = rt_slot_get(slot_tw_cache())
     if h != 0 {
         return HeapMap<TwStyle>.from_handle(h)
     }
-    let m = HeapMap<TwStyle>.new()
+    const m = HeapMap<TwStyle>.new()
     rt_slot_set(slot_tw_cache(), m.handle)
     return m
 }
 
-fn parse_tw_color_name(base: string) -> i64 {
+function parse_tw_color_name(base: string): i64 {
     if str_eq(base, "bg") { return -1 }
     if str_eq(base, "surface") { return -2 }
     if str_eq(base, "elevated") { return -3 }
@@ -216,7 +216,7 @@ fn parse_tw_color_name(base: string) -> i64 {
     return 0
 }
 
-fn parse_tw_scale(s: string) -> f64 {
+function parse_tw_scale(s: string): f64 {
     if str_eq(s, "px") { return 1.0 }
     if str_eq(s, "full") { return -2.0 }
     if str_eq(s, "screen") { return -3.0 }
@@ -255,30 +255,30 @@ fn parse_tw_scale(s: string) -> f64 {
     if str_eq(s, "lg") { return 512.0 }
     if str_eq(s, "xl") { return 576.0 }
     if str_eq(s, "2xl") { return 672.0 }
-    let slen = str_len(s)
+    const slen = str_len(s)
     if slen >= 3 && str_eq(str_sub(s, 0, 1), "[") && str_eq(str_sub(s, slen - 1, slen), "]") {
-        let mut inner = str_sub(s, 1, slen - 1)
-        let ilen = str_len(inner)
+        let inner = str_sub(s, 1, slen - 1)
+        const ilen = str_len(inner)
         if ilen >= 2 && str_eq(str_sub(inner, ilen - 2, ilen), "px") {
             inner = str_sub(inner, 0, ilen - 2)
         }
         return parse_f64(inner)
     }
-    let parsed = parse_f64(s)
+    const parsed = parse_f64(s)
     if parsed > 0.0 {
         return parsed * 4.0
     }
     return -1.0
 }
 
-fn apply_tw_token(tw: TwStyle, tok: string) -> TwStyle {
-    let mut out = tw
-    let tlen = str_len(tok)
+function apply_tw_token(tw: TwStyle, tok: string): TwStyle {
+    const out = tw
+    const tlen = str_len(tok)
     if tlen == 0 { return out }
 
     if tlen > 6 && str_eq(str_sub(tok, 0, 6), "hover:") {
-        let rest = str_sub(tok, 6, tlen)
-        let rlen = str_len(rest)
+        const rest = str_sub(tok, 6, tlen)
+        const rlen = str_len(rest)
         if rlen > 3 && str_eq(str_sub(rest, 0, 3), "bg-") {
             out.hover_bg = parse_tw_color_name(str_sub(rest, 3, rlen))
         } else if rlen > 5 && str_eq(str_sub(rest, 0, 5), "text-") {
@@ -291,16 +291,16 @@ fn apply_tw_token(tw: TwStyle, tok: string) -> TwStyle {
         return out
     }
     if tlen > 7 && str_eq(str_sub(tok, 0, 7), "active:") {
-        let rest = str_sub(tok, 7, tlen)
-        let rlen = str_len(rest)
+        const rest = str_sub(tok, 7, tlen)
+        const rlen = str_len(rest)
         if rlen > 3 && str_eq(str_sub(rest, 0, 3), "bg-") {
             out.active_bg = parse_tw_color_name(str_sub(rest, 3, rlen))
         }
         return out
     }
     if tlen > 6 && str_eq(str_sub(tok, 0, 6), "focus:") {
-        let rest = str_sub(tok, 6, tlen)
-        let rlen = str_len(rest)
+        const rest = str_sub(tok, 6, tlen)
+        const rlen = str_len(rest)
         if rlen > 7 && str_eq(str_sub(rest, 0, 7), "border-") {
             out.focus_border_color = parse_tw_color_name(str_sub(rest, 7, rlen))
         }
@@ -363,42 +363,42 @@ fn apply_tw_token(tw: TwStyle, tok: string) -> TwStyle {
     if str_eq(tok, "cursor-text") { out.cursor = 2; return out }
 
     if tlen > 2 && str_eq(str_sub(tok, 0, 2), "p-") {
-        let v = parse_tw_scale(str_sub(tok, 2, tlen))
+        const v = parse_tw_scale(str_sub(tok, 2, tlen))
         if v >= 0.0 { out.pt = v; out.pr = v; out.pb = v; out.pl = v }
         return out
     }
     if tlen > 3 && str_eq(str_sub(tok, 0, 3), "px-") {
-        let v = parse_tw_scale(str_sub(tok, 3, tlen))
+        const v = parse_tw_scale(str_sub(tok, 3, tlen))
         if v >= 0.0 { out.pl = v; out.pr = v }
         return out
     }
     if tlen > 3 && str_eq(str_sub(tok, 0, 3), "py-") {
-        let v = parse_tw_scale(str_sub(tok, 3, tlen))
+        const v = parse_tw_scale(str_sub(tok, 3, tlen))
         if v >= 0.0 { out.pt = v; out.pb = v }
         return out
     }
     if tlen > 3 && str_eq(str_sub(tok, 0, 3), "pt-") {
-        let v = parse_tw_scale(str_sub(tok, 3, tlen))
+        const v = parse_tw_scale(str_sub(tok, 3, tlen))
         if v >= 0.0 { out.pt = v }
         return out
     }
     if tlen > 3 && str_eq(str_sub(tok, 0, 3), "pr-") {
-        let v = parse_tw_scale(str_sub(tok, 3, tlen))
+        const v = parse_tw_scale(str_sub(tok, 3, tlen))
         if v >= 0.0 { out.pr = v }
         return out
     }
     if tlen > 3 && str_eq(str_sub(tok, 0, 3), "pb-") {
-        let v = parse_tw_scale(str_sub(tok, 3, tlen))
+        const v = parse_tw_scale(str_sub(tok, 3, tlen))
         if v >= 0.0 { out.pb = v }
         return out
     }
     if tlen > 3 && str_eq(str_sub(tok, 0, 3), "pl-") {
-        let v = parse_tw_scale(str_sub(tok, 3, tlen))
+        const v = parse_tw_scale(str_sub(tok, 3, tlen))
         if v >= 0.0 { out.pl = v }
         return out
     }
     if tlen > 4 && str_eq(str_sub(tok, 0, 4), "gap-") {
-        let v = parse_tw_scale(str_sub(tok, 4, tlen))
+        const v = parse_tw_scale(str_sub(tok, 4, tlen))
         if v >= 0.0 { out.gap = v }
         return out
     }
@@ -427,17 +427,17 @@ fn apply_tw_token(tw: TwStyle, tok: string) -> TwStyle {
         return out
     }
     if tlen > 3 && str_eq(str_sub(tok, 0, 3), "bg-") {
-        let c = parse_tw_color_name(str_sub(tok, 3, tlen))
+        const c = parse_tw_color_name(str_sub(tok, 3, tlen))
         if c != 0 { out.bg = c }
         return out
     }
     if tlen > 5 && str_eq(str_sub(tok, 0, 5), "text-") {
-        let c = parse_tw_color_name(str_sub(tok, 5, tlen))
+        const c = parse_tw_color_name(str_sub(tok, 5, tlen))
         if c != 0 { out.text_color = c }
         return out
     }
     if tlen > 7 && str_eq(str_sub(tok, 0, 7), "border-") {
-        let c = parse_tw_color_name(str_sub(tok, 7, tlen))
+        const c = parse_tw_color_name(str_sub(tok, 7, tlen))
         if c != 0 { out.border_color = c }
         return out
     }
@@ -445,20 +445,20 @@ fn apply_tw_token(tw: TwStyle, tok: string) -> TwStyle {
 }
 
 /// Parse a dynamic Tailwind class string with persistent caching.
-export fn tw_parse_cached(raw: string) -> TwStyle {
+export function tw_parse_cached(raw: string): TwStyle {
     if str_len(raw) == 0 {
         return tw_empty()
     }
-    let cache = ensure_tw_cache()
+    const cache = ensure_tw_cache()
     if cache.has(raw) {
         return cache.get(raw)
     }
-    let mut tw = tw_empty()
-    let total = str_len(raw)
-    let mut start = 0
+    let tw = tw_empty()
+    const total = str_len(raw)
+    let start = 0
     while start < total {
-        let rest = str_sub(raw, start, total)
-        let sp = str_find(rest, " ")
+        const rest = str_sub(raw, start, total)
+        const sp = str_find(rest, " ")
         if sp < 0 {
             tw = apply_tw_token(tw, rest)
             start = total
@@ -475,7 +475,7 @@ export fn tw_parse_cached(raw: string) -> TwStyle {
 
 /// Fast path: returns AOT `tw` immediately if `class_name` is empty; otherwise overlays
 /// cached dynamic Tailwind utilities on top of `tw`.
-export fn tw_effective(tw: TwStyle, class_name: string) -> TwStyle {
+export function tw_effective(tw: TwStyle, class_name: string): TwStyle {
     if str_len(class_name) == 0 {
         return tw
     }

@@ -6,11 +6,11 @@ import { to_string } from "std/string"
 import { Point2D, Rect2D, Transform, pi, two_pi, ts_map_pt, clamp_f } from "./geom"
 
 // Path verb constants
-export fn verb_move() -> i64 { return 0 }
-export fn verb_line() -> i64 { return 1 }
-export fn verb_quad() -> i64 { return 2 }
-export fn verb_cubic() -> i64 { return 3 }
-export fn verb_close() -> i64 { return 4 }
+export function verb_move(): i64 { return 0 }
+export function verb_line(): i64 { return 1 }
+export function verb_quad(): i64 { return 2 }
+export function verb_cubic(): i64 { return 3 }
+export function verb_close(): i64 { return 4 }
 
 export struct PathSeg {
     verb: i64,
@@ -31,14 +31,14 @@ export struct FlatSubPath {
     closed: bool
 }
 
-export fn path_new() -> Path {
+export function path_new(): Path {
     return Path { segs: List<PathSeg>.new() }
 }
 
-export fn path_clone(p: Path) -> Path {
+export function path_clone(p: Path): Path {
     let out = List<PathSeg>.new()
-    let n = p.segs.len()
-    let mut i: i64 = 0
+    const n = p.segs.len()
+    let i: i64 = 0
     while i < n {
         out.push(p.segs.get(i))
         i = i + 1
@@ -46,11 +46,11 @@ export fn path_clone(p: Path) -> Path {
     return Path { segs: out }
 }
 
-export fn path_move_to(p: Path, x: f64, y: f64) {
+export function path_move_to(p: Path, x: f64, y: f64) {
     p.segs.push(PathSeg { verb: 0, x1: 0.0, y1: 0.0, x2: 0.0, y2: 0.0, x: x, y: y })
 }
 
-export fn path_line_to(p: Path, x: f64, y: f64) {
+export function path_line_to(p: Path, x: f64, y: f64) {
     if p.segs.len() == 0 {
         path_move_to(p, x, y)
         return
@@ -58,7 +58,7 @@ export fn path_line_to(p: Path, x: f64, y: f64) {
     p.segs.push(PathSeg { verb: 1, x1: 0.0, y1: 0.0, x2: 0.0, y2: 0.0, x: x, y: y })
 }
 
-export fn path_quad_to(p: Path, cx: f64, cy: f64, x: f64, y: f64) {
+export function path_quad_to(p: Path, cx: f64, cy: f64, x: f64, y: f64) {
     if p.segs.len() == 0 {
         path_move_to(p, x, y)
         return
@@ -66,7 +66,7 @@ export fn path_quad_to(p: Path, cx: f64, cy: f64, x: f64, y: f64) {
     p.segs.push(PathSeg { verb: 2, x1: cx, y1: cy, x2: 0.0, y2: 0.0, x: x, y: y })
 }
 
-export fn path_cubic_to(p: Path, c1x: f64, c1y: f64, c2x: f64, c2y: f64, x: f64, y: f64) {
+export function path_cubic_to(p: Path, c1x: f64, c1y: f64, c2x: f64, c2y: f64, x: f64, y: f64) {
     if p.segs.len() == 0 {
         path_move_to(p, x, y)
         return
@@ -74,11 +74,11 @@ export fn path_cubic_to(p: Path, c1x: f64, c1y: f64, c2x: f64, c2y: f64, x: f64,
     p.segs.push(PathSeg { verb: 3, x1: c1x, y1: c1y, x2: c2x, y2: c2y, x: x, y: y })
 }
 
-export fn path_close(p: Path) {
+export function path_close(p: Path) {
     p.segs.push(PathSeg { verb: 4, x1: 0.0, y1: 0.0, x2: 0.0, y2: 0.0, x: 0.0, y: 0.0 })
 }
 
-export fn path_push_rect(p: Path, x: f64, y: f64, w: f64, h: f64) {
+export function path_push_rect(p: Path, x: f64, y: f64, w: f64, h: f64) {
     if w <= 0.0 || h <= 0.0 { return }
     path_move_to(p, x, y)
     path_line_to(p, x + w, y)
@@ -88,17 +88,17 @@ export fn path_push_rect(p: Path, x: f64, y: f64, w: f64, h: f64) {
 }
 
 /// Exact 4-cubic-Bézier rounded rectangle (kappa = 0.5522847498).
-export fn path_push_rrect(p: Path, x: f64, y: f64, w: f64, h: f64, radius: f64) {
+export function path_push_rrect(p: Path, x: f64, y: f64, w: f64, h: f64, radius: f64) {
     if w <= 0.0 || h <= 0.0 { return }
-    let max_r = if w < h { w * 0.5 } else { h * 0.5 }
-    let r = clamp_f(radius, 0.0, max_r)
+    const max_r = if w < h { w * 0.5 } else { h * 0.5 }
+    const r = clamp_f(radius, 0.0, max_r)
     if r <= 0.01 {
         path_push_rect(p, x, y, w, h)
         return
     }
     let k = r * 0.5522847498307936
-    let x1 = x + w
-    let y1 = y + h
+    const x1 = x + w
+    const y1 = y + h
     path_move_to(p, x + r, y)
     path_line_to(p, x1 - r, y)
     path_cubic_to(p, x1 - r + k, y, x1, y + r - k, x1, y + r)
@@ -111,10 +111,10 @@ export fn path_push_rrect(p: Path, x: f64, y: f64, w: f64, h: f64, radius: f64) 
     path_close(p)
 }
 
-export fn path_push_oval(p: Path, cx: f64, cy: f64, rx: f64, ry: f64) {
+export function path_push_oval(p: Path, cx: f64, cy: f64, rx: f64, ry: f64) {
     if rx <= 0.0 || ry <= 0.0 { return }
-    let kx = rx * 0.5522847498307936
-    let ky = ry * 0.5522847498307936
+    const kx = rx * 0.5522847498307936
+    const ky = ry * 0.5522847498307936
     path_move_to(p, cx + rx, cy)
     path_cubic_to(p, cx + rx, cy + ky, cx + kx, cy + ry, cx, cy + ry)
     path_cubic_to(p, cx - kx, cy + ry, cx - rx, cy + ky, cx - rx, cy)
@@ -123,22 +123,22 @@ export fn path_push_oval(p: Path, cx: f64, cy: f64, rx: f64, ry: f64) {
     path_close(p)
 }
 
-export fn path_push_circle(p: Path, cx: f64, cy: f64, r: f64) {
+export function path_push_circle(p: Path, cx: f64, cy: f64, r: f64) {
     path_push_oval(p, cx, cy, r, r)
 }
 
-export fn path_transform(p: Path, t: Transform) -> Path {
+export function path_transform(p: Path, t: Transform): Path {
     let out = List<PathSeg>.new()
-    let n = p.segs.len()
-    let mut i: i64 = 0
+    const n = p.segs.len()
+    let i: i64 = 0
     while i < n {
-        let s = p.segs.get(i)
+        const s = p.segs.get(i)
         if s.verb == 4 {
             out.push(s)
         } else {
-            let ep = ts_map_pt(t, Point2D { x: s.x, y: s.y })
-            let p1 = ts_map_pt(t, Point2D { x: s.x1, y: s.y1 })
-            let p2 = ts_map_pt(t, Point2D { x: s.x2, y: s.y2 })
+            const ep = ts_map_pt(t, Point2D { x: s.x, y: s.y })
+            const p1 = ts_map_pt(t, Point2D { x: s.x1, y: s.y1 })
+            const p2 = ts_map_pt(t, Point2D { x: s.x2, y: s.y2 })
             out.push(PathSeg { verb: s.verb, x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, x: ep.x, y: ep.y })
         }
         i = i + 1
@@ -146,16 +146,16 @@ export fn path_transform(p: Path, t: Transform) -> Path {
     return Path { segs: out }
 }
 
-export fn path_bounds(p: Path) -> Rect2D {
-    let n = p.segs.len()
+export function path_bounds(p: Path): Rect2D {
+    const n = p.segs.len()
     if n == 0 { return Rect2D { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
-    let mut min_x = 1000000000000.0
-    let mut min_y = 1000000000000.0
-    let mut max_x = -1000000000000.0
-    let mut max_y = -1000000000000.0
-    let mut i: i64 = 0
+    let min_x = 1000000000000.0
+    let min_y = 1000000000000.0
+    let max_x = -1000000000000.0
+    let max_y = -1000000000000.0
+    let i: i64 = 0
     while i < n {
-        let s = p.segs.get(i)
+        const s = p.segs.get(i)
         if s.verb != 4 {
             if s.x < min_x { min_x = s.x }
             if s.x > max_x { max_x = s.x }
@@ -181,67 +181,67 @@ export fn path_bounds(p: Path) -> Rect2D {
 }
 
 // Adaptive de Casteljau flattening (quadratic & cubic Béziers)
-fn flatten_quad_rec(out: List<Point2D>, x0: f64, y0: f64, cx: f64, cy: f64, x1: f64, y1: f64, tol: f64, depth: i64) {
-    let mx = (x0 + x1) * 0.5
-    let my = (y0 + y1) * 0.5
-    let dx = cx - mx
-    let dy = cy - my
+function flatten_quad_rec(out: List<Point2D>, x0: f64, y0: f64, cx: f64, cy: f64, x1: f64, y1: f64, tol: f64, depth: i64) {
+    const mx = (x0 + x1) * 0.5
+    const my = (y0 + y1) * 0.5
+    const dx = cx - mx
+    const dy = cy - my
     if depth >= 10 || (dx * dx + dy * dy) <= tol * tol * 4.0 {
         out.push(Point2D { x: x1, y: y1 })
         return
     }
-    let ax = (x0 + cx) * 0.5
-    let ay = (y0 + cy) * 0.5
-    let bx = (cx + x1) * 0.5
-    let by = (cy + y1) * 0.5
+    const ax = (x0 + cx) * 0.5
+    const ay = (y0 + cy) * 0.5
+    const bx = (cx + x1) * 0.5
+    const by = (cy + y1) * 0.5
     let sx = (ax + bx) * 0.5
     let sy = (ay + by) * 0.5
     flatten_quad_rec(out, x0, y0, ax, ay, sx, sy, tol, depth + 1)
     flatten_quad_rec(out, sx, sy, bx, by, x1, y1, tol, depth + 1)
 }
 
-fn flatten_cubic_rec(out: List<Point2D>, x0: f64, y0: f64, c1x: f64, c1y: f64, c2x: f64, c2y: f64, x1: f64, y1: f64, tol: f64, depth: i64) {
-    let dx1 = 3.0 * c1x - 2.0 * x0 - x1
-    let dy1 = 3.0 * c1y - 2.0 * y0 - y1
-    let dx2 = 3.0 * c2x - x0 - 2.0 * x1
-    let dy2 = 3.0 * c2y - y0 - 2.0 * y1
-    let d1 = dx1 * dx1 + dy1 * dy1
-    let d2 = dx2 * dx2 + dy2 * dy2
-    let dm = if d1 > d2 { d1 } else { d2 }
+function flatten_cubic_rec(out: List<Point2D>, x0: f64, y0: f64, c1x: f64, c1y: f64, c2x: f64, c2y: f64, x1: f64, y1: f64, tol: f64, depth: i64) {
+    const dx1 = 3.0 * c1x - 2.0 * x0 - x1
+    const dy1 = 3.0 * c1y - 2.0 * y0 - y1
+    const dx2 = 3.0 * c2x - x0 - 2.0 * x1
+    const dy2 = 3.0 * c2y - y0 - 2.0 * y1
+    const d1 = dx1 * dx1 + dy1 * dy1
+    const d2 = dx2 * dx2 + dy2 * dy2
+    const dm = if d1 > d2 { d1 } else { d2 }
     if depth >= 10 || dm <= 16.0 * tol * tol {
         out.push(Point2D { x: x1, y: y1 })
         return
     }
-    let m01x = (x0 + c1x) * 0.5
-    let m01y = (y0 + c1y) * 0.5
-    let m12x = (c1x + c2x) * 0.5
-    let m12y = (c1y + c2y) * 0.5
-    let m23x = (c2x + x1) * 0.5
-    let m23y = (c2y + y1) * 0.5
-    let m012x = (m01x + m12x) * 0.5
-    let m012y = (m01y + m12y) * 0.5
-    let m123x = (m12x + m23x) * 0.5
-    let m123y = (m12y + m23y) * 0.5
-    let midx = (m012x + m123x) * 0.5
-    let midy = (m012y + m123y) * 0.5
+    const m01x = (x0 + c1x) * 0.5
+    const m01y = (y0 + c1y) * 0.5
+    const m12x = (c1x + c2x) * 0.5
+    const m12y = (c1y + c2y) * 0.5
+    const m23x = (c2x + x1) * 0.5
+    const m23y = (c2y + y1) * 0.5
+    const m012x = (m01x + m12x) * 0.5
+    const m012y = (m01y + m12y) * 0.5
+    const m123x = (m12x + m23x) * 0.5
+    const m123y = (m12y + m23y) * 0.5
+    const midx = (m012x + m123x) * 0.5
+    const midy = (m012y + m123y) * 0.5
     flatten_cubic_rec(out, x0, y0, m01x, m01y, m012x, m012y, midx, midy, tol, depth + 1)
     flatten_cubic_rec(out, midx, midy, m123x, m123y, m23x, m23y, x1, y1, tol, depth + 1)
 }
 
-export fn path_flatten(p: Path, tol: f64) -> List<FlatSubPath> {
-    let subs = List<FlatSubPath>.new()
-    let eff_tol = if tol > 0.05 { tol } else { 0.25 }
-    let mut cur_pts = List<Point2D>.new()
-    let mut cur_closed = false
-    let mut has_sub = false
-    let mut cx = 0.0
-    let mut cy = 0.0
-    let mut sx = 0.0
-    let mut sy = 0.0
-    let n = p.segs.len()
-    let mut i: i64 = 0
+export function path_flatten(p: Path, tol: f64): List<FlatSubPath> {
+    const subs = List<FlatSubPath>.new()
+    const eff_tol = if tol > 0.05 { tol } else { 0.25 }
+    let cur_pts = List<Point2D>.new()
+    let cur_closed = false
+    let has_sub = false
+    let cx = 0.0
+    let cy = 0.0
+    let sx = 0.0
+    let sy = 0.0
+    const n = p.segs.len()
+    let i: i64 = 0
     while i < n {
-        let s = p.segs.get(i)
+        const s = p.segs.get(i)
         if s.verb == 0 {
             if has_sub && cur_pts.len() > 0 {
                 subs.push(FlatSubPath { pts: cur_pts, closed: cur_closed })
@@ -273,30 +273,30 @@ export fn path_flatten(p: Path, tol: f64) -> List<FlatSubPath> {
 }
 
 // --- Pure-Arca SVG `d="..."` Path Parser ---
-fn is_ws_or_comma(ch: i64) -> bool {
+function is_ws_or_comma(ch: i64): bool {
     return ch == 32 || ch == 9 || ch == 10 || ch == 13 || ch == 44
 }
 
-fn is_alpha_b(ch: i64) -> bool {
+function is_alpha_b(ch: i64): bool {
     return (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122)
 }
 
-fn is_digit_b(ch: i64) -> bool {
+function is_digit_b(ch: i64): bool {
     return ch >= 48 && ch <= 57
 }
 
-fn skip_sep(buf: ByteBuf, pos: i64, n: i64) -> i64 {
-    let mut i = pos
+function skip_sep(buf: ByteBuf, pos: i64, n: i64): i64 {
+    let i = pos
     while i < n && is_ws_or_comma(buf.at(i)) {
         i = i + 1
     }
     return i
 }
 
-fn has_num_at(buf: ByteBuf, pos: i64, n: i64) -> bool {
+function has_num_at(buf: ByteBuf, pos: i64, n: i64): bool {
     let i = skip_sep(buf, pos, n)
     if i >= n { return false }
-    let ch = buf.at(i)
+    const ch = buf.at(i)
     return ch == 45 || ch == 43 || ch == 46 || is_digit_b(ch)
 }
 
@@ -305,22 +305,22 @@ struct NumParse {
     next: i64
 }
 
-fn parse_num_at(buf: ByteBuf, pos: i64, n: i64) -> NumParse {
-    let mut i = skip_sep(buf, pos, n)
-    let mut neg = false
+function parse_num_at(buf: ByteBuf, pos: i64, n: i64): NumParse {
+    let i = skip_sep(buf, pos, n)
+    let neg = false
     if i < n {
-        let c = buf.at(i)
+        const c = buf.at(i)
         if c == 45 { neg = true; i = i + 1 }
         else if c == 43 { i = i + 1 }
     }
-    let mut val = 0.0
+    let val = 0.0
     while i < n && is_digit_b(buf.at(i)) {
         val = val * 10.0 + to_f64(buf.at(i) - 48)
         i = i + 1
     }
     if i < n && buf.at(i) == 46 {
         i = i + 1
-        let mut div = 1.0
+        let div = 1.0
         while i < n && is_digit_b(buf.at(i)) {
             val = val * 10.0 + to_f64(buf.at(i) - 48)
             div = div * 10.0
@@ -329,16 +329,16 @@ fn parse_num_at(buf: ByteBuf, pos: i64, n: i64) -> NumParse {
         val = val / div
     }
     if i < n {
-        let e = buf.at(i)
+        const e = buf.at(i)
         if e == 101 || e == 69 {
             i = i + 1
-            let mut eneg = false
+            let eneg = false
             if i < n {
-                let sc = buf.at(i)
+                const sc = buf.at(i)
                 if sc == 45 { eneg = true; i = i + 1 }
                 else if sc == 43 { i = i + 1 }
             }
-            let mut expv = 0.0
+            let expv = 0.0
             while i < n && is_digit_b(buf.at(i)) {
                 expv = expv * 10.0 + to_f64(buf.at(i) - 48)
                 i = i + 1
@@ -351,80 +351,80 @@ fn parse_num_at(buf: ByteBuf, pos: i64, n: i64) -> NumParse {
     return NumParse { val: val, next: i }
 }
 
-fn push_svg_arc(p: Path, x0: f64, y0: f64, rx_in: f64, ry_in: f64, rot_deg: f64, laf: f64, sf: f64, x1: f64, y1: f64) {
-    let mut rx = f_abs(rx_in)
-    let mut ry = f_abs(ry_in)
+function push_svg_arc(p: Path, x0: f64, y0: f64, rx_in: f64, ry_in: f64, rot_deg: f64, laf: f64, sf: f64, x1: f64, y1: f64) {
+    let rx = f_abs(rx_in)
+    let ry = f_abs(ry_in)
     if rx < 0.000001 || ry < 0.000001 {
         path_line_to(p, x1, y1)
         return
     }
-    let rot = rot_deg * pi() / 180.0
-    let cr = f_cos(rot)
-    let sr = f_sin(rot)
-    let dx2 = (x0 - x1) * 0.5
-    let dy2 = (y0 - y1) * 0.5
-    let x1p = cr * dx2 + sr * dy2
-    let y1p = -sr * dx2 + cr * dy2
-    let lam = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry)
+    const rot = rot_deg * pi() / 180.0
+    const cr = f_cos(rot)
+    const sr = f_sin(rot)
+    const dx2 = (x0 - x1) * 0.5
+    const dy2 = (y0 - y1) * 0.5
+    const x1p = cr * dx2 + sr * dy2
+    const y1p = -sr * dx2 + cr * dy2
+    const lam = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry)
     if lam > 1.0 {
-        let s = f_sqrt(lam)
+        const s = f_sqrt(lam)
         rx = rx * s
         ry = ry * s
     }
-    let rx2 = rx * rx
-    let ry2 = ry * ry
-    let x1p2 = x1p * x1p
-    let y1p2 = y1p * y1p
-    let num = rx2 * ry2 - rx2 * y1p2 - ry2 * x1p2
-    let den = rx2 * y1p2 + ry2 * x1p2
-    let mut coef = if den > 0.000000001 && num > 0.0 { f_sqrt(num / den) } else { 0.0 }
-    let large = laf != 0.0
-    let sweep = sf != 0.0
+    const rx2 = rx * rx
+    const ry2 = ry * ry
+    const x1p2 = x1p * x1p
+    const y1p2 = y1p * y1p
+    const num = rx2 * ry2 - rx2 * y1p2 - ry2 * x1p2
+    const den = rx2 * y1p2 + ry2 * x1p2
+    let coef = if den > 0.000000001 && num > 0.0 { f_sqrt(num / den) } else { 0.0 }
+    const large = laf != 0.0
+    const sweep = sf != 0.0
     if large == sweep { coef = -coef }
-    let cxp = coef * (rx * y1p / ry)
-    let cyp = -coef * (ry * x1p / rx)
-    let ccx = cr * cxp - sr * cyp + (x0 + x1) * 0.5
-    let ccy = sr * cxp + cr * cyp + (y0 + y1) * 0.5
-    let a0 = f_atan2((y1p - cyp) / ry, (x1p - cxp) / rx)
-    let a1 = f_atan2((-y1p - cyp) / ry, (-x1p - cxp) / rx)
-    let mut da = a1 - a0
+    const cxp = coef * (rx * y1p / ry)
+    const cyp = -coef * (ry * x1p / rx)
+    const ccx = cr * cxp - sr * cyp + (x0 + x1) * 0.5
+    const ccy = sr * cxp + cr * cyp + (y0 + y1) * 0.5
+    const a0 = f_atan2((y1p - cyp) / ry, (x1p - cxp) / rx)
+    const a1 = f_atan2((-y1p - cyp) / ry, (-x1p - cxp) / rx)
+    let da = a1 - a0
     if !sweep && da > 0.0 { da = da - two_pi() }
     if sweep && da < 0.0 { da = da + two_pi() }
-    let segs: i64 = 16
-    let mut k: i64 = 1
+    const segs: i64 = 16
+    let k: i64 = 1
     while k <= segs {
-        let ang = a0 + da * (to_f64(k) / to_f64(segs))
-        let ex = f_cos(ang) * rx
-        let ey = f_sin(ang) * ry
+        const ang = a0 + da * (to_f64(k) / to_f64(segs))
+        const ex = f_cos(ang) * rx
+        const ey = f_sin(ang) * ry
         path_line_to(p, ccx + cr * ex - sr * ey, ccy + sr * ex + cr * ey)
         k = k + 1
     }
 }
 
-export fn path_push_svg_d(p: Path, d: string) {
-    let buf = ByteBuf.from_str(d)
-    let n = buf.len()
-    let mut i: i64 = 0
-    let mut cmd: i64 = 0
-    let mut prev_up: i64 = 0
-    let mut cx = 0.0
-    let mut cy = 0.0
-    let mut sx = 0.0
-    let mut sy = 0.0
-    let mut lcx = 0.0
-    let mut lcy = 0.0
+export function path_push_svg_d(p: Path, d: string) {
+    const buf = ByteBuf.from_str(d)
+    const n = buf.len()
+    let i: i64 = 0
+    let cmd: i64 = 0
+    let prev_up: i64 = 0
+    let cx = 0.0
+    let cy = 0.0
+    let sx = 0.0
+    let sy = 0.0
+    let lcx = 0.0
+    let lcy = 0.0
 
     while i < n {
         i = skip_sep(buf, i, n)
         if i >= n { break }
-        let ch = buf.at(i)
+        const ch = buf.at(i)
         if is_alpha_b(ch) {
             cmd = ch
             i = i + 1
         }
         if cmd == 0 { break }
-        let rel = cmd >= 97 && cmd <= 122
-        let mut up = if rel { cmd - 32 } else { cmd }
+        const rel = cmd >= 97 && cmd <= 122
+        let up = if rel { cmd - 32 } else { cmd }
 
         if up == 90 { // Z
             path_close(p)
@@ -432,93 +432,93 @@ export fn path_push_svg_d(p: Path, d: string) {
             prev_up = up
             cmd = 0
         } else {
-            let mut first = true
+            let first = true
             while first || has_num_at(buf, i, n) {
                 first = false
                 if up == 77 { // M
-                    let px = parse_num_at(buf, i, n); i = px.next
-                    let py = parse_num_at(buf, i, n); i = py.next
-                    let x = if rel { cx + px.val } else { px.val }
-                    let y = if rel { cy + py.val } else { py.val }
+                    const px = parse_num_at(buf, i, n); i = px.next
+                    const py = parse_num_at(buf, i, n); i = py.next
+                    const x = if rel { cx + px.val } else { px.val }
+                    const y = if rel { cy + py.val } else { py.val }
                     path_move_to(p, x, y)
                     cx = x; cy = y; sx = x; sy = y
                     cmd = if rel { 108 } else { 76 }
                     up = 76
                 } else if up == 76 { // L
-                    let px = parse_num_at(buf, i, n); i = px.next
-                    let py = parse_num_at(buf, i, n); i = py.next
-                    let x = if rel { cx + px.val } else { px.val }
-                    let y = if rel { cy + py.val } else { py.val }
+                    const px = parse_num_at(buf, i, n); i = px.next
+                    const py = parse_num_at(buf, i, n); i = py.next
+                    const x = if rel { cx + px.val } else { px.val }
+                    const y = if rel { cy + py.val } else { py.val }
                     path_line_to(p, x, y)
                     cx = x; cy = y
                 } else if up == 72 { // H
-                    let px = parse_num_at(buf, i, n); i = px.next
-                    let x = if rel { cx + px.val } else { px.val }
+                    const px = parse_num_at(buf, i, n); i = px.next
+                    const x = if rel { cx + px.val } else { px.val }
                     path_line_to(p, x, cy)
                     cx = x
                 } else if up == 86 { // V
-                    let py = parse_num_at(buf, i, n); i = py.next
-                    let y = if rel { cy + py.val } else { py.val }
+                    const py = parse_num_at(buf, i, n); i = py.next
+                    const y = if rel { cy + py.val } else { py.val }
                     path_line_to(p, cx, y)
                     cy = y
                 } else if up == 67 { // C
-                    let p1x = parse_num_at(buf, i, n); i = p1x.next
-                    let p1y = parse_num_at(buf, i, n); i = p1y.next
-                    let p2x = parse_num_at(buf, i, n); i = p2x.next
-                    let p2y = parse_num_at(buf, i, n); i = p2y.next
-                    let px = parse_num_at(buf, i, n); i = px.next
-                    let py = parse_num_at(buf, i, n); i = py.next
-                    let x1 = if rel { cx + p1x.val } else { p1x.val }
-                    let y1 = if rel { cy + p1y.val } else { p1y.val }
-                    let x2 = if rel { cx + p2x.val } else { p2x.val }
-                    let y2 = if rel { cy + p2y.val } else { p2y.val }
-                    let x = if rel { cx + px.val } else { px.val }
-                    let y = if rel { cy + py.val } else { py.val }
+                    const p1x = parse_num_at(buf, i, n); i = p1x.next
+                    const p1y = parse_num_at(buf, i, n); i = p1y.next
+                    const p2x = parse_num_at(buf, i, n); i = p2x.next
+                    const p2y = parse_num_at(buf, i, n); i = p2y.next
+                    const px = parse_num_at(buf, i, n); i = px.next
+                    const py = parse_num_at(buf, i, n); i = py.next
+                    const x1 = if rel { cx + p1x.val } else { p1x.val }
+                    const y1 = if rel { cy + p1y.val } else { p1y.val }
+                    const x2 = if rel { cx + p2x.val } else { p2x.val }
+                    const y2 = if rel { cy + p2y.val } else { p2y.val }
+                    const x = if rel { cx + px.val } else { px.val }
+                    const y = if rel { cy + py.val } else { py.val }
                     path_cubic_to(p, x1, y1, x2, y2, x, y)
                     lcx = x2; lcy = y2; cx = x; cy = y
                 } else if up == 83 { // S
-                    let x1 = if prev_up == 67 || prev_up == 83 { 2.0 * cx - lcx } else { cx }
-                    let y1 = if prev_up == 67 || prev_up == 83 { 2.0 * cy - lcy } else { cy }
-                    let p2x = parse_num_at(buf, i, n); i = p2x.next
-                    let p2y = parse_num_at(buf, i, n); i = p2y.next
-                    let px = parse_num_at(buf, i, n); i = px.next
-                    let py = parse_num_at(buf, i, n); i = py.next
-                    let x2 = if rel { cx + p2x.val } else { p2x.val }
-                    let y2 = if rel { cy + p2y.val } else { p2y.val }
-                    let x = if rel { cx + px.val } else { px.val }
-                    let y = if rel { cy + py.val } else { py.val }
+                    const x1 = if prev_up == 67 || prev_up == 83 { 2.0 * cx - lcx } else { cx }
+                    const y1 = if prev_up == 67 || prev_up == 83 { 2.0 * cy - lcy } else { cy }
+                    const p2x = parse_num_at(buf, i, n); i = p2x.next
+                    const p2y = parse_num_at(buf, i, n); i = p2y.next
+                    const px = parse_num_at(buf, i, n); i = px.next
+                    const py = parse_num_at(buf, i, n); i = py.next
+                    const x2 = if rel { cx + p2x.val } else { p2x.val }
+                    const y2 = if rel { cy + p2y.val } else { p2y.val }
+                    const x = if rel { cx + px.val } else { px.val }
+                    const y = if rel { cy + py.val } else { py.val }
                     path_cubic_to(p, x1, y1, x2, y2, x, y)
                     lcx = x2; lcy = y2; cx = x; cy = y
                 } else if up == 81 { // Q
-                    let p1x = parse_num_at(buf, i, n); i = p1x.next
-                    let p1y = parse_num_at(buf, i, n); i = p1y.next
-                    let px = parse_num_at(buf, i, n); i = px.next
-                    let py = parse_num_at(buf, i, n); i = py.next
-                    let x1 = if rel { cx + p1x.val } else { p1x.val }
-                    let y1 = if rel { cy + p1y.val } else { p1y.val }
-                    let x = if rel { cx + px.val } else { px.val }
-                    let y = if rel { cy + py.val } else { py.val }
+                    const p1x = parse_num_at(buf, i, n); i = p1x.next
+                    const p1y = parse_num_at(buf, i, n); i = p1y.next
+                    const px = parse_num_at(buf, i, n); i = px.next
+                    const py = parse_num_at(buf, i, n); i = py.next
+                    const x1 = if rel { cx + p1x.val } else { p1x.val }
+                    const y1 = if rel { cy + p1y.val } else { p1y.val }
+                    const x = if rel { cx + px.val } else { px.val }
+                    const y = if rel { cy + py.val } else { py.val }
                     path_quad_to(p, x1, y1, x, y)
                     lcx = x1; lcy = y1; cx = x; cy = y
                 } else if up == 84 { // T
-                    let x1 = if prev_up == 81 || prev_up == 84 { 2.0 * cx - lcx } else { cx }
-                    let y1 = if prev_up == 81 || prev_up == 84 { 2.0 * cy - lcy } else { cy }
-                    let px = parse_num_at(buf, i, n); i = px.next
-                    let py = parse_num_at(buf, i, n); i = py.next
-                    let x = if rel { cx + px.val } else { px.val }
-                    let y = if rel { cy + py.val } else { py.val }
+                    const x1 = if prev_up == 81 || prev_up == 84 { 2.0 * cx - lcx } else { cx }
+                    const y1 = if prev_up == 81 || prev_up == 84 { 2.0 * cy - lcy } else { cy }
+                    const px = parse_num_at(buf, i, n); i = px.next
+                    const py = parse_num_at(buf, i, n); i = py.next
+                    const x = if rel { cx + px.val } else { px.val }
+                    const y = if rel { cy + py.val } else { py.val }
                     path_quad_to(p, x1, y1, x, y)
                     lcx = x1; lcy = y1; cx = x; cy = y
                 } else if up == 65 { // A
-                    let prx = parse_num_at(buf, i, n); i = prx.next
-                    let pry = parse_num_at(buf, i, n); i = pry.next
-                    let prot = parse_num_at(buf, i, n); i = prot.next
-                    let plaf = parse_num_at(buf, i, n); i = plaf.next
-                    let psf = parse_num_at(buf, i, n); i = psf.next
-                    let px = parse_num_at(buf, i, n); i = px.next
-                    let py = parse_num_at(buf, i, n); i = py.next
-                    let x = if rel { cx + px.val } else { px.val }
-                    let y = if rel { cy + py.val } else { py.val }
+                    const prx = parse_num_at(buf, i, n); i = prx.next
+                    const pry = parse_num_at(buf, i, n); i = pry.next
+                    const prot = parse_num_at(buf, i, n); i = prot.next
+                    const plaf = parse_num_at(buf, i, n); i = plaf.next
+                    const psf = parse_num_at(buf, i, n); i = psf.next
+                    const px = parse_num_at(buf, i, n); i = px.next
+                    const py = parse_num_at(buf, i, n); i = py.next
+                    const x = if rel { cx + px.val } else { px.val }
+                    const y = if rel { cy + py.val } else { py.val }
                     push_svg_arc(p, cx, cy, prx.val, pry.val, prot.val, plaf.val, psf.val, x, y)
                     cx = x; cy = y
                 } else {
@@ -532,18 +532,18 @@ export fn path_push_svg_d(p: Path, d: string) {
     buf.free()
 }
 
-export fn path_from_svg_d(d: string) -> Path {
-    let p = path_new()
+export function path_from_svg_d(d: string): Path {
+    const p = path_new()
     path_push_svg_d(p, d)
     return p
 }
 
-export fn path_to_svg(p: Path) -> string {
-    let mut out = ""
-    let n = p.segs.len()
-    let mut i: i64 = 0
+export function path_to_svg(p: Path): string {
+    let out = ""
+    const n = p.segs.len()
+    let i: i64 = 0
     while i < n {
-        let s = p.segs.get(i)
+        const s = p.segs.get(i)
         if i > 0 { out = out + " " }
         if s.verb == 0 {
             out = out + "M" + f64_to_str(s.x) + " " + f64_to_str(s.y)

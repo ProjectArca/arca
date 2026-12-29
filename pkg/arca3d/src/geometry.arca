@@ -13,8 +13,8 @@ export struct MeshDesc {
     bound_radius: f64
 }
 
-fn write_vert(vp: i64, vi: i64, px: f64, py: f64, pz: f64, nx: f64, ny: f64, nz: f64, u: f64, v: f64) {
-    let b = vi * 8
+function write_vert(vp: i64, vi: i64, px: f64, py: f64, pz: f64, nx: f64, ny: f64, nz: f64, u: f64, v: f64) {
+    const b = vi * 8
     store_f32_at(vp, b + 0, px)
     store_f32_at(vp, b + 1, py)
     store_f32_at(vp, b + 2, pz)
@@ -25,13 +25,13 @@ fn write_vert(vp: i64, vi: i64, px: f64, py: f64, pz: f64, nx: f64, ny: f64, nz:
     store_f32_at(vp, b + 7, v)
 }
 
-fn write_tri(ip: i64, ii: i64, a: i64, b: i64, c: i64) {
+function write_tri(ip: i64, ii: i64, a: i64, b: i64, c: i64) {
     store_u32_at(ip, ii + 0, a)
     store_u32_at(ip, ii + 1, b)
     store_u32_at(ip, ii + 2, c)
 }
 
-fn write_quad(
+function write_quad(
     vp: i64, ip: i64, vi: i64, ii: i64,
     x0: f64, y0: f64, z0: f64,
     x1: f64, y1: f64, z1: f64,
@@ -48,12 +48,12 @@ fn write_quad(
 }
 
 /// Unit/sized box with flat per-face normals (24 verts, 36 indices).
-export fn mesh_box(id: i64, w: f64, h: f64, d: f64) -> MeshDesc {
-    let hw = w * 0.5
-    let hh = h * 0.5
-    let hd = d * 0.5
-    let vp = mem_alloc(24 * 32)
-    let ip = mem_alloc(36 * 4)
+export function mesh_box(id: i64, w: f64, h: f64, d: f64): MeshDesc {
+    const hw = w * 0.5
+    const hh = h * 0.5
+    const hd = d * 0.5
+    const vp = mem_alloc(24 * 32)
+    const ip = mem_alloc(36 * 4)
 
     // Front (+Z)
     write_quad(vp, ip, 0, 0, -hw, -hh, hd, hw, -hh, hd, hw, hh, hd, -hw, hh, hd, 0.0, 0.0, 1.0)
@@ -68,28 +68,28 @@ export fn mesh_box(id: i64, w: f64, h: f64, d: f64) -> MeshDesc {
     // Bottom (-Y)
     write_quad(vp, ip, 20, 30, -hw, -hh, -hd, hw, -hh, -hd, hw, -hh, hd, -hw, -hh, hd, 0.0, -1.0, 0.0)
 
-    let br = f_sqrt(hw * hw + hh * hh + hd * hd)
+    const br = f_sqrt(hw * hw + hh * hh + hd * hd)
     return MeshDesc { id: id, vert_ptr: vp, vert_count: 24, idx_ptr: ip, idx_count: 36, bound_radius: br }
 }
 
 /// Flat-shaded XZ plane mesh with UVs.
-export fn mesh_plane(id: i64, w: f64, d: f64, seg_x: i64, seg_z: i64) -> MeshDesc {
-    let sx = if seg_x < 1 { 1 } else { seg_x }
-    let sz = if seg_z < 1 { 1 } else { seg_z }
-    let vcount = (sx + 1) * (sz + 1)
-    let icount = sx * sz * 6
-    let vp = mem_alloc(vcount * 32)
-    let ip = mem_alloc(icount * 4)
+export function mesh_plane(id: i64, w: f64, d: f64, seg_x: i64, seg_z: i64): MeshDesc {
+    const sx = if seg_x < 1 { 1 } else { seg_x }
+    const sz = if seg_z < 1 { 1 } else { seg_z }
+    const vcount = (sx + 1) * (sz + 1)
+    const icount = sx * sz * 6
+    const vp = mem_alloc(vcount * 32)
+    const ip = mem_alloc(icount * 4)
 
-    let mut vi = 0
-    let mut iz = 0
+    let vi = 0
+    let iz = 0
     while iz <= sz {
-        let v = to_f64(iz) / to_f64(sz)
-        let pz = (v - 0.5) * d
-        let mut ix = 0
+        const v = to_f64(iz) / to_f64(sz)
+        const pz = (v - 0.5) * d
+        let ix = 0
         while ix <= sx {
-            let u = to_f64(ix) / to_f64(sx)
-            let px = (u - 0.5) * w
+            const u = to_f64(ix) / to_f64(sx)
+            const px = (u - 0.5) * w
             write_vert(vp, vi, px, 0.0, pz, 0.0, 1.0, 0.0, u, v)
             vi = vi + 1
             ix = ix + 1
@@ -97,16 +97,16 @@ export fn mesh_plane(id: i64, w: f64, d: f64, seg_x: i64, seg_z: i64) -> MeshDes
         iz = iz + 1
     }
 
-    let stride = sx + 1
-    let mut ii = 0
+    const stride = sx + 1
+    let ii = 0
     iz = 0
     while iz < sz {
-        let mut ix = 0
+        let ix = 0
         while ix < sx {
-            let a = iz * stride + ix
-            let b = a + 1
-            let c = a + stride
-            let e = c + 1
+            const a = iz * stride + ix
+            const b = a + 1
+            const c = a + stride
+            const e = c + 1
             write_tri(ip, ii + 0, a, c, b)
             write_tri(ip, ii + 3, b, c, e)
             ii = ii + 6
@@ -115,28 +115,28 @@ export fn mesh_plane(id: i64, w: f64, d: f64, seg_x: i64, seg_z: i64) -> MeshDes
         iz = iz + 1
     }
 
-    let br = f_sqrt(w * w + d * d) * 0.5
+    const br = f_sqrt(w * w + d * d) * 0.5
     return MeshDesc { id: id, vert_ptr: vp, vert_count: vcount, idx_ptr: ip, idx_count: icount, bound_radius: br }
 }
 
-fn write_flat_tri(
+function write_flat_tri(
     vp: i64, ip: i64, vi: i64, ii: i64,
     ax: f64, ay: f64, az: f64,
     bx: f64, by: f64, bz: f64,
     cx: f64, cy: f64, cz: f64
 ) {
-    let e1x = bx - ax
-    let e1y = by - ay
-    let e1z = bz - az
-    let e2x = cx - ax
-    let e2y = cy - ay
-    let e2z = cz - az
-    let mut nx = e1y * e2z - e1z * e2y
-    let mut ny = e1z * e2x - e1x * e2z
-    let mut nz = e1x * e2y - e1y * e2x
-    let nl = f_sqrt(nx * nx + ny * ny + nz * nz)
+    const e1x = bx - ax
+    const e1y = by - ay
+    const e1z = bz - az
+    const e2x = cx - ax
+    const e2y = cy - ay
+    const e2z = cz - az
+    let nx = e1y * e2z - e1z * e2y
+    let ny = e1z * e2x - e1x * e2z
+    let nz = e1x * e2y - e1y * e2x
+    const nl = f_sqrt(nx * nx + ny * ny + nz * nz)
     if nl > 0.000001 {
-        let inv = 1.0 / nl
+        const inv = 1.0 / nl
         nx = nx * inv
         ny = ny * inv
         nz = nz * inv
@@ -148,10 +148,10 @@ fn write_flat_tri(
 }
 
 /// Flat-shaded octahedron crystal (24 verts, 24 indices).
-export fn mesh_octahedron(id: i64, radius: f64) -> MeshDesc {
+export function mesh_octahedron(id: i64, radius: f64): MeshDesc {
     let r = radius
-    let vp = mem_alloc(24 * 32)
-    let ip = mem_alloc(24 * 4)
+    const vp = mem_alloc(24 * 32)
+    const ip = mem_alloc(24 * 4)
 
     write_flat_tri(vp, ip, 0, 0, 0.0, r, 0.0, 0.0, 0.0, r, r, 0.0, 0.0)
     write_flat_tri(vp, ip, 3, 3, 0.0, r, 0.0, r, 0.0, 0.0, 0.0, 0.0, -r)
@@ -167,26 +167,26 @@ export fn mesh_octahedron(id: i64, radius: f64) -> MeshDesc {
 }
 
 /// Smooth-shaded UV sphere.
-export fn mesh_sphere(id: i64, radius: f64, rings: i64, sectors: i64) -> MeshDesc {
-    let rs = if rings < 4 { 4 } else { rings }
-    let ss = if sectors < 6 { 6 } else { sectors }
-    let vcount = (rs + 1) * (ss + 1)
-    let icount = rs * ss * 6
-    let vp = mem_alloc(vcount * 32)
-    let ip = mem_alloc(icount * 4)
-    let tau = pi() * 2.0
+export function mesh_sphere(id: i64, radius: f64, rings: i64, sectors: i64): MeshDesc {
+    const rs = if rings < 4 { 4 } else { rings }
+    const ss = if sectors < 6 { 6 } else { sectors }
+    const vcount = (rs + 1) * (ss + 1)
+    const icount = rs * ss * 6
+    const vp = mem_alloc(vcount * 32)
+    const ip = mem_alloc(icount * 4)
+    const tau = pi() * 2.0
 
-    let mut vi = 0
-    let mut r = 0
+    let vi = 0
+    let r = 0
     while r <= rs {
-        let v = to_f64(r) / to_f64(rs)
+        const v = to_f64(r) / to_f64(rs)
         let phi = v * pi()
-        let sp = f_sin(phi)
-        let cp = f_cos(phi)
-        let mut s = 0
+        const sp = f_sin(phi)
+        const cp = f_cos(phi)
+        let s = 0
         while s <= ss {
-            let u = to_f64(s) / to_f64(ss)
-            let theta = u * tau
+            const u = to_f64(s) / to_f64(ss)
+            const theta = u * tau
             let nx = sp * f_cos(theta)
             let ny = cp
             let nz = sp * f_sin(theta)
@@ -197,16 +197,16 @@ export fn mesh_sphere(id: i64, radius: f64, rings: i64, sectors: i64) -> MeshDes
         r = r + 1
     }
 
-    let stride = ss + 1
-    let mut ii = 0
+    const stride = ss + 1
+    let ii = 0
     r = 0
     while r < rs {
-        let mut s = 0
+        let s = 0
         while s < ss {
-            let a = r * stride + s
-            let b = a + 1
-            let c = a + stride
-            let e = c + 1
+            const a = r * stride + s
+            const b = a + 1
+            const c = a + stride
+            const e = c + 1
             write_tri(ip, ii + 0, a, b, c)
             write_tri(ip, ii + 3, b, e, c)
             ii = ii + 6
@@ -219,38 +219,38 @@ export fn mesh_sphere(id: i64, radius: f64, rings: i64, sectors: i64) -> MeshDes
 }
 
 /// Smooth-shaded cylinder with top and bottom caps.
-export fn mesh_cylinder(id: i64, r_top: f64, r_bot: f64, h: f64, segs: i64) -> MeshDesc {
-    let ss = if segs < 6 { 6 } else { segs }
-    let hh = h * 0.5
-    let tau = pi() * 2.0
-    let side_v = (ss + 1) * 2
-    let cap_v = (ss + 2) * 2
-    let vcount = side_v + cap_v
-    let icount = ss * 6 + ss * 6
-    let vp = mem_alloc(vcount * 32)
-    let ip = mem_alloc(icount * 4)
+export function mesh_cylinder(id: i64, r_top: f64, r_bot: f64, h: f64, segs: i64): MeshDesc {
+    const ss = if segs < 6 { 6 } else { segs }
+    const hh = h * 0.5
+    const tau = pi() * 2.0
+    const side_v = (ss + 1) * 2
+    const cap_v = (ss + 2) * 2
+    const vcount = side_v + cap_v
+    const icount = ss * 6 + ss * 6
+    const vp = mem_alloc(vcount * 32)
+    const ip = mem_alloc(icount * 4)
 
-    let slope = (r_bot - r_top) / h
-    let nlen = f_sqrt(1.0 + slope * slope)
-    let ny_s = slope / nlen
-    let nr_s = 1.0 / nlen
+    const slope = (r_bot - r_top) / h
+    const nlen = f_sqrt(1.0 + slope * slope)
+    const ny_s = slope / nlen
+    const nr_s = 1.0 / nlen
 
-    let mut vi = 0
-    let mut i = 0
+    let vi = 0
+    let i = 0
     while i <= ss {
-        let u = to_f64(i) / to_f64(ss)
-        let ang = u * tau
-        let ca = f_cos(ang)
-        let sa = f_sin(ang)
+        const u = to_f64(i) / to_f64(ss)
+        const ang = u * tau
+        const ca = f_cos(ang)
+        const sa = f_sin(ang)
         write_vert(vp, vi, ca * r_top, hh, sa * r_top, ca * nr_s, ny_s, sa * nr_s, u, 0.0)
         write_vert(vp, vi + 1, ca * r_bot, -hh, sa * r_bot, ca * nr_s, ny_s, sa * nr_s, u, 1.0)
         vi = vi + 2
         i = i + 1
     }
-    let mut ii = 0
+    let ii = 0
     i = 0
     while i < ss {
-        let a = i * 2
+        const a = i * 2
         write_tri(ip, ii + 0, a, a + 2, a + 1)
         write_tri(ip, ii + 3, a + 2, a + 3, a + 1)
         ii = ii + 6
@@ -258,15 +258,15 @@ export fn mesh_cylinder(id: i64, r_top: f64, r_bot: f64, h: f64, segs: i64) -> M
     }
 
     // Top cap
-    let tc = vi
+    const tc = vi
     write_vert(vp, tc, 0.0, hh, 0.0, 0.0, 1.0, 0.0, 0.5, 0.5)
     vi = vi + 1
     i = 0
     while i <= ss {
-        let u = to_f64(i) / to_f64(ss)
-        let ang = u * tau
-        let ca = f_cos(ang)
-        let sa = f_sin(ang)
+        const u = to_f64(i) / to_f64(ss)
+        const ang = u * tau
+        const ca = f_cos(ang)
+        const sa = f_sin(ang)
         write_vert(vp, vi, ca * r_top, hh, sa * r_top, 0.0, 1.0, 0.0, ca * 0.5 + 0.5, sa * 0.5 + 0.5)
         vi = vi + 1
         i = i + 1
@@ -279,15 +279,15 @@ export fn mesh_cylinder(id: i64, r_top: f64, r_bot: f64, h: f64, segs: i64) -> M
     }
 
     // Bottom cap
-    let bc = vi
+    const bc = vi
     write_vert(vp, bc, 0.0, -hh, 0.0, 0.0, -1.0, 0.0, 0.5, 0.5)
     vi = vi + 1
     i = 0
     while i <= ss {
-        let u = to_f64(i) / to_f64(ss)
-        let ang = u * tau
-        let ca = f_cos(ang)
-        let sa = f_sin(ang)
+        const u = to_f64(i) / to_f64(ss)
+        const ang = u * tau
+        const ca = f_cos(ang)
+        const sa = f_sin(ang)
         write_vert(vp, vi, ca * r_bot, -hh, sa * r_bot, 0.0, -1.0, 0.0, ca * 0.5 + 0.5, sa * 0.5 + 0.5)
         vi = vi + 1
         i = i + 1
@@ -299,34 +299,34 @@ export fn mesh_cylinder(id: i64, r_top: f64, r_bot: f64, h: f64, segs: i64) -> M
         i = i + 1
     }
 
-    let rmax = f_max(r_top, r_bot)
-    let br = f_sqrt(rmax * rmax + hh * hh)
+    const rmax = f_max(r_top, r_bot)
+    const br = f_sqrt(rmax * rmax + hh * hh)
     return MeshDesc { id: id, vert_ptr: vp, vert_count: vcount, idx_ptr: ip, idx_count: icount, bound_radius: br }
 }
 
 /// Smooth-shaded parametric torus.
-export fn mesh_torus(id: i64, major_r: f64, minor_r: f64, maj_segs: i64, min_segs: i64) -> MeshDesc {
-    let ma = if maj_segs < 8 { 8 } else { maj_segs }
-    let mi = if min_segs < 6 { 6 } else { min_segs }
-    let vcount = (ma + 1) * (mi + 1)
-    let icount = ma * mi * 6
-    let vp = mem_alloc(vcount * 32)
-    let ip = mem_alloc(icount * 4)
-    let tau = pi() * 2.0
+export function mesh_torus(id: i64, major_r: f64, minor_r: f64, maj_segs: i64, min_segs: i64): MeshDesc {
+    const ma = if maj_segs < 8 { 8 } else { maj_segs }
+    const mi = if min_segs < 6 { 6 } else { min_segs }
+    const vcount = (ma + 1) * (mi + 1)
+    const icount = ma * mi * 6
+    const vp = mem_alloc(vcount * 32)
+    const ip = mem_alloc(icount * 4)
+    const tau = pi() * 2.0
 
-    let mut vi = 0
-    let mut i = 0
+    let vi = 0
+    let i = 0
     while i <= ma {
-        let u = to_f64(i) / to_f64(ma)
-        let theta = u * tau
-        let ct = f_cos(theta)
-        let st = f_sin(theta)
-        let mut j = 0
+        const u = to_f64(i) / to_f64(ma)
+        const theta = u * tau
+        const ct = f_cos(theta)
+        const st = f_sin(theta)
+        let j = 0
         while j <= mi {
-            let v = to_f64(j) / to_f64(mi)
+            const v = to_f64(j) / to_f64(mi)
             let phi = v * tau
-            let cp = f_cos(phi)
-            let sp = f_sin(phi)
+            const cp = f_cos(phi)
+            const sp = f_sin(phi)
             let r = major_r + minor_r * cp
             write_vert(vp, vi, r * ct, minor_r * sp, r * st, cp * ct, sp, cp * st, u, v)
             vi = vi + 1
@@ -335,16 +335,16 @@ export fn mesh_torus(id: i64, major_r: f64, minor_r: f64, maj_segs: i64, min_seg
         i = i + 1
     }
 
-    let stride = mi + 1
-    let mut ii = 0
+    const stride = mi + 1
+    let ii = 0
     i = 0
     while i < ma {
-        let mut j = 0
+        let j = 0
         while j < mi {
-            let a = i * stride + j
-            let b = a + 1
-            let c = a + stride
-            let e = c + 1
+            const a = i * stride + j
+            const b = a + 1
+            const c = a + stride
+            const e = c + 1
             write_tri(ip, ii + 0, a, b, c)
             write_tri(ip, ii + 3, b, e, c)
             ii = ii + 6
@@ -357,23 +357,23 @@ export fn mesh_torus(id: i64, major_r: f64, minor_r: f64, maj_segs: i64, min_seg
 }
 
 /// Smooth-shaded capsule (cylinder + hemispherical caps) aligned along Y.
-export fn mesh_capsule(id: i64, radius: f64, cyl_height: f64, rings: i64, sectors: i64) -> MeshDesc {
-    let rs = if rings < 4 { 4 } else { rings }
-    let ss = if sectors < 8 { 8 } else { sectors }
-    let half_h = cyl_height * 0.5
-    let total_rings = rs * 2 + 1
-    let vcount = (total_rings + 1) * (ss + 1)
-    let icount = total_rings * ss * 6
-    let vp = mem_alloc(vcount * 32)
-    let ip = mem_alloc(icount * 4)
-    let tau = pi() * 2.0
-    let half_pi = pi() * 0.5
+export function mesh_capsule(id: i64, radius: f64, cyl_height: f64, rings: i64, sectors: i64): MeshDesc {
+    const rs = if rings < 4 { 4 } else { rings }
+    const ss = if sectors < 8 { 8 } else { sectors }
+    const half_h = cyl_height * 0.5
+    const total_rings = rs * 2 + 1
+    const vcount = (total_rings + 1) * (ss + 1)
+    const icount = total_rings * ss * 6
+    const vp = mem_alloc(vcount * 32)
+    const ip = mem_alloc(icount * 4)
+    const tau = pi() * 2.0
+    const half_pi = pi() * 0.5
 
-    let mut vi = 0
-    let mut r = 0
+    let vi = 0
+    let r = 0
     while r <= total_rings {
-        let mut phi = 0.0
-        let mut y_off = 0.0
+        let phi = 0.0
+        let y_off = 0.0
         if r <= rs {
             phi = (to_f64(r) / to_f64(rs)) * half_pi
             y_off = half_h
@@ -381,13 +381,13 @@ export fn mesh_capsule(id: i64, radius: f64, cyl_height: f64, rings: i64, sector
             phi = half_pi + (to_f64(r - rs - 1) / to_f64(rs)) * half_pi
             y_off = -half_h
         }
-        let sp = f_sin(phi)
-        let cp = f_cos(phi)
-        let v = to_f64(r) / to_f64(total_rings)
-        let mut s = 0
+        const sp = f_sin(phi)
+        const cp = f_cos(phi)
+        const v = to_f64(r) / to_f64(total_rings)
+        let s = 0
         while s <= ss {
-            let u = to_f64(s) / to_f64(ss)
-            let theta = u * tau
+            const u = to_f64(s) / to_f64(ss)
+            const theta = u * tau
             let nx = sp * f_cos(theta)
             let ny = cp
             let nz = sp * f_sin(theta)
@@ -398,16 +398,16 @@ export fn mesh_capsule(id: i64, radius: f64, cyl_height: f64, rings: i64, sector
         r = r + 1
     }
 
-    let stride = ss + 1
-    let mut ii = 0
+    const stride = ss + 1
+    let ii = 0
     r = 0
     while r < total_rings {
-        let mut s = 0
+        let s = 0
         while s < ss {
-            let a = r * stride + s
-            let b = a + 1
-            let c = a + stride
-            let e = c + 1
+            const a = r * stride + s
+            const b = a + 1
+            const c = a + stride
+            const e = c + 1
             write_tri(ip, ii + 0, a, b, c)
             write_tri(ip, ii + 3, b, e, c)
             ii = ii + 6
@@ -421,32 +421,32 @@ export fn mesh_capsule(id: i64, radius: f64, cyl_height: f64, rings: i64, sector
 
 /// Hard-surface beveled / rounded box (`bevel` = edge fillet radius) via exact spherified cube projection.
 /// Produces clean quad topology with analytical smooth normals and exact outer dimensions `(w, h, d)`.
-export fn mesh_beveled_box(id: i64, w: f64, h: f64, d: f64, bevel: f64, sub: i64) -> MeshDesc {
-    let n = if sub < 2 { 2 } else { sub }
+export function mesh_beveled_box(id: i64, w: f64, h: f64, d: f64, bevel: f64, sub: i64): MeshDesc {
+    const n = if sub < 2 { 2 } else { sub }
     let r = f_clamp(bevel, 0.001, f_min(w, f_min(h, d)) * 0.45)
     let ix = w * 0.5 - r
-    let iy = h * 0.5 - r
+    const iy = h * 0.5 - r
     let iz = d * 0.5 - r
-    let per_face_v = (n + 1) * (n + 1)
-    let per_face_i = n * n * 6
-    let vp = mem_alloc(6 * per_face_v * 32)
-    let ip = mem_alloc(6 * per_face_i * 4)
+    const per_face_v = (n + 1) * (n + 1)
+    const per_face_i = n * n * 6
+    const vp = mem_alloc(6 * per_face_v * 32)
+    const ip = mem_alloc(6 * per_face_i * 4)
 
-    let mut face = 0
+    let face = 0
     while face < 6 {
-        let v_base = face * per_face_v
-        let i_base = face * per_face_i
-        let mut row = 0
+        const v_base = face * per_face_v
+        const i_base = face * per_face_i
+        let row = 0
         while row <= n {
-            let fv = to_f64(row) / to_f64(n)
-            let sv = fv * 2.0 - 1.0
-            let mut col = 0
+            const fv = to_f64(row) / to_f64(n)
+            const sv = fv * 2.0 - 1.0
+            let col = 0
             while col <= n {
-                let fu = to_f64(col) / to_f64(n)
-                let su = fu * 2.0 - 1.0
-                let mut ux = 0.0
-                let mut uy = 0.0
-                let mut uz = 0.0
+                const fu = to_f64(col) / to_f64(n)
+                const su = fu * 2.0 - 1.0
+                let ux = 0.0
+                let uy = 0.0
+                let uz = 0.0
                 if face == 0 { ux = su; uy = sv; uz = 1.0 }
                 else if face == 1 { ux = -su; uy = sv; uz = -1.0 }
                 else if face == 2 { ux = 1.0; uy = sv; uz = -su }
@@ -455,39 +455,39 @@ export fn mesh_beveled_box(id: i64, w: f64, h: f64, d: f64, bevel: f64, sub: i64
                 else { ux = su; uy = -1.0; uz = sv }
 
                 // Exact cube-to-rounded-box mapping
-                let cx = ux * (ix + r)
-                let cy = uy * (iy + r)
-                let cz = uz * (iz + r)
-                let qx = f_clamp(cx, -ix, ix)
-                let qy = f_clamp(cy, -iy, iy)
-                let qz = f_clamp(cz, -iz, iz)
-                let mut nx = cx - qx
-                let mut ny = cy - qy
-                let mut nz = cz - qz
-                let nl = f_sqrt(nx * nx + ny * ny + nz * nz)
+                const cx = ux * (ix + r)
+                const cy = uy * (iy + r)
+                const cz = uz * (iz + r)
+                const qx = f_clamp(cx, -ix, ix)
+                const qy = f_clamp(cy, -iy, iy)
+                const qz = f_clamp(cz, -iz, iz)
+                let nx = cx - qx
+                let ny = cy - qy
+                let nz = cz - qz
+                const nl = f_sqrt(nx * nx + ny * ny + nz * nz)
                 if nl > 0.000001 {
                     nx = nx / nl
                     ny = ny / nl
                     nz = nz / nl
                 }
-                let px = qx + nx * r
-                let py = qy + ny * r
-                let pz = qz + nz * r
+                const px = qx + nx * r
+                const py = qy + ny * r
+                const pz = qz + nz * r
                 write_vert(vp, v_base + row * (n + 1) + col, px, py, pz, nx, ny, nz, fu, fv)
                 col = col + 1
             }
             row = row + 1
         }
-        let stride = n + 1
-        let mut ii = i_base
+        const stride = n + 1
+        let ii = i_base
         row = 0
         while row < n {
-            let mut col = 0
+            let col = 0
             while col < n {
-                let a = v_base + row * stride + col
-                let b = a + 1
-                let c = a + stride
-                let e = c + 1
+                const a = v_base + row * stride + col
+                const b = a + 1
+                const c = a + stride
+                const e = c + 1
                 write_tri(ip, ii + 0, a, b, e)
                 write_tri(ip, ii + 3, a, e, c)
                 ii = ii + 6
@@ -498,6 +498,6 @@ export fn mesh_beveled_box(id: i64, w: f64, h: f64, d: f64, bevel: f64, sub: i64
         face = face + 1
     }
 
-    let br = f_sqrt(w * w + h * h + d * d) * 0.5
+    const br = f_sqrt(w * w + h * h + d * d) * 0.5
     return MeshDesc { id: id, vert_ptr: vp, vert_count: 6 * per_face_v, idx_ptr: ip, idx_count: 6 * per_face_i, bound_radius: br }
 }

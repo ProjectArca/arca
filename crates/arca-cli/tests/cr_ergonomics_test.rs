@@ -58,7 +58,7 @@ fn test_let_mut_and_enum_exhaustiveness_enforced() {
     fs::create_dir_all(&tmp).unwrap();
 
     let immut_src = tmp.join("immut.arca");
-    fs::write(&immut_src, "fn main() -> i32 {\n    let x = 1\n    x = 2\n    x\n}\n").unwrap();
+    fs::write(&immut_src, "function main(): i32 {\n    const x = 1\n    x = 2\n    return x\n}\n").unwrap();
     let out1 = Command::new(arca_bin())
         .args(["check", "--json", immut_src.to_str().unwrap()])
         .current_dir(&root)

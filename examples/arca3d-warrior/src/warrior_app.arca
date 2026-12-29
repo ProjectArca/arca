@@ -18,10 +18,10 @@ import {
 } from "arca3d"
 import { WarriorRig, warrior_rig_build, warrior_set_hand_pose } from "./warrior_rig"
 
-export fn pose_tpose() -> i64  { return 0 }
-export fn pose_idle() -> i64   { return 1 }
-export fn pose_walk() -> i64   { return 2 }
-export fn pose_warcry() -> i64 { return 3 }
+export function pose_tpose(): i64  { return 0 }
+export function pose_idle(): i64   { return 1 }
+export function pose_walk(): i64   { return 2 }
+export function pose_warcry(): i64 { return 3 }
 
 export struct WarriorApp {
     eng: Engine3D,
@@ -32,8 +32,8 @@ export struct WarriorApp {
     clock_ptr: i64
 }
 
-fn apply_lighting(eng: Engine3D, rig: WarriorRig, mode: i64) {
-    let mat_floor = load_i32_at(rig.bones_ptr, 25)
+function apply_lighting(eng: Engine3D, rig: WarriorRig, mode: i64) {
+    const mat_floor = load_i32_at(rig.bones_ptr, 25)
     if mode == 0 {
         // Neutral Studio Gray Viewport (high-contrast soft key + cool rim + crisp shadows)
         engine3d_set_clear(eng, 0.22, 0.23, 0.26, 1.0)
@@ -51,22 +51,22 @@ fn apply_lighting(eng: Engine3D, rig: WarriorRig, mode: i64) {
     }
 }
 
-export fn warrior_create(width: f64, height: f64, depth_zo: i64) -> WarriorApp {
-    let eng = engine3d_create(1200, 8, width, height, depth_zo)
-    let rig = warrior_rig_build(eng)
+export function warrior_create(width: f64, height: f64, depth_zo: i64): WarriorApp {
+    const eng = engine3d_create(1200, 8, width, height, depth_zo)
+    const rig = warrior_rig_build(eng)
     apply_lighting(eng, rig, 0)
 
     // Default camera: Hero Full-Body Front T-Pose
     camera_set_orbit(eng.camera, 0.0, 1.04, 0.0, pi() * 0.5, 0.06, 3.10)
     engine3d_set_selected(eng, -1)
 
-    let st = mem_alloc(32)
+    const st = mem_alloc(32)
     store_i32_at(st, 0, pose_tpose())
     store_i32_at(st, 1, 0) // Studio gray lighting
     store_i32_at(st, 2, 0) // Turntable OFF
     store_i32_at(st, 3, 1) // Preset 1
 
-    let clk = mem_alloc(32)
+    const clk = mem_alloc(32)
     store_f64_at(clk, 0, 0.0)
     store_f64_at(clk, 1, 0.0)
     store_f64_at(clk, 2, 0.0)
@@ -74,31 +74,31 @@ export fn warrior_create(width: f64, height: f64, depth_zo: i64) -> WarriorApp {
     return WarriorApp { eng: eng, rig: rig, state_ptr: st, clock_ptr: clk }
 }
 
-export fn warrior_pose_state(app: WarriorApp) -> i64 { return load_i32_at(app.state_ptr, 0) }
-export fn warrior_light_mode(app: WarriorApp) -> i64 { return load_i32_at(app.state_ptr, 1) }
+export function warrior_pose_state(app: WarriorApp): i64 { return load_i32_at(app.state_ptr, 0) }
+export function warrior_light_mode(app: WarriorApp): i64 { return load_i32_at(app.state_ptr, 1) }
 
-export fn warrior_set_pose(app: WarriorApp, pose: i64) {
-    let p = pose % 4
+export function warrior_set_pose(app: WarriorApp, pose: i64) {
+    const p = pose % 4
     store_i32_at(app.state_ptr, 0, p)
     if p == pose_warcry() { store_f64_at(app.clock_ptr, 1, 0.0) }
 }
 
-export fn warrior_cycle_pose(app: WarriorApp) {
+export function warrior_cycle_pose(app: WarriorApp) {
     warrior_set_pose(app, (load_i32_at(app.state_ptr, 0) + 1) % 4)
 }
 
-export fn warrior_toggle_light(app: WarriorApp) {
-    let next = if load_i32_at(app.state_ptr, 1) == 0 { 1 } else { 0 }
+export function warrior_toggle_light(app: WarriorApp) {
+    const next = if load_i32_at(app.state_ptr, 1) == 0 { 1 } else { 0 }
     store_i32_at(app.state_ptr, 1, next)
     apply_lighting(app.eng, app.rig, next)
 }
 
-export fn warrior_toggle_turntable(app: WarriorApp) {
-    let next = if load_i32_at(app.state_ptr, 2) == 0 { 1 } else { 0 }
+export function warrior_toggle_turntable(app: WarriorApp) {
+    const next = if load_i32_at(app.state_ptr, 2) == 0 { 1 } else { 0 }
     store_i32_at(app.state_ptr, 2, next)
 }
 
-export fn warrior_set_camera_preset(app: WarriorApp, preset: i64) {
+export function warrior_set_camera_preset(app: WarriorApp, preset: i64) {
     store_i32_at(app.state_ptr, 3, preset)
     if preset == 1 {
         // 1: Full Front T-Pose
@@ -118,9 +118,9 @@ export fn warrior_set_camera_preset(app: WarriorApp, preset: i64) {
     }
 }
 
-export fn warrior_step(app: WarriorApp, dt: f64) -> i64 {
-    let inp = app.eng.input
-    let t = load_f64_at(app.clock_ptr, 0) + dt
+export function warrior_step(app: WarriorApp, dt: f64): i64 {
+    const inp = app.eng.input
+    const t = load_f64_at(app.clock_ptr, 0) + dt
     store_f64_at(app.clock_ptr, 0, t)
 
     if input_key_pressed(inp, key_p()) { warrior_cycle_pose(app) }
@@ -135,50 +135,50 @@ export fn warrior_step(app: WarriorApp, dt: f64) -> i64 {
     if input_key_pressed(inp, key_4()) { warrior_set_camera_preset(app, 4) }
     if input_key_pressed(inp, key_5()) { warrior_set_camera_preset(app, 5) }
 
-    let mdx = input_mouse_dx(inp)
-    let mdy = input_mouse_dy(inp)
-    let wy  = input_wheel_y(inp)
+    const mdx = input_mouse_dx(inp)
+    const mdy = input_mouse_dy(inp)
+    const wy  = input_wheel_y(inp)
     if input_mouse_down(inp, 0) { camera_orbit_drag(app.eng.camera, mdx, mdy) }
     if input_mouse_down(inp, 1) { camera_pan_drag(app.eng.camera, mdx, mdy) }
     if f_abs(wy) > 0.0001       { camera_zoom(app.eng.camera, wy) }
 
-    let b = app.rig.bones_ptr
-    let e_root       = load_i32_at(b, 0)
-    let e_hips       = load_i32_at(b, 1)
-    let e_torso      = load_i32_at(b, 2)
-    let e_neck       = load_i32_at(b, 3)
-    let e_head       = load_i32_at(b, 4)
-    let e_braid      = load_i32_at(b, 5)
-    let e_l_thigh    = load_i32_at(b, 6)
-    let e_l_knee     = load_i32_at(b, 7)
-    let e_l_ankle    = load_i32_at(b, 8)
-    let e_r_thigh    = load_i32_at(b, 9)
-    let e_r_knee     = load_i32_at(b, 10)
-    let e_r_ankle    = load_i32_at(b, 11)
-    let e_l_shoulder = load_i32_at(b, 12)
-    let e_l_elbow    = load_i32_at(b, 13)
-    let e_l_hand     = load_i32_at(b, 14)
-    let e_r_shoulder = load_i32_at(b, 15)
-    let e_r_elbow    = load_i32_at(b, 16)
-    let e_r_hand     = load_i32_at(b, 17)
-    let e_tasset_l   = load_i32_at(b, 18)
-    let e_tasset_r   = load_i32_at(b, 19)
-    let e_tabard_f   = load_i32_at(b, 20)
-    let e_tabard_b   = load_i32_at(b, 21)
-    let e_eye_l      = load_i32_at(b, 22)
-    let e_eye_r      = load_i32_at(b, 23)
-    let mat_rune     = load_i32_at(b, 24)
+    const b = app.rig.bones_ptr
+    const e_root       = load_i32_at(b, 0)
+    const e_hips       = load_i32_at(b, 1)
+    const e_torso      = load_i32_at(b, 2)
+    const e_neck       = load_i32_at(b, 3)
+    const e_head       = load_i32_at(b, 4)
+    const e_braid      = load_i32_at(b, 5)
+    const e_l_thigh    = load_i32_at(b, 6)
+    const e_l_knee     = load_i32_at(b, 7)
+    const e_l_ankle    = load_i32_at(b, 8)
+    const e_r_thigh    = load_i32_at(b, 9)
+    const e_r_knee     = load_i32_at(b, 10)
+    const e_r_ankle    = load_i32_at(b, 11)
+    const e_l_shoulder = load_i32_at(b, 12)
+    const e_l_elbow    = load_i32_at(b, 13)
+    const e_l_hand     = load_i32_at(b, 14)
+    const e_r_shoulder = load_i32_at(b, 15)
+    const e_r_elbow    = load_i32_at(b, 16)
+    const e_r_hand     = load_i32_at(b, 17)
+    const e_tasset_l   = load_i32_at(b, 18)
+    const e_tasset_r   = load_i32_at(b, 19)
+    const e_tabard_f   = load_i32_at(b, 20)
+    const e_tabard_b   = load_i32_at(b, 21)
+    const e_eye_l      = load_i32_at(b, 22)
+    const e_eye_r      = load_i32_at(b, 23)
+    const mat_rune     = load_i32_at(b, 24)
 
-    let pose = load_i32_at(app.state_ptr, 0)
-    let lmode = load_i32_at(app.state_ptr, 1)
-    let spin = load_i32_at(app.state_ptr, 2)
-    let w = app.eng.world
+    const pose = load_i32_at(app.state_ptr, 0)
+    const lmode = load_i32_at(app.state_ptr, 1)
+    const spin = load_i32_at(app.state_ptr, 2)
+    const w = app.eng.world
 
     entity_set_euler(w, e_root, 0.0, if spin != 0 { t * 0.55 } else { 0.0 }, 0.0)
     entity_set_euler(w, e_neck, 0.0, 0.0, 0.0)
 
-    let mut rune_power = 1.25 + 0.18 * f_sin(t * 2.4)
-    let mut rune_light = 1.2
+    let rune_power = 1.25 + 0.18 * f_sin(t * 2.4)
+    let rune_light = 1.2
 
     if pose == pose_tpose() {
         // === STATE 0: EXACT HEROIC T-POSE (Arms strictly horizontal, palms down, fingers extended!) ===
@@ -210,8 +210,8 @@ export fn warrior_step(app: WarriorApp, dt: f64) -> i64 {
 
     } else if pose == pose_idle() {
         // === STATE 1: HERO BATTLE IDLE (Heavy breathing, clenched warrior fists, calm head scan) ===
-        let br = f_sin(t * 1.9) * 0.010
-        let sw = f_sin(t * 1.1) * 0.035
+        const br = f_sin(t * 1.9) * 0.010
+        const sw = f_sin(t * 1.1) * 0.035
         entity_set_pos(w,   e_hips,  0.0, 0.94 + br * 0.4, 0.0)
         entity_set_euler(w, e_hips,  0.02, -0.08 + sw * 0.4, 0.01 * f_sin(t * 1.1))
         entity_set_pos(w,   e_torso, 0.0, 0.06 + br, 0.0)
@@ -239,10 +239,10 @@ export fn warrior_step(app: WarriorApp, dt: f64) -> i64 {
 
     } else if pose == pose_walk() {
         // === STATE 2: HEAVY NORDIC WARRIOR MARCH (Grounded armored stride + tasset & braid sway) ===
-        let wp = load_f64_at(app.clock_ptr, 2) + dt * 4.4
+        const wp = load_f64_at(app.clock_ptr, 2) + dt * 4.4
         store_f64_at(app.clock_ptr, 2, wp)
-        let s = f_sin(wp)
-        let bob = f_abs(s) * 0.034
+        const s = f_sin(wp)
+        const bob = f_abs(s) * 0.034
 
         entity_set_pos(w,   e_hips,  s * 0.022, 0.92 + bob, 0.0)
         entity_set_euler(w, e_hips,  0.06, -s * 0.14, s * 0.04)
@@ -276,12 +276,12 @@ export fn warrior_step(app: WarriorApp, dt: f64) -> i64 {
 
     } else {
         // === STATE 3: RUNE WARCRY / BERSERKER RAGE (Flaring molten forearm runes + battle roar!) ===
-        let raw_at = load_f64_at(app.clock_ptr, 1) + dt
-        let at = raw_at - f_floor(raw_at / 2.8) * 2.8
+        const raw_at = load_f64_at(app.clock_ptr, 1) + dt
+        const at = raw_at - f_floor(raw_at / 2.8) * 2.8
         store_f64_at(app.clock_ptr, 1, at)
 
-        let surge = anim_smoothstep(0.15, 0.65, at) * (1.0 - anim_smoothstep(2.05, 2.65, at))
-        let tremor = surge * f_sin(at * 34.0) * 0.025
+        const surge = anim_smoothstep(0.15, 0.65, at) * (1.0 - anim_smoothstep(2.05, 2.65, at))
+        const tremor = surge * f_sin(at * 34.0) * 0.025
 
         entity_set_pos(w,   e_hips,  0.0, 0.88 - surge * 0.05, 0.0)
         entity_set_euler(w, e_hips,  0.10 - surge * 0.16, 0.0, 0.0)
@@ -314,8 +314,8 @@ export fn warrior_step(app: WarriorApp, dt: f64) -> i64 {
     }
 
     // Subtle natural blink (except frozen in exact reference T-Pose!)
-    let blink = if pose == pose_tpose() { 0.0 } else { anim_blink_factor(t) }
-    let eye_sy = f_max(0.08, 1.0 - 0.92 * blink)
+    const blink = if pose == pose_tpose() { 0.0 } else { anim_blink_factor(t) }
+    const eye_sy = f_max(0.08, 1.0 - 0.92 * blink)
     entity_set_scale(w, e_eye_l, 1.0, eye_sy, 1.0)
     entity_set_scale(w, e_eye_r, 1.0, eye_sy, 1.0)
 
@@ -323,8 +323,8 @@ export fn warrior_step(app: WarriorApp, dt: f64) -> i64 {
     material_set(app.eng.materials, mat_rune, 0.80, 0.58, 0.48, 1.0, 0.00, 0.52, 1.0, 0.0, 0.0, 0.0, rune_power, mat_flag_receive_shadow() | mat_surf_rune_skin())
 
     // Studio 3-Point + Live Forearm Rune Point Lights (illuminating hammered steel & wolf fur!)
-    let fill_i = if lmode == 0 { 2.4 } else { 1.4 }
-    let rim_i  = if lmode == 0 { 2.8 } else { 4.2 }
+    const fill_i = if lmode == 0 { 2.4 } else { 1.4 }
+    const rim_i  = if lmode == 0 { 2.8 } else { 4.2 }
     light_set_point(app.eng.lights, 0, -1.65, 1.75,  1.40, 8.0, 0.96, 0.94, 1.00, fill_i) // soft studio fill
     light_set_point(app.eng.lights, 1,  0.40, 2.25, -1.85, 8.5, 0.78, 0.88, 1.00, rim_i)  // crisp back fur rim
     light_set_point(app.eng.lights, 2,  0.58, 1.38,  0.18, 2.6, 1.00, 0.54, 0.12, rune_light) // left forearm runes
@@ -333,9 +333,9 @@ export fn warrior_step(app: WarriorApp, dt: f64) -> i64 {
     return engine3d_step_and_emit(app.eng, dt)
 }
 
-export fn warrior_export_mesh(app: WarriorApp, fmt: i64) -> ByteSlice {
-    let mid = load_i32_at(app.rig.bones_ptr, 26)
-    let m = engine3d_find_mesh_desc(app.eng, mid)
+export function warrior_export_mesh(app: WarriorApp, fmt: i64): ByteSlice {
+    const mid = load_i32_at(app.rig.bones_ptr, 26)
+    const m = engine3d_find_mesh_desc(app.eng, mid)
     if fmt == 0 { return export_mesh_obj_bytes(m) }
     if fmt == 1 { return export_mesh_stl_binary(m) }
     return export_mesh_glb(m, 0.48, 0.49, 0.51, 0.86, 0.34)

@@ -12,17 +12,17 @@ export struct Token {
     end: i64
 }
 
-export fn token_class(kind: string) -> string {
+export function token_class(kind: string): string {
     return `tok-${kind}`
 }
 
-fn is_alpha(c: i64) -> bool { return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 }
-fn is_digit(c: i64) -> bool { return c >= 48 && c <= 57 }
-fn is_alnum(c: i64) -> bool { return is_alpha(c) || is_digit(c) }
-fn is_space(c: i64) -> bool { return c == 32 || c == 9 || c == 10 || c == 13 }
+function is_alpha(c: i64): bool { return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 }
+function is_digit(c: i64): bool { return c >= 48 && c <= 57 }
+function is_alnum(c: i64): bool { return is_alpha(c) || is_digit(c) }
+function is_space(c: i64): bool { return c == 32 || c == 9 || c == 10 || c == 13 }
 
-export fn is_keyword(lang: string, word: string) -> bool {
-    let l = lower(lang)
+export function is_keyword(lang: string, word: string): bool {
+    const l = lower(lang)
     if l == "python" || l == "py" {
         return word == "def" || word == "class" || word == "return" || word == "if" || word == "elif"
             || word == "else" || word == "for" || word == "while" || word == "import" || word == "from"
@@ -40,30 +40,30 @@ export fn is_keyword(lang: string, word: string) -> bool {
 }
 
 /// Tokenize source code in `lang` (`arca`, `rust`, `go`, `js`, `ts`, `python`, `json`, `c`).
-export fn tokenize(lang: string, src: string) -> List<Token> {
-    let out = List<Token>.new()
-    let buf = ByteBuf.from_str(src)
-    let n = buf.len()
-    let l = lower(lang)
-    let py = l == "python" || l == "py"
-    let mut i = 0
+export function tokenize(lang: string, src: string): List<Token> {
+    const out = List<Token>.new()
+    const buf = ByteBuf.from_str(src)
+    const n = buf.len()
+    const l = lower(lang)
+    const py = l == "python" || l == "py"
+    let i = 0
     while i < n {
-        let ch = buf.at(i)
+        const ch = buf.at(i)
         if is_space(ch) {
-            let s = i
+            const s = i
             while i < n && is_space(buf.at(i)) { i = i + 1 }
             out.push(Token { kind: "ws", text: sub(src, s, i), start: s, end: i })
             continue
         }
         // Comments
         if (py && ch == 35) || (ch == 47 && i + 1 < n && buf.at(i + 1) == 47) {
-            let s = i
+            const s = i
             while i < n && buf.at(i) != 10 { i = i + 1 }
             out.push(Token { kind: "comment", text: sub(src, s, i), start: s, end: i })
             continue
         }
         if ch == 47 && i + 1 < n && buf.at(i + 1) == 42 {
-            let s = i
+            const s = i
             i = i + 2
             while i + 1 < n && !(buf.at(i) == 42 && buf.at(i + 1) == 47) { i = i + 1 }
             if i + 1 < n { i = i + 2 } else { i = n }
@@ -72,11 +72,11 @@ export fn tokenize(lang: string, src: string) -> List<Token> {
         }
         // Strings (`"`, `'`, `` ` ``)
         if ch == 34 || ch == 39 || ch == 96 {
-            let quote = ch
-            let s = i
+            const quote = ch
+            const s = i
             i = i + 1
             while i < n {
-                let c = buf.at(i)
+                const c = buf.at(i)
                 if c == 92 && i + 1 < n {
                     i = i + 2
                     continue
@@ -92,7 +92,7 @@ export fn tokenize(lang: string, src: string) -> List<Token> {
         }
         // Numbers
         if is_digit(ch) {
-            let s = i
+            const s = i
             while i < n && (is_digit(buf.at(i)) || buf.at(i) == 46 || buf.at(i) == 120 || buf.at(i) == 95) {
                 i = i + 1
             }
@@ -101,10 +101,10 @@ export fn tokenize(lang: string, src: string) -> List<Token> {
         }
         // Identifiers / Keywords
         if is_alpha(ch) {
-            let s = i
+            const s = i
             while i < n && is_alnum(buf.at(i)) { i = i + 1 }
-            let word = sub(src, s, i)
-            let kind = if is_keyword(lang, word) { "keyword" } else { "ident" }
+            const word = sub(src, s, i)
+            const kind = if is_keyword(lang, word) { "keyword" } else { "ident" }
             out.push(Token { kind: kind, text: word, start: s, end: i })
             continue
         }

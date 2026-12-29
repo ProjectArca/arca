@@ -36,18 +36,24 @@ impl<'a> Parser<'a> {
         while self.current_token.kind != TokenKind::CloseBrace
             && self.current_token.kind != TokenKind::Eof
         {
-            if self.current_token.kind == TokenKind::Fn {
+            if matches!(self.current_token.kind, TokenKind::Fn | TokenKind::Function)
+                || (matches!(self.current_token.kind, TokenKind::Identifier(_))
+                    && self.peek_token.kind == TokenKind::OpenParen)
+            {
                 let mstart = self.current_token.span;
-                self.advance();
+                if matches!(self.current_token.kind, TokenKind::Fn | TokenKind::Function) {
+                    self.advance();
+                }
 
                 let mname = match &self.current_token.kind {
                     TokenKind::Identifier(id) => id.clone(),
+                    TokenKind::Null => "null".to_string(),
                     _ => break,
                 };
                 self.advance();
 
                 let params = self.parse_fn_params();
-                let return_type = if self.current_token.kind == TokenKind::Arrow {
+                let return_type = if matches!(self.current_token.kind, TokenKind::Arrow | TokenKind::Colon) {
                     self.advance();
                     self.parse_type_annotation()
                 } else {
@@ -55,7 +61,7 @@ impl<'a> Parser<'a> {
                 };
 
                 let mend = self.current_token.span;
-                if self.current_token.kind == TokenKind::Semicolon {
+                if matches!(self.current_token.kind, TokenKind::Semicolon | TokenKind::Comma) {
                     self.advance();
                 }
 
@@ -82,10 +88,13 @@ impl<'a> Parser<'a> {
 
     pub(crate) fn parse_fn_decl(&mut self) -> Option<FnDecl> {
         let start_span = self.current_token.span;
-        self.advance(); // fn
+        if matches!(self.current_token.kind, TokenKind::Fn | TokenKind::Function) {
+            self.advance(); // fn | function
+        }
 
         let name = match &self.current_token.kind {
             TokenKind::Identifier(id) => id.clone(),
+            TokenKind::Null => "null".to_string(),
             _ => {
                 self.diagnostics.push(
                     Diagnostic::error("Expected function name identifier")
@@ -99,7 +108,7 @@ impl<'a> Parser<'a> {
         let type_params = self.parse_type_params();
 
         let (params, param_defaults, prelude_stmts) = self.parse_fn_params_full();
-        let return_type = if self.current_token.kind == TokenKind::Arrow {
+        let return_type = if matches!(self.current_token.kind, TokenKind::Arrow | TokenKind::Colon) {
             self.advance();
             self.parse_type_annotation()
         } else {
@@ -176,7 +185,9 @@ impl<'a> Parser<'a> {
         let start_span = self.current_token.span;
         self.advance(); // extern
 
-        if !self.expect(TokenKind::Fn) {
+        if matches!(self.current_token.kind, TokenKind::Fn | TokenKind::Function) {
+            self.advance();
+        } else if !self.expect(TokenKind::Fn) {
             return None;
         }
 
@@ -194,7 +205,7 @@ impl<'a> Parser<'a> {
         self.advance();
 
         let params = self.parse_fn_params();
-        let return_type = if self.current_token.kind == TokenKind::Arrow {
+        let return_type = if matches!(self.current_token.kind, TokenKind::Arrow | TokenKind::Colon) {
             self.advance();
             self.parse_type_annotation()
         } else {

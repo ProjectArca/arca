@@ -3,9 +3,9 @@
 // A Future is a value that another thread fills in later. `wait` blocks the
 // calling thread until the value is there.
 
-extern fn arca_future_create() -> i64
-extern fn arca_future_complete(fut: i64, val: i64)
-extern fn arca_future_await(fut: i64) -> i64
+extern function arca_future_create(): i64
+extern function arca_future_complete(fut: i64, val: i64)
+extern function arca_future_await(fut: i64): i64
 
 export struct Future {
   handle: i64
@@ -13,17 +13,17 @@ export struct Future {
 
 extend Future {
   // A new, empty future.
-  fn create() -> Future {
+  function create(): Future {
     Future { handle: arca_future_create() }
   }
 
   // Stores `val` in the future and wakes every thread waiting for it.
-  fn complete(self, val: i64) {
+  function complete(self, val: i64) {
     arca_future_complete(self.handle, val)
   }
 
   // Returns the value, waiting until `complete` was called.
-  fn wait(self) -> i64 {
+  function wait(self): i64 {
     arca_future_await(self.handle)
   }
 }

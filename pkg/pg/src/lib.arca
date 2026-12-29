@@ -4,30 +4,30 @@ import { ByteBuf } from "std/bytes"
 import { connect, send, recv, close } from "std/net"
 
 /// Format a startup parameter summary string.
-export fn startup_msg(user: string, db: string) -> string needs { Net } {
+export function startup_msg(user: string, db: string): string needs { Net } {
     return `user=${user} database=${db}`
 }
 
 /// Build a real PostgreSQL v3 binary StartupMessage packet (protocol 3.0 = 196608).
-export fn encode_startup_packet(user: string, db: string) -> ByteBuf {
-    let body = ByteBuf.new()
+export function encode_startup_packet(user: string, db: string): ByteBuf {
+    const body = ByteBuf.new()
     body.write_u32_be(196608) // protocol version 3.0
     body.write_str("user"); body.write_u8(0)
     body.write_str(user); body.write_u8(0)
     body.write_str("database"); body.write_u8(0)
     body.write_str(db); body.write_u8(0)
     body.write_u8(0) // terminator
-    let pkt = ByteBuf.new()
+    const pkt = ByteBuf.new()
     pkt.write_u32_be(body.len() + 4)
     pkt.append(body)
     return pkt
 }
 
 /// Build a PostgreSQL Simple Query (`'Q'`) wire packet.
-export fn encode_query_packet(sql: string) -> ByteBuf {
-    let body = ByteBuf.from_str(sql)
+export function encode_query_packet(sql: string): ByteBuf {
+    const body = ByteBuf.from_str(sql)
     body.write_u8(0)
-    let pkt = ByteBuf.new()
+    const pkt = ByteBuf.new()
     pkt.write_u8(81) // 'Q'
     pkt.write_u32_be(body.len() + 4)
     pkt.append(body)
@@ -35,25 +35,25 @@ export fn encode_query_packet(sql: string) -> ByteBuf {
 }
 
 /// Build a PostgreSQL Terminate (`'X'`) wire packet.
-export fn encode_terminate_packet() -> ByteBuf {
-    let pkt = ByteBuf.new()
+export function encode_terminate_packet(): ByteBuf {
+    const pkt = ByteBuf.new()
     pkt.write_u8(88) // 'X'
     pkt.write_u32_be(4)
     return pkt
 }
 
-export fn pg_connect(host: string, port: i32) -> i32 needs { Net } {
+export function pg_connect(host: string, port: i32): i32 needs { Net } {
     return connect(host, port)
 }
 
-export fn pg_send_query(fd: i32, sql: string) -> i32 needs { Net } {
+export function pg_send_query(fd: i32, sql: string): i32 needs { Net } {
     return send(fd, encode_query_packet(sql).to_str())
 }
 
-export fn pg_recv(fd: i32) -> string needs { Net } {
+export function pg_recv(fd: i32): string needs { Net } {
     return recv(fd)
 }
 
-export fn pg_close(fd: i32) -> i32 needs { Net } {
+export function pg_close(fd: i32): i32 needs { Net } {
     return close(fd)
 }

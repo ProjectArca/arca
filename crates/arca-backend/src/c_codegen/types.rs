@@ -45,11 +45,11 @@ impl CodeGenerator {
             "u32" => "uint32_t".into(),
             "u64" => "uint64_t".into(),
             "f32" => "float".into(),
-            "f64" => "double".into(),
-            "bool" => "bool".into(),
+            "f64" | "number" => "double".into(),
+            "bool" | "boolean" => "bool".into(),
             "string" => "const char*".into(),
             "char" => "char".into(),
-            "void" => "void".into(),
+            "void" | "null" => "void".into(),
             other => {
                 let p = self.p(other);
                 if self.struct_fields.contains_key(&p) || self.struct_defs.contains_key(other) {
@@ -262,7 +262,14 @@ impl CodeGenerator {
     pub(crate) fn emit_air_value_str(&self, val: &AirValue) -> String {
         match &self.resolve(val) {
             AirValue::ConstInt(n) => n.to_string(),
-            AirValue::ConstFloat(f) => f.to_string(),
+            AirValue::ConstFloat(f) => {
+                let s = f.to_string();
+                if s.contains('.') || s.contains('e') || s.contains('E') {
+                    s
+                } else {
+                    format!("{}.0", s)
+                }
+            }
             AirValue::ConstBool(b) => if *b { "1".to_string() } else { "0".to_string() },
             AirValue::ConstString(str) => {
                 format!("\"{}\"", super::escape_c_string_literal(str))

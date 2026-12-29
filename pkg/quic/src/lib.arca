@@ -3,16 +3,16 @@
 import { ByteBuf } from "std/bytes"
 import { now_ms } from "std/time"
 
-export fn alpn_h3() -> string {
+export function alpn_h3(): string {
     return "h3"
 }
 
-export fn quic_v1_version() -> i64 {
+export function quic_v1_version(): i64 {
     return 1
 }
 
 /// Encode an RFC 9000 variable-length integer (1, 2, 4, or 8 bytes).
-export fn write_quic_varint(out: ByteBuf, val: i64) {
+export function write_quic_varint(out: ByteBuf, val: i64) {
     if val <= 63 {
         out.write_u8(val)
     } else if val <= 16383 {
@@ -20,17 +20,17 @@ export fn write_quic_varint(out: ByteBuf, val: i64) {
     } else if val <= 1073741823 {
         out.write_u32_be(2147483648 | val)
     } else {
-        let hi = (val >> 32) | 3221225472
+        const hi = (val >> 32) | 3221225472
         out.write_u32_be(hi)
         out.write_u32_be(val & 4294967295)
     }
 }
 
-export fn read_quic_varint(buf: ByteBuf, off: i64) -> i64 {
+export function read_quic_varint(buf: ByteBuf, off: i64): i64 {
     if off >= buf.len() { return 0 }
-    let first = buf.at(off)
-    let prefix = first >> 6
-    let masked = first & 63
+    const first = buf.at(off)
+    const prefix = first >> 6
+    const masked = first & 63
     if prefix == 0 { return masked }
     if prefix == 1 && off + 1 < buf.len() {
         return (masked << 8) | (buf.at(off + 1))
@@ -42,8 +42,8 @@ export fn read_quic_varint(buf: ByteBuf, off: i64) -> i64 {
             | (buf.at(off + 3))
     }
     if prefix == 3 && off + 7 < buf.len() {
-        let mut v = masked
-        let mut i = 1
+        let v = masked
+        let i = 1
         while i < 8 {
             v = (v << 8) | (buf.at(off + i))
             i = i + 1
@@ -54,9 +54,9 @@ export fn read_quic_varint(buf: ByteBuf, off: i64) -> i64 {
 }
 
 /// Build an RFC 9000 Long Header prefix (`Initial=0`, `0-RTT=1`, `Handshake=2`, `Retry=3`).
-export fn encode_long_header(pkt_type: i64, dcid: ByteBuf, scid: ByteBuf) -> ByteBuf {
-    let out = ByteBuf.new()
-    let first = 192 | ((pkt_type & 3) << 4)
+export function encode_long_header(pkt_type: i64, dcid: ByteBuf, scid: ByteBuf): ByteBuf {
+    const out = ByteBuf.new()
+    const first = 192 | ((pkt_type & 3) << 4)
     out.write_u8(first)
     out.write_u32_be(quic_v1_version())
     out.write_u8(dcid.len())
@@ -67,11 +67,11 @@ export fn encode_long_header(pkt_type: i64, dcid: ByteBuf, scid: ByteBuf) -> Byt
 }
 
 /// RFC 6298 smoothed RTT update (`srtt_new = 7/8 * srtt + 1/8 * sample`).
-export fn update_srtt_ms(srtt_ms: i64, sample_ms: i64) -> i64 {
+export function update_srtt_ms(srtt_ms: i64, sample_ms: i64): i64 {
     if srtt_ms <= 0 { return sample_ms }
     return (srtt_ms * 7 + sample_ms) / 8
 }
 
-export fn timestamp_ms() -> i64 needs { Clock } {
+export function timestamp_ms(): i64 needs { Clock } {
     return now_ms()
 }

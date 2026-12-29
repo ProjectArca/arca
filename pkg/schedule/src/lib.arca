@@ -3,9 +3,9 @@
 import { split, split_count, find, sub, len, parse_i64, trim } from "std/string"
 
 /// Compute capped exponential backoff delay in milliseconds for `attempt` (0-indexed).
-export fn backoff_ms(base_ms: i64, max_ms: i64, attempt: i64) -> i64 {
-    let mut delay = base_ms
-    let mut i = 0
+export function backoff_ms(base_ms: i64, max_ms: i64, attempt: i64): i64 {
+    let delay = base_ms
+    let i = 0
     while i < attempt {
         delay = delay * 2
         if delay >= max_ms {
@@ -20,39 +20,39 @@ export fn backoff_ms(base_ms: i64, max_ms: i64, attempt: i64) -> i64 {
 }
 
 /// Deterministic jittered backoff using an integer hash seed in `[delay/2, delay]`.
-export fn backoff_jitter_ms(base_ms: i64, max_ms: i64, attempt: i64, seed: i64) -> i64 {
-    let d = backoff_ms(base_ms, max_ms, attempt)
-    let half = d / 2
+export function backoff_jitter_ms(base_ms: i64, max_ms: i64, attempt: i64, seed: i64): i64 {
+    const d = backoff_ms(base_ms, max_ms, attempt)
+    const half = d / 2
     if half <= 0 { return d }
-    let mut h = seed * 6364136223846793005 + 1442695040888963407
+    let h = seed * 6364136223846793005 + 1442695040888963407
     if h < 0 { h = -h }
     return half + (h % (half + 1))
 }
 
-fn cron_part_matches(part: string, value: i64, min_val: i64) -> bool {
-    let p = trim(part)
+function cron_part_matches(part: string, value: i64, min_val: i64): bool {
+    const p = trim(part)
     if p == "*" { return true }
-    let slash = find(p, "/")
+    const slash = find(p, "/")
     if slash >= 0 {
-        let base = sub(p, 0, slash)
-        let step_s = sub(p, slash + 1, len(p))
-        let step = parse_i64(step_s)
+        const base = sub(p, 0, slash)
+        const step_s = sub(p, slash + 1, len(p))
+        const step = parse_i64(step_s)
         if step <= 0 { return false }
-        let start = if base == "*" { min_val } else { parse_i64(base) }
+        const start = if base == "*" { min_val } else { parse_i64(base) }
         return value >= start && ((value - start) % step) == 0
     }
-    let dash = find(p, "-")
+    const dash = find(p, "-")
     if dash >= 0 {
-        let lo = parse_i64(sub(p, 0, dash))
-        let hi = parse_i64(sub(p, dash + 1, len(p)))
+        const lo = parse_i64(sub(p, 0, dash))
+        const hi = parse_i64(sub(p, dash + 1, len(p)))
         return value >= lo && value <= hi
     }
     return parse_i64(p) == value
 }
 
-export fn cron_field_matches(field: string, value: i64, min_val: i64) -> bool {
-    let n = split_count(field, ",")
-    let mut i = 0
+export function cron_field_matches(field: string, value: i64, min_val: i64): bool {
+    const n = split_count(field, ",")
+    let i = 0
     while i < n {
         if cron_part_matches(split(field, ",", i), value, min_val) {
             return true
@@ -63,16 +63,16 @@ export fn cron_field_matches(field: string, value: i64, min_val: i64) -> bool {
 }
 
 /// Match a standard 5-field cron expression (`min hour dom month dow`).
-export fn cron_matches(expr: string, minute: i64, hour: i64, dom: i64, month: i64, dow: i64) -> bool {
-    let cleaned = trim(expr)
+export function cron_matches(expr: string, minute: i64, hour: i64, dom: i64, month: i64, dow: i64): bool {
+    const cleaned = trim(expr)
     if split_count(cleaned, " ") < 5 {
         return false
     }
-    let f_min = split(cleaned, " ", 0)
-    let f_hr = split(cleaned, " ", 1)
-    let f_dom = split(cleaned, " ", 2)
-    let f_mon = split(cleaned, " ", 3)
-    let f_dow = split(cleaned, " ", 4)
+    const f_min = split(cleaned, " ", 0)
+    const f_hr = split(cleaned, " ", 1)
+    const f_dom = split(cleaned, " ", 2)
+    const f_mon = split(cleaned, " ", 3)
+    const f_dow = split(cleaned, " ", 4)
     return cron_field_matches(f_min, minute, 0)
         && cron_field_matches(f_hr, hour, 0)
         && cron_field_matches(f_dom, dom, 1)

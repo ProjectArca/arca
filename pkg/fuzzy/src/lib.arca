@@ -5,45 +5,45 @@ import { ByteBuf } from "std/bytes"
 import { List } from "std/list"
 import { lower } from "std/string"
 
-export fn score_bonus(consecutive: i64) -> i64 {
+export function score_bonus(consecutive: i64): i64 {
     return consecutive * 15
 }
 
-fn is_boundary(prev: i64) -> bool {
+function is_boundary(prev: i64): bool {
     return prev == 95 || prev == 45 || prev == 47 || prev == 46 || prev == 32
 }
 
-fn is_upper(c: i64) -> bool {
+function is_upper(c: i64): bool {
     return c >= 65 && c <= 90
 }
 
-fn is_lower(c: i64) -> bool {
+function is_lower(c: i64): bool {
     return c >= 97 && c <= 122
 }
 
 /// Score `query` against `candidate`. Returns `-1` when `query` is not a subsequence.
-export fn fuzzy_score(query: string, candidate: string) -> i64 {
-    let ql = ByteBuf.from_str(lower(query))
-    let cl = ByteBuf.from_str(lower(candidate))
-    let cr = ByteBuf.from_str(candidate)
-    let qn = ql.len()
-    let cn = cl.len()
+export function fuzzy_score(query: string, candidate: string): i64 {
+    const ql = ByteBuf.from_str(lower(query))
+    const cl = ByteBuf.from_str(lower(candidate))
+    const cr = ByteBuf.from_str(candidate)
+    const qn = ql.len()
+    const cn = cl.len()
     if qn == 0 { return 0 }
     if qn > cn { return -1 }
 
-    let mut qi = 0
-    let mut ci = 0
-    let mut score = 0
-    let mut consec = 0
-    let mut last_match = -2
+    let qi = 0
+    let ci = 0
+    let score = 0
+    let consec = 0
+    let last_match = -2
     while qi < qn && ci < cn {
         if ql.at(qi) == cl.at(ci) {
             score = score + 10
             if ci == 0 {
                 score = score + 25
             } else {
-                let prev = cr.at(ci - 1)
-                let cur = cr.at(ci)
+                const prev = cr.at(ci - 1)
+                const cur = cr.at(ci)
                 if is_boundary(prev) {
                     score = score + 20
                 } else if is_lower(prev) && is_upper(cur) {
@@ -69,18 +69,18 @@ export fn fuzzy_score(query: string, candidate: string) -> i64 {
     return score
 }
 
-export fn fuzzy_match(query: string, candidate: string) -> bool {
+export function fuzzy_match(query: string, candidate: string): bool {
     return fuzzy_score(query, candidate) >= 0
 }
 
 /// Return index of the best-matching candidate for `query`, or `-1` if none match.
-export fn best_match_index(query: string, candidates: List<string>) -> i64 {
-    let n = candidates.len()
-    let mut best_idx = -1
-    let mut best_score = -999999
-    let mut i = 0
+export function best_match_index(query: string, candidates: List<string>): i64 {
+    const n = candidates.len()
+    let best_idx = -1
+    let best_score = -999999
+    let i = 0
     while i < n {
-        let s = fuzzy_score(query, candidates.get(i))
+        const s = fuzzy_score(query, candidates.get(i))
         if s >= 0 && s > best_score {
             best_score = s
             best_idx = i

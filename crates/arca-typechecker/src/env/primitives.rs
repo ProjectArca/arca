@@ -44,6 +44,56 @@ impl TypeEnv {
             params: vec![Type::Primitive(PrimitiveType::I64)],
             return_type: Box::new(Type::Primitive(PrimitiveType::I64)),
         };
+        let i64_to_f64 = FnType {
+            params: vec![Type::Primitive(PrimitiveType::I64)],
+            return_type: Box::new(Type::Primitive(PrimitiveType::F64)),
+        };
+        let i64_i64_to_void = FnType {
+            params: vec![Type::Primitive(PrimitiveType::I64), Type::Primitive(PrimitiveType::I64)],
+            return_type: Box::new(Type::Primitive(PrimitiveType::Void)),
+        };
+        let i64_f64_to_void = FnType {
+            params: vec![Type::Primitive(PrimitiveType::I64), Type::Primitive(PrimitiveType::F64)],
+            return_type: Box::new(Type::Primitive(PrimitiveType::Void)),
+        };
+        let i64_3_to_void = FnType {
+            params: vec![
+                Type::Primitive(PrimitiveType::I64),
+                Type::Primitive(PrimitiveType::I64),
+                Type::Primitive(PrimitiveType::I64),
+            ],
+            return_type: Box::new(Type::Primitive(PrimitiveType::Void)),
+        };
+        let void_to_i64 = FnType {
+            params: Vec::new(),
+            return_type: Box::new(Type::Primitive(PrimitiveType::I64)),
+        };
+        let i64_to_void = FnType {
+            params: vec![Type::Primitive(PrimitiveType::I64)],
+            return_type: Box::new(Type::Primitive(PrimitiveType::Void)),
+        };
+        // Linear scratch arena & raw memory load/store intrinsics
+        self.functions.insert("arca_lin_mark".into(), void_to_i64.clone());
+        self.functions.insert("arca_arena_mark".into(), void_to_i64.clone());
+        self.functions.insert("arca_mem_heap_ptr".into(), void_to_i64);
+        self.functions.insert("arca_lin_alloc".into(), i64_to_i64.clone());
+        self.functions.insert("arca_alloc".into(), i64_to_i64.clone());
+        self.functions.insert("arca_lin_reset".into(), i64_to_void.clone());
+        self.functions.insert("arca_arena_reset".into(), i64_to_void);
+        self.functions.insert("arca_mem_zero".into(), i64_i64_to_void.clone());
+        self.functions.insert("arca_mem_copy".into(), i64_3_to_void);
+        for name in ["arca_mem_load_u8", "arca_mem_load_u32", "arca_mem_load_i32"] {
+            self.functions.insert(name.into(), i64_to_i64.clone());
+        }
+        for name in ["arca_mem_store_u8", "arca_mem_store_u32", "arca_mem_store_i32"] {
+            self.functions.insert(name.into(), i64_i64_to_void.clone());
+        }
+        for name in ["arca_mem_load_f32", "arca_mem_load_f64"] {
+            self.functions.insert(name.into(), i64_to_f64.clone());
+        }
+        for name in ["arca_mem_store_f32", "arca_mem_store_f64"] {
+            self.functions.insert(name.into(), i64_f64_to_void.clone());
+        }
         self.functions.insert("Ok".into(), i64_to_i64.clone());
         self.functions.insert("Err".into(), i64_to_i64.clone());
 

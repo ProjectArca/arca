@@ -1,0 +1,16 @@
+=== Host & Toolchains ===
+Darwin 25.3.0 arm64
+Apple M3
+arca compiler version 0.2.0 (darwin/arm64)
+native backend target: aarch64-macos
+language capabilities: [ffi, comptime, actors, simd, allocators, throws, generics]
+rustc 1.97.1 (8bab26f4f 2026-07-14)
+binary: rustc
+commit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452
+commit-date: 2026-07-14
+host: aarch64-apple-darwin
+release: 1.97.1
+LLVM version: 22.1.6
+blood 0.0.23 (#d1b78d0b, store vintage #ce5d0f30)
+go version go1.27.3 darwin/arm64
+Apple clang version 17.0.0 (clang-1700.6.3.2)

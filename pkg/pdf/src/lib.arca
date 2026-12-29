@@ -3,31 +3,31 @@
 import { List } from "std/list"
 import { len, replace, repeat } from "std/string"
 
-export fn pdf_header(minor: i64) -> string {
+export function pdf_header(minor: i64): string {
     return `%PDF-1.${minor}`
 }
 
-fn escape_pdf_text(s: string) -> string {
-    let a = replace(s, "\\", "\\\\")
-    let b = replace(a, "(", "\\(")
+function escape_pdf_text(s: string): string {
+    const a = replace(s, "\\", "\\\\")
+    const b = replace(a, "(", "\\(")
     return replace(b, ")", "\\)")
 }
 
-fn pad10(n: i64) -> string {
-    let s = `${n}`
-    let d = 10 - len(s)
+function pad10(n: i64): string {
+    const s = `${n}`
+    const d = 10 - len(s)
     if d > 0 { return repeat("0", d) + s }
     return s
 }
 
 /// Build a complete, viewer-valid PDF 1.4 document containing text lines on a US Letter page.
-export fn build_text_pdf(lines: List<string>, font_size: i64) -> string {
-    let fs = if font_size < 6 { 12 } else { font_size }
-    let leading = fs + 4
-    let mut stream = `BT\n/F1 ${fs} Tf\n54 740 Td\n${leading} TL\n`
-    let mut i = 0
+export function build_text_pdf(lines: List<string>, font_size: i64): string {
+    const fs = if font_size < 6 { 12 } else { font_size }
+    const leading = fs + 4
+    let stream = `BT\n/F1 ${fs} Tf\n54 740 Td\n${leading} TL\n`
+    let i = 0
     while i < lines.len() {
-        let esc = escape_pdf_text(lines.get(i))
+        const esc = escape_pdf_text(lines.get(i))
         if i == 0 {
             stream = stream + `(${esc}) Tj\n`
         } else {
@@ -37,20 +37,20 @@ export fn build_text_pdf(lines: List<string>, font_size: i64) -> string {
     }
     stream = stream + "ET\n"
 
-    let obj1 = "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
-    let obj2 = "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
-    let obj3 = "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n"
-    let obj4 = "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n"
-    let obj5 = `5 0 obj\n<< /Length ${len(stream)} >>\nstream\n${stream}endstream\nendobj\n`
+    const obj1 = "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+    const obj2 = "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
+    const obj3 = "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n"
+    const obj4 = "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n"
+    const obj5 = `5 0 obj\n<< /Length ${len(stream)} >>\nstream\n${stream}endstream\nendobj\n`
 
-    let mut doc = pdf_header(4) + "\n"
-    let off1 = len(doc); doc = doc + obj1
-    let off2 = len(doc); doc = doc + obj2
-    let off3 = len(doc); doc = doc + obj3
-    let off4 = len(doc); doc = doc + obj4
-    let off5 = len(doc); doc = doc + obj5
+    let doc = pdf_header(4) + "\n"
+    const off1 = len(doc); doc = doc + obj1
+    const off2 = len(doc); doc = doc + obj2
+    const off3 = len(doc); doc = doc + obj3
+    const off4 = len(doc); doc = doc + obj4
+    const off5 = len(doc); doc = doc + obj5
 
-    let xref_pos = len(doc)
+    const xref_pos = len(doc)
     doc = doc + "xref\n0 6\n"
     doc = doc + "0000000000 65535 f \n"
     doc = doc + `${pad10(off1)} 00000 n \n`
@@ -62,8 +62,8 @@ export fn build_text_pdf(lines: List<string>, font_size: i64) -> string {
     return doc
 }
 
-export fn build_single_page_pdf(text: string) -> string {
-    let lines = List<string>.new()
+export function build_single_page_pdf(text: string): string {
+    const lines = List<string>.new()
     lines.push(text)
     return build_text_pdf(lines, 12)
 }

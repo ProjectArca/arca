@@ -32,7 +32,7 @@ export struct Router {
     routes: List<RouteEntry>
 }
 
-export fn reason_phrase(status: i64) -> string {
+export function reason_phrase(status: i64): string {
     if status == 100 { return "Continue" }
     if status == 101 { return "Switching Protocols" }
     if status == 200 { return "OK" }
@@ -59,54 +59,54 @@ export fn reason_phrase(status: i64) -> string {
     return "Unknown"
 }
 
-export fn status_is_ok(status: i64) -> bool { return status >= 200 && status < 300 }
-export fn status_is_error(status: i64) -> bool { return status >= 400 }
+export function status_is_ok(status: i64): bool { return status >= 200 && status < 300 }
+export function status_is_error(status: i64): bool { return status >= 400 }
 
-export fn text_response(status: i64, body: string) -> string {
+export function text_response(status: i64, body: string): string {
     return `HTTP/1.1 ${status} ${reason_phrase(status)}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${len(body)}\r\n\r\n${body}`
 }
 
-export fn json_response(status: i64, json_body: string) -> string {
+export function json_response(status: i64, json_body: string): string {
     return `HTTP/1.1 ${status} ${reason_phrase(status)}\r\nContent-Type: application/json\r\nContent-Length: ${len(json_body)}\r\n\r\n${json_body}`
 }
 
-export fn cors_headers(origin: string) -> string {
-    let o = if len(origin) > 0 { origin } else { "*" }
+export function cors_headers(origin: string): string {
+    const o = if len(origin) > 0 { origin } else { "*" }
     return `Access-Control-Allow-Origin: ${o}\r\nAccess-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\n`
 }
 
-export fn json_response_cors(status: i64, json_body: string, origin: string) -> string {
+export function json_response_cors(status: i64, json_body: string, origin: string): string {
     return `HTTP/1.1 ${status} ${reason_phrase(status)}\r\nContent-Type: application/json\r\n${cors_headers(origin)}Content-Length: ${len(json_body)}\r\n\r\n${json_body}`
 }
 
-export fn build_request(method: string, host: string, path: string, body: string, content_type: string) -> string {
-    let mut out = `${method} ${path} HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n`
+export function build_request(method: string, host: string, path: string, body: string, content_type: string): string {
+    let out = `${method} ${path} HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n`
     if len(body) > 0 {
-        let ct = if len(content_type) > 0 { content_type } else { "text/plain" }
+        const ct = if len(content_type) > 0 { content_type } else { "text/plain" }
         out = out + `Content-Type: ${ct}\r\nContent-Length: ${len(body)}\r\n`
     }
     return out + `\r\n${body}`
 }
 
-fn to_hex_lower(val: i64) -> string {
+function to_hex_lower(val: i64): string {
     if val == 0 { return "0" }
-    let digits = "0123456789abcdef"
-    let mut v = val
-    let mut out = ""
+    const digits = "0123456789abcdef"
+    let v = val
+    let out = ""
     while v > 0 {
-        let d = v & 15
+        const d = v & 15
         out = sub(digits, d, d + 1) + out
         v = v >> 4
     }
     return out
 }
 
-fn parse_hex_int(s: string) -> i64 {
-    let b = ByteBuf.from_str(lower(trim(s)))
-    let mut acc = 0
-    let mut i = 0
+function parse_hex_int(s: string): i64 {
+    const b = ByteBuf.from_str(lower(trim(s)))
+    let acc = 0
+    let i = 0
     while i < b.len() {
-        let c = b.at(i) & 255
+        const c = b.at(i) & 255
         if c >= 48 && c <= 57 { acc = acc * 16 + (c - 48) }
         else if c >= 97 && c <= 102 { acc = acc * 16 + (c - 87) }
         else { break }
@@ -116,14 +116,14 @@ fn parse_hex_int(s: string) -> i64 {
 }
 
 /// Encode body using HTTP/1.1 `Transfer-Encoding: chunked`.
-export fn encode_chunked(body: string, chunk_size: i64) -> string {
-    let cs = if chunk_size < 1 { 16 } else { chunk_size }
-    let n = len(body)
-    let mut out = ""
-    let mut off = 0
+export function encode_chunked(body: string, chunk_size: i64): string {
+    const cs = if chunk_size < 1 { 16 } else { chunk_size }
+    const n = len(body)
+    let out = ""
+    let off = 0
     while off < n {
-        let end = if off + cs < n { off + cs } else { n }
-        let piece = sub(body, off, end)
+        const end = if off + cs < n { off + cs } else { n }
+        const piece = sub(body, off, end)
         out = out + `${to_hex_lower(len(piece))}\r\n${piece}\r\n`
         off = end
     }
@@ -131,17 +131,17 @@ export fn encode_chunked(body: string, chunk_size: i64) -> string {
 }
 
 /// Decode HTTP/1.1 `Transfer-Encoding: chunked` body.
-export fn decode_chunked(raw: string) -> string {
-    let n = len(raw)
-    let mut out = ""
-    let mut pos = 0
+export function decode_chunked(raw: string): string {
+    const n = len(raw)
+    let out = ""
+    let pos = 0
     while pos < n {
-        let crlf = find_from(raw, "\r\n", pos)
+        const crlf = find_from(raw, "\r\n", pos)
         if crlf < 0 { break }
-        let size_line = sub(raw, pos, crlf)
-        let semi = find(size_line, ";")
-        let clean = if semi >= 0 { sub(size_line, 0, semi) } else { size_line }
-        let sz = parse_hex_int(clean)
+        const size_line = sub(raw, pos, crlf)
+        const semi = find(size_line, ";")
+        const clean = if semi >= 0 { sub(size_line, 0, semi) } else { size_line }
+        const sz = parse_hex_int(clean)
         pos = crlf + 2
         if sz == 0 { break }
         if pos + sz > n { break }
@@ -152,13 +152,13 @@ export fn decode_chunked(raw: string) -> string {
 }
 
 /// Parse `Cookie:` header string (`a=1; b=2`) into a `Dict<string>`.
-export fn parse_cookies(header_val: string) -> Dict<string> {
+export function parse_cookies(header_val: string): Dict<string> {
     let out = Dict<string>.new()
-    let n = split_count(header_val, ";")
-    let mut i = 0
+    const n = split_count(header_val, ";")
+    let i = 0
     while i < n {
-        let part = trim(split(header_val, ";", i))
-        let eq = find(part, "=")
+        const part = trim(split(header_val, ";", i))
+        const eq = find(part, "=")
         if eq > 0 {
             out.set(trim(sub(part, 0, eq)), trim(sub(part, eq + 1, len(part))))
         }
@@ -167,16 +167,16 @@ export fn parse_cookies(header_val: string) -> Dict<string> {
     return out
 }
 
-export fn route_matches(pattern: string, path: string) -> bool {
+export function route_matches(pattern: string, path: string): bool {
     if pattern == path { return true }
-    let p_count = split_count(pattern, "/")
-    let t_count = split_count(path, "/")
-    let mut i = 0
+    const p_count = split_count(pattern, "/")
+    const t_count = split_count(path, "/")
+    let i = 0
     while i < p_count {
-        let ps = split(pattern, "/", i)
+        const ps = split(pattern, "/", i)
         if ps == "*" { return true }
         if i >= t_count { return false }
-        let ts = split(path, "/", i)
+        const ts = split(path, "/", i)
         if starts_with(ps, ":") {
             if len(ts) == 0 { return false }
         } else if ps != ts {
@@ -187,11 +187,11 @@ export fn route_matches(pattern: string, path: string) -> bool {
     return p_count == t_count
 }
 
-export fn route_param(pattern: string, path: string, param_name: string) -> string {
-    let needle = `:${param_name}`
-    let p_count = split_count(pattern, "/")
-    let t_count = split_count(path, "/")
-    let mut i = 0
+export function route_param(pattern: string, path: string, param_name: string): string {
+    const needle = `:${param_name}`
+    const p_count = split_count(pattern, "/")
+    const t_count = split_count(path, "/")
+    let i = 0
     while i < p_count && i < t_count {
         if split(pattern, "/", i) == needle {
             return split(path, "/", i)
@@ -201,18 +201,18 @@ export fn route_param(pattern: string, path: string, param_name: string) -> stri
     return ""
 }
 
-export fn router_new() -> Router {
+export function router_new(): Router {
     return Router { routes: List<RouteEntry>.new() }
 }
 
-export fn router_add(r: Router, method: string, pattern: string, handler_id: string) {
+export function router_add(r: Router, method: string, pattern: string, handler_id: string) {
     r.routes.push(RouteEntry { method: method, pattern: pattern, handler_id: handler_id })
 }
 
-export fn router_dispatch(r: Router, method: string, path: string) -> string {
-    let mut i = 0
+export function router_dispatch(r: Router, method: string, path: string): string {
+    let i = 0
     while i < r.routes.len() {
-        let rt = r.routes.get(i)
+        const rt = r.routes.get(i)
         if (rt.method == "*" || rt.method == method) && route_matches(rt.pattern, path) {
             return rt.handler_id
         }
@@ -221,15 +221,15 @@ export fn router_dispatch(r: Router, method: string, path: string) -> string {
     return ""
 }
 
-export fn parse_query(qs: string) -> Dict<string> {
+export function parse_query(qs: string): Dict<string> {
     let out = Dict<string>.new()
-    let s = if starts_with(qs, "?") { sub(qs, 1, len(qs)) } else { qs }
+    const s = if starts_with(qs, "?") { sub(qs, 1, len(qs)) } else { qs }
     if len(s) == 0 { return out }
-    let n = split_count(s, "&")
-    let mut i = 0
+    const n = split_count(s, "&")
+    let i = 0
     while i < n {
-        let pair = split(s, "&", i)
-        let eq = find(pair, "=")
+        const pair = split(s, "&", i)
+        const eq = find(pair, "=")
         if eq > 0 { out.set(sub(pair, 0, eq), sub(pair, eq + 1, len(pair))) }
         else if len(pair) > 0 { out.set(pair, "") }
         i = i + 1
@@ -237,29 +237,29 @@ export fn parse_query(qs: string) -> Dict<string> {
     return out
 }
 
-export fn parse_request(raw: string) -> HttpRequest {
-    let headers = Dict<string>.new()
-    let sep = find(raw, "\r\n\r\n")
-    let head = if sep >= 0 { sub(raw, 0, sep) } else { raw }
-    let body = if sep >= 0 { sub(raw, sep + 4, len(raw)) } else { "" }
-    let line0 = split(head, "\r\n", 0)
-    let method = split(line0, " ", 0)
-    let target = split(line0, " ", 1)
-    let version = split(line0, " ", 2)
-    let qpos = find(target, "?")
-    let path = if qpos >= 0 { sub(target, 0, qpos) } else { target }
-    let query = if qpos >= 0 { sub(target, qpos + 1, len(target)) } else { "" }
-    let lc = split_count(head, "\r\n")
-    let mut i = 1
+export function parse_request(raw: string): HttpRequest {
+    const headers = Dict<string>.new()
+    const sep = find(raw, "\r\n\r\n")
+    const head = if sep >= 0 { sub(raw, 0, sep) } else { raw }
+    const body = if sep >= 0 { sub(raw, sep + 4, len(raw)) } else { "" }
+    const line0 = split(head, "\r\n", 0)
+    const method = split(line0, " ", 0)
+    const target = split(line0, " ", 1)
+    const version = split(line0, " ", 2)
+    const qpos = find(target, "?")
+    const path = if qpos >= 0 { sub(target, 0, qpos) } else { target }
+    const query = if qpos >= 0 { sub(target, qpos + 1, len(target)) } else { "" }
+    const lc = split_count(head, "\r\n")
+    let i = 1
     while i < lc {
-        let ln = split(head, "\r\n", i)
-        let colon = find(ln, ":")
+        const ln = split(head, "\r\n", i)
+        const colon = find(ln, ":")
         if colon > 0 {
             headers.set(lower(trim(sub(ln, 0, colon))), trim(sub(ln, colon + 1, len(ln))))
         }
         i = i + 1
     }
-    let final_body = if headers.has("transfer-encoding") && lower(headers.get("transfer-encoding")) == "chunked" {
+    const final_body = if headers.has("transfer-encoding") && lower(headers.get("transfer-encoding")) == "chunked" {
         decode_chunked(body)
     } else {
         body
@@ -267,21 +267,21 @@ export fn parse_request(raw: string) -> HttpRequest {
     return HttpRequest { method: method, path: path, query: query, version: version, headers: headers, body: final_body }
 }
 
-export fn parse_response(raw: string) -> HttpResponse {
-    let headers = Dict<string>.new()
-    let sep = find(raw, "\r\n\r\n")
-    let head = if sep >= 0 { sub(raw, 0, sep) } else { raw }
-    let body = if sep >= 0 { sub(raw, sep + 4, len(raw)) } else { "" }
-    let line0 = split(head, "\r\n", 0)
-    let status = parse_i64(split(line0, " ", 1))
-    let sp1 = find(line0, " ")
-    let sp2 = if sp1 >= 0 { find_from(line0, " ", sp1 + 1) } else { -1 }
-    let reason = if sp2 >= 0 { sub(line0, sp2 + 1, len(line0)) } else { reason_phrase(status) }
-    let lc = split_count(head, "\r\n")
-    let mut i = 1
+export function parse_response(raw: string): HttpResponse {
+    const headers = Dict<string>.new()
+    const sep = find(raw, "\r\n\r\n")
+    const head = if sep >= 0 { sub(raw, 0, sep) } else { raw }
+    const body = if sep >= 0 { sub(raw, sep + 4, len(raw)) } else { "" }
+    const line0 = split(head, "\r\n", 0)
+    const status = parse_i64(split(line0, " ", 1))
+    const sp1 = find(line0, " ")
+    const sp2 = if sp1 >= 0 { find_from(line0, " ", sp1 + 1) } else { -1 }
+    const reason = if sp2 >= 0 { sub(line0, sp2 + 1, len(line0)) } else { reason_phrase(status) }
+    const lc = split_count(head, "\r\n")
+    let i = 1
     while i < lc {
-        let ln = split(head, "\r\n", i)
-        let colon = find(ln, ":")
+        const ln = split(head, "\r\n", i)
+        const colon = find(ln, ":")
         if colon > 0 {
             headers.set(lower(trim(sub(ln, 0, colon))), trim(sub(ln, colon + 1, len(ln))))
         }
@@ -291,7 +291,7 @@ export fn parse_response(raw: string) -> HttpResponse {
 }
 
 /// If `req` is a valid WebSocket upgrade request, return the HTTP 101 response; else `""`.
-export fn maybe_ws_upgrade(req: HttpRequest) -> string {
+export function maybe_ws_upgrade(req: HttpRequest): string {
     if !req.headers.has("upgrade") || !req.headers.has("sec-websocket-key") {
         return ""
     }

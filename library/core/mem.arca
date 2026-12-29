@@ -3,10 +3,10 @@
 struct Mem {}
 
 extend Mem {
-  fn alloc(size: i64) -> c_void_ptr {
+  function alloc(size: i64): c_void_ptr {
     0
   }
 
-  fn free(ptr: c_void_ptr) {
+  function free(ptr: c_void_ptr) {
   }
 }

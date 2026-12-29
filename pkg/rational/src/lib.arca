@@ -6,16 +6,16 @@ export struct Rational {
     den: i64
 }
 
-export fn abs_i64(x: i64) -> i64 {
+export function abs_i64(x: i64): i64 {
     if x < 0 { return -x }
     return x
 }
 
-export fn gcd(a: i64, b: i64) -> i64 {
-    let mut x = abs_i64(a)
-    let mut y = abs_i64(b)
+export function gcd(a: i64, b: i64): i64 {
+    let x = abs_i64(a)
+    let y = abs_i64(b)
     while y != 0 {
-        let t = x % y
+        const t = x % y
         x = y
         y = t
     }
@@ -23,57 +23,57 @@ export fn gcd(a: i64, b: i64) -> i64 {
     return x
 }
 
-export fn lcm(a: i64, b: i64) -> i64 {
+export function lcm(a: i64, b: i64): i64 {
     if a == 0 || b == 0 { return 0 }
     return abs_i64(a / gcd(a, b) * b)
 }
 
-export fn rat_new(num: i64, den: i64) -> Rational {
+export function rat_new(num: i64, den: i64): Rational {
     if den == 0 {
         return Rational { num: 0, den: 1 }
     }
-    let mut n = num
-    let mut d = den
+    let n = num
+    let d = den
     if d < 0 {
         n = -n
         d = -d
     }
-    let g = gcd(n, d)
+    const g = gcd(n, d)
     return Rational { num: n / g, den: d / g }
 }
 
-export fn rat_add(a: Rational, b: Rational) -> Rational {
+export function rat_add(a: Rational, b: Rational): Rational {
     return rat_new(a.num * b.den + b.num * a.den, a.den * b.den)
 }
 
-export fn rat_sub(a: Rational, b: Rational) -> Rational {
+export function rat_sub(a: Rational, b: Rational): Rational {
     return rat_new(a.num * b.den - b.num * a.den, a.den * b.den)
 }
 
-export fn rat_mul(a: Rational, b: Rational) -> Rational {
+export function rat_mul(a: Rational, b: Rational): Rational {
     return rat_new(a.num * b.num, a.den * b.den)
 }
 
-export fn rat_div(a: Rational, b: Rational) -> Rational ! string {
+export function rat_div(a: Rational, b: Rational): Rational ! string {
     if b.num == 0 {
         return fail("rational division by zero")
     }
     return rat_new(a.num * b.den, a.den * b.num)
 }
 
-export fn rat_cmp(a: Rational, b: Rational) -> i64 {
-    let lhs = a.num * b.den
-    let rhs = b.num * a.den
+export function rat_cmp(a: Rational, b: Rational): i64 {
+    const lhs = a.num * b.den
+    const rhs = b.num * a.den
     if lhs < rhs { return -1 }
     if lhs > rhs { return 1 }
     return 0
 }
 
-export fn rat_to_f64(r: Rational) -> f64 {
+export function rat_to_f64(r: Rational): f64 {
     return to_f64(r.num) / to_f64(r.den)
 }
 
-export fn format_frac(num: i64, den: i64) -> string {
-    let r = rat_new(num, den)
+export function format_frac(num: i64, den: i64): string {
+    const r = rat_new(num, den)
     return `${r.num}/${r.den}`
 }

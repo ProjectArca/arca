@@ -8,23 +8,23 @@ import { Dict } from "std/dict"
 import { len, sub, find, find_from, split, split_count, trim, upper, starts_with, ends_with, replace } from "std/string"
 
 // --- SQLite 3 On-Disk Binary Format Primitives ---
-export fn page_offset(page_no: i64, page_size: i64) -> i64 {
+export function page_offset(page_no: i64, page_size: i64): i64 {
     return (page_no - 1) * page_size
 }
 
-export fn is_sqlite_header(buf: ByteBuf) -> bool {
+export function is_sqlite_header(buf: ByteBuf): bool {
     if buf.len() < 16 { return false }
     return buf.slice(0, 15).to_str() == "SQLite format 3" && buf.at(15) == 0
 }
 
-export fn read_page_size(buf: ByteBuf) -> i64 {
+export function read_page_size(buf: ByteBuf): i64 {
     if !is_sqlite_header(buf) || buf.len() < 18 { return 0 }
-    let raw = ((buf.at(16) & 255) << 8) | (buf.at(17) & 255)
+    const raw = ((buf.at(16) & 255) << 8) | (buf.at(17) & 255)
     if raw == 1 { return 65536 }
     return raw
 }
 
-export fn read_db_page_count(buf: ByteBuf) -> i64 {
+export function read_db_page_count(buf: ByteBuf): i64 {
     if !is_sqlite_header(buf) || buf.len() < 32 { return 0 }
     return ((buf.at(28) & 255) << 24)
         | ((buf.at(29) & 255) << 16)
@@ -32,13 +32,13 @@ export fn read_db_page_count(buf: ByteBuf) -> i64 {
         | (buf.at(31) & 255)
 }
 
-export fn build_header(page_size: i64, page_count: i64) -> ByteBuf {
-    let hdr = ByteBuf.alloc_zero(100)
-    let magic = ByteBuf.from_str("SQLite format 3")
-    let mut i = 0
+export function build_header(page_size: i64, page_count: i64): ByteBuf {
+    const hdr = ByteBuf.alloc_zero(100)
+    const magic = ByteBuf.from_str("SQLite format 3")
+    let i = 0
     while i < 15 { hdr.set_u8(i, magic.at(i)); i = i + 1 }
     hdr.set_u8(15, 0)
-    let ps_raw = if page_size == 65536 { 1 } else { page_size }
+    const ps_raw = if page_size == 65536 { 1 } else { page_size }
     hdr.set_u8(16, (ps_raw >> 8) & 255)
     hdr.set_u8(17, ps_raw & 255)
     hdr.set_u8(18, 1); hdr.set_u8(19, 1)
@@ -51,26 +51,26 @@ export fn build_header(page_size: i64, page_count: i64) -> ByteBuf {
     return hdr
 }
 
-export fn write_varint(out: ByteBuf, val: i64) {
+export function write_varint(out: ByteBuf, val: i64) {
     if val < 128 { out.write_u8(val); return }
-    let tmp = ByteBuf.new()
-    let mut v = val
+    const tmp = ByteBuf.new()
+    let v = val
     tmp.write_u8(v & 127)
     v = v >> 7
     while v > 0 {
         tmp.write_u8((v & 127) | 128)
         v = v >> 7
     }
-    let mut i = tmp.len() - 1
+    let i = tmp.len() - 1
     while i >= 0 { out.write_u8(tmp.at(i)); i = i - 1 }
 }
 
-export fn read_varint(buf: ByteBuf, start: i64) -> i64 {
-    let mut res = 0
-    let mut i = start
-    let mut steps = 0
+export function read_varint(buf: ByteBuf, start: i64): i64 {
+    let res = 0
+    let i = start
+    let steps = 0
     while i < buf.len() && steps < 8 {
-        let b = buf.at(i) & 255
+        const b = buf.at(i) & 255
         res = (res << 7) | (b & 127)
         if (b & 128) == 0 { return res }
         i = i + 1
@@ -79,8 +79,8 @@ export fn read_varint(buf: ByteBuf, start: i64) -> i64 {
     return res
 }
 
-export fn new_leaf_table_page(page_size: i64) -> ByteBuf {
-    let pg = ByteBuf.alloc_zero(page_size)
+export function new_leaf_table_page(page_size: i64): ByteBuf {
+    const pg = ByteBuf.alloc_zero(page_size)
     pg.set_u8(0, 13)
     pg.set_u8(5, (page_size >> 8) & 255)
     pg.set_u8(6, page_size & 255)
@@ -100,7 +100,7 @@ export struct Database {
     changes: i64
 }
 
-export fn db_new() -> Database {
+export function db_new(): Database {
     return Database {
         tables: Dict<Table>.new(),
         wal: "",
@@ -108,17 +108,17 @@ export fn db_new() -> Database {
     }
 }
 
-fn unquote_sql(s: string) -> string {
-    let t = trim(s)
+function unquote_sql(s: string): string {
+    const t = trim(s)
     if len(t) >= 2 && starts_with(t, "'") && ends_with(t, "'") {
         return replace(sub(t, 1, len(t) - 1), "''", "'")
     }
     return t
 }
 
-fn col_index(tbl: Table, col_name: string) -> i64 {
-    let target = trim(col_name)
-    let mut i = 0
+function col_index(tbl: Table, col_name: string): i64 {
+    const target = trim(col_name)
+    let i = 0
     while i < tbl.cols.len() {
         if tbl.cols.get(i) == target { return i }
         i = i + 1
@@ -126,28 +126,28 @@ fn col_index(tbl: Table, col_name: string) -> i64 {
     return -1
 }
 
-export fn row_col(row_encoded: string, col_idx: i64) -> string {
+export function row_col(row_encoded: string, col_idx: i64): string {
     if col_idx < 0 { return "" }
     return split(row_encoded, "\x1f", col_idx)
 }
 
-fn wal_append(db: Database, stmt: string) {
-    let chk = crc32(ByteBuf.from_str(stmt)) & 4294967295
+function wal_append(db: Database, stmt: string) {
+    const chk = crc32(ByteBuf.from_str(stmt)) & 4294967295
     db.wal = db.wal + `${chk}|${stmt}\n`
 }
 
 /// Replay a CRC32-verified WAL log into a fresh Database (corrupted lines are skipped).
-export fn db_replay_wal(wal_text: string) -> Database {
-    let db = db_new()
-    let n = split_count(wal_text, "\n")
-    let mut i = 0
+export function db_replay_wal(wal_text: string): Database {
+    const db = db_new()
+    const n = split_count(wal_text, "\n")
+    let i = 0
     while i < n {
-        let line = trim(split(wal_text, "\n", i))
-        let pipe = find(line, "|")
+        const line = trim(split(wal_text, "\n", i))
+        const pipe = find(line, "|")
         if pipe > 0 {
-            let stored = sub(line, 0, pipe)
-            let stmt = sub(line, pipe + 1, len(line))
-            let actual = `${crc32(ByteBuf.from_str(stmt)) & 4294967295}`
+            const stored = sub(line, 0, pipe)
+            const stmt = sub(line, pipe + 1, len(line))
+            const actual = `${crc32(ByteBuf.from_str(stmt)) & 4294967295}`
             if stored == actual {
                 db_exec(db, stmt)
             }
@@ -158,24 +158,24 @@ export fn db_replay_wal(wal_text: string) -> Database {
 }
 
 /// Execute a DDL/DML SQL statement (`CREATE TABLE`, `INSERT INTO`, `DELETE FROM`, `DROP TABLE`).
-export fn db_exec(db: Database, raw_sql: string) -> bool {
-    let mut sql = trim(raw_sql)
+export function db_exec(db: Database, raw_sql: string): bool {
+    let sql = trim(raw_sql)
     if ends_with(sql, ";") { sql = trim(sub(sql, 0, len(sql) - 1)) }
-    let up = upper(sql)
+    const up = upper(sql)
 
     if starts_with(up, "CREATE TABLE ") {
-        let rest = trim(sub(sql, 13, len(sql)))
-        let lp = find(rest, "(")
-        let rp = find(rest, ")")
+        const rest = trim(sub(sql, 13, len(sql)))
+        const lp = find(rest, "(")
+        const rp = find(rest, ")")
         if lp <= 0 || rp <= lp { return false }
-        let tname = trim(sub(rest, 0, lp))
-        let col_part = sub(rest, lp + 1, rp)
-        let cols = List<string>.new()
-        let cn = split_count(col_part, ",")
-        let mut i = 0
+        const tname = trim(sub(rest, 0, lp))
+        const col_part = sub(rest, lp + 1, rp)
+        const cols = List<string>.new()
+        const cn = split_count(col_part, ",")
+        let i = 0
         while i < cn {
-            let cdef = trim(split(col_part, ",", i))
-            let cname = trim(split(cdef, " ", 0))
+            const cdef = trim(split(col_part, ",", i))
+            const cname = trim(split(cdef, " ", 0))
             if len(cname) > 0 { cols.push(cname) }
             i = i + 1
         }
@@ -185,35 +185,35 @@ export fn db_exec(db: Database, raw_sql: string) -> bool {
     }
 
     if starts_with(up, "DROP TABLE ") {
-        let tname = trim(sub(sql, 11, len(sql)))
-        let removed = db.tables.remove(tname)
+        const tname = trim(sub(sql, 11, len(sql)))
+        const removed = db.tables.remove(tname)
         if removed { wal_append(db, sql) }
         return removed
     }
 
     if starts_with(up, "INSERT INTO ") {
-        let rest = trim(sub(sql, 12, len(sql)))
-        let lp = find(rest, "(")
-        let rp = find_from(rest, ")", lp + 1)
-        let vpos = find(upper(rest), "VALUES")
+        const rest = trim(sub(sql, 12, len(sql)))
+        const lp = find(rest, "(")
+        const rp = find_from(rest, ")", lp + 1)
+        const vpos = find(upper(rest), "VALUES")
         if lp <= 0 || rp <= lp || vpos < 0 { return false }
-        let tname = trim(sub(rest, 0, lp))
+        const tname = trim(sub(rest, 0, lp))
         if !db.tables.has(tname) { return false }
-        let tbl = db.tables.get(tname)
-        let cols_raw = sub(rest, lp + 1, rp)
-        let vlp = find_from(rest, "(", vpos)
-        let vrp = find_from(rest, ")", vlp + 1)
+        const tbl = db.tables.get(tname)
+        const cols_raw = sub(rest, lp + 1, rp)
+        const vlp = find_from(rest, "(", vpos)
+        const vrp = find_from(rest, ")", vlp + 1)
         if vlp < 0 || vrp <= vlp { return false }
-        let vals_raw = sub(rest, vlp + 1, vrp)
-        let mut encoded = ""
-        let tcn = tbl.cols.len()
-        let icn = split_count(cols_raw, ",")
-        let mut ti = 0
+        const vals_raw = sub(rest, vlp + 1, vrp)
+        let encoded = ""
+        const tcn = tbl.cols.len()
+        const icn = split_count(cols_raw, ",")
+        let ti = 0
         while ti < tcn {
             if ti > 0 { encoded = encoded + "\x1f" }
-            let tcol = tbl.cols.get(ti)
-            let mut found_val = ""
-            let mut j = 0
+            const tcol = tbl.cols.get(ti)
+            let found_val = ""
+            let j = 0
             while j < icn {
                 if trim(split(cols_raw, ",", j)) == tcol {
                     found_val = unquote_sql(split(vals_raw, ",", j))
@@ -231,11 +231,11 @@ export fn db_exec(db: Database, raw_sql: string) -> bool {
     }
 
     if starts_with(up, "DELETE FROM ") {
-        let rest = trim(sub(sql, 12, len(sql)))
-        let wpos = find(upper(rest), " WHERE ")
-        let tname = if wpos >= 0 { trim(sub(rest, 0, wpos)) } else { trim(rest) }
+        const rest = trim(sub(sql, 12, len(sql)))
+        const wpos = find(upper(rest), " WHERE ")
+        const tname = if wpos >= 0 { trim(sub(rest, 0, wpos)) } else { trim(rest) }
         if !db.tables.has(tname) { return false }
-        let tbl = db.tables.get(tname)
+        const tbl = db.tables.get(tname)
         if wpos < 0 {
             let del_n = tbl.rows.len()
             tbl.rows.clear()
@@ -243,16 +243,16 @@ export fn db_exec(db: Database, raw_sql: string) -> bool {
             wal_append(db, sql)
             return true
         }
-        let cond = trim(sub(rest, wpos + 7, len(rest)))
-        let eq = find(cond, "=")
+        const cond = trim(sub(rest, wpos + 7, len(rest)))
+        const eq = find(cond, "=")
         if eq <= 0 { return false }
-        let wcol_idx = col_index(tbl, sub(cond, 0, eq))
-        let wval = unquote_sql(sub(cond, eq + 1, len(cond)))
-        let kept = List<string>.new()
-        let mut i = 0
-        let mut del_n = 0
+        const wcol_idx = col_index(tbl, sub(cond, 0, eq))
+        const wval = unquote_sql(sub(cond, eq + 1, len(cond)))
+        const kept = List<string>.new()
+        let i = 0
+        let del_n = 0
         while i < tbl.rows.len() {
-            let r = tbl.rows.get(i)
+            const r = tbl.rows.get(i)
             if wcol_idx >= 0 && row_col(r, wcol_idx) == wval {
                 del_n = del_n + 1
             } else {
@@ -269,31 +269,31 @@ export fn db_exec(db: Database, raw_sql: string) -> bool {
 }
 
 /// Execute `SELECT * FROM <table> [WHERE col = val]`, returning encoded rows (`row_col(row, idx)`).
-export fn db_query(db: Database, raw_sql: string) -> List<string> {
-    let out = List<string>.new()
-    let mut sql = trim(raw_sql)
+export function db_query(db: Database, raw_sql: string): List<string> {
+    const out = List<string>.new()
+    let sql = trim(raw_sql)
     if ends_with(sql, ";") { sql = trim(sub(sql, 0, len(sql) - 1)) }
-    let up = upper(sql)
-    let fpos = find(up, " FROM ")
+    const up = upper(sql)
+    const fpos = find(up, " FROM ")
     if fpos < 0 { return out }
-    let rest = trim(sub(sql, fpos + 6, len(sql)))
-    let wpos = find(upper(rest), " WHERE ")
-    let tname = if wpos >= 0 { trim(sub(rest, 0, wpos)) } else { trim(rest) }
+    const rest = trim(sub(sql, fpos + 6, len(sql)))
+    const wpos = find(upper(rest), " WHERE ")
+    const tname = if wpos >= 0 { trim(sub(rest, 0, wpos)) } else { trim(rest) }
     if !db.tables.has(tname) { return out }
-    let tbl = db.tables.get(tname)
+    const tbl = db.tables.get(tname)
     if wpos < 0 {
-        let mut i = 0
+        let i = 0
         while i < tbl.rows.len() { out.push(tbl.rows.get(i)); i = i + 1 }
         return out
     }
-    let cond = trim(sub(rest, wpos + 7, len(rest)))
-    let eq = find(cond, "=")
+    const cond = trim(sub(rest, wpos + 7, len(rest)))
+    const eq = find(cond, "=")
     if eq <= 0 { return out }
-    let wcol_idx = col_index(tbl, sub(cond, 0, eq))
-    let wval = unquote_sql(sub(cond, eq + 1, len(cond)))
-    let mut i = 0
+    const wcol_idx = col_index(tbl, sub(cond, 0, eq))
+    const wval = unquote_sql(sub(cond, eq + 1, len(cond)))
+    let i = 0
     while i < tbl.rows.len() {
-        let r = tbl.rows.get(i)
+        const r = tbl.rows.get(i)
         if wcol_idx >= 0 && row_col(r, wcol_idx) == wval {
             out.push(r)
         }

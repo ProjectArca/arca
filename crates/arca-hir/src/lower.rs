@@ -335,6 +335,18 @@ impl Lowerer {
             Expr::Call { callee, type_args, args, arg_names, .. } => {
                 let callee_hir = self.lower_expr(callee);
                 let args_hir: Vec<HirExpr> = args.iter().map(|a| self.lower_expr(a)).collect();
+                if let HirExpr::Member { ref object, ref property, .. } = callee_hir {
+                    if matches!(object.as_ref(), HirExpr::VarRef(n) if n == "console")
+                        && property == "log"
+                    {
+                        return HirExpr::Call {
+                            callee: Box::new(HirExpr::VarRef("println".into())),
+                            type_args: vec![],
+                            args: args_hir,
+                            arg_names: vec![],
+                        };
+                    }
+                }
                 if let HirExpr::VarRef(ref name) = callee_hir {
                     if name == "borrow" && args_hir.len() == 1 {
                         return HirExpr::Borrow(Box::new(args_hir[0].clone()));

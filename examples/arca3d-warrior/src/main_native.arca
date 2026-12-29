@@ -20,38 +20,38 @@ import {
     pose_tpose, pose_idle, pose_walk, pose_warcry
 } from "./warrior_app"
 
-fn pose_label(p: i64) -> string {
+function pose_label(p: i64): string {
     if p == pose_idle()   { return "HERO BATTLE IDLE" }
     if p == pose_walk()   { return "WARRIOR MARCH" }
     if p == pose_warcry() { return "RUNE WARCRY!" }
     return "T-POSE (TURNAROUND)"
 }
 
-fn main() -> i32 {
+function main(): i32 {
     if !native_metal_available() {
         println("[arca3d-warrior] Metal GPU not available on this host.")
         return 1
     }
 
-    let mut headless = false
-    let ac = arg_count()
-    let mut ai = 1
+    let headless = false
+    const ac = arg_count()
+    let ai = 1
     while ai < ac {
         if eq(args(ai), "--headless") { headless = true }
         ai = ai + 1
     }
 
-    let vp = viewport_open("Arca3D — Norse Rune-Horn Warrior (Realistic PBR + T-Pose)", 1280, 720, headless)
+    const vp = viewport_open("Arca3D — Norse Rune-Horn Warrior (Realistic PBR + T-Pose)", 1280, 720, headless)
     if vp.handle <= 0 {
         println("[arca3d-warrior] Failed to open Metal viewport.")
         return 1
     }
 
-    let app = warrior_create(viewport_width(vp), viewport_height(vp), 1)
-    let mut last_t = viewport_time_sec()
-    let mut fps_smooth = 60.0
-    let mut frames = 0
-    let mut running = true
+    const app = warrior_create(viewport_width(vp), viewport_height(vp), 1)
+    let last_t = viewport_time_sec()
+    let fps_smooth = 60.0
+    let frames = 0
+    let running = true
 
     while running {
         if !headless {
@@ -59,22 +59,22 @@ fn main() -> i32 {
             if input_key_pressed(app.eng.input, key_esc()) { running = false }
         }
 
-        let now_t = viewport_time_sec()
-        let raw_dt = if headless { 1.0 / 30.0 } else { now_t - last_t }
+        const now_t = viewport_time_sec()
+        const raw_dt = if headless { 1.0 / 30.0 } else { now_t - last_t }
         last_t = now_t
-        let dt = f_clamp(raw_dt, 0.001, 0.05)
+        const dt = f_clamp(raw_dt, 0.001, 0.05)
         fps_smooth = fps_smooth * 0.90 + (1.0 / dt) * 0.10
 
         camera_resize(app.eng.camera, viewport_width(vp), viewport_height(vp))
-        let cmd_ptr = warrior_step(app, dt)
+        const cmd_ptr = warrior_step(app, dt)
 
         if !headless && input_key_pressed(app.eng.input, key_e()) {
-            let glb = warrior_export_mesh(app, 2)
-            let ok = viewport_write_bytes("/tmp/warrior_cuirass.glb", glb)
+            const glb = warrior_export_mesh(app, 2)
+            const ok = viewport_write_bytes("/tmp/warrior_cuirass.glb", glb)
             if ok { println("[arca3d-warrior] Exported /tmp/warrior_cuirass.glb (" + to_string(glb.len) + " bytes)") }
         }
 
-        let lt_lbl = if warrior_light_mode(app) == 0 { "STUDIO PBR" } else { "DARK FORGE" }
+        const lt_lbl = if warrior_light_mode(app) == 0 { "STUDIO PBR" } else { "DARK FORGE" }
         viewport_hud_clear(vp)
         viewport_hud_rect(vp, 16.0, 16.0, 344.0, 150.0, 12.0, 0x11131AD8, 0xF59E0B77)
         viewport_hud_text(vp, "Arca3D — Norse Rune-Horn Warrior (" + lt_lbl + ")", 28.0, 26.0, 12.4, 0xF8FAFCFF)
@@ -84,35 +84,35 @@ fn main() -> i32 {
         viewport_hud_text(vp, "[1] T-Pose [2] Face [3] Armor [4] Fur Back [5] Boots", 28.0, 110.0, 10.2, 0x94A3B8FF)
         viewport_hud_text(vp, "[R] Turntable  [G] Wireframe  [E] Export .GLB", 28.0, 128.0, 10.2, 0x94A3B8FF)
 
-        let _r = viewport_render_cmdbuf(vp, cmd_ptr)
+        const _r = viewport_render_cmdbuf(vp, cmd_ptr)
         input_end_frame(app.eng.input)
         frames = frames + 1
 
         // Automated 6-view Metal GPU verification
         if headless && frames == 5 {
-            let _s1 = viewport_save_png(vp, "/tmp/warrior_tpose_front.png")
+            const _s1 = viewport_save_png(vp, "/tmp/warrior_tpose_front.png")
             warrior_set_camera_preset(app, 2)
         }
         if headless && frames == 10 {
-            let _s2 = viewport_save_png(vp, "/tmp/warrior_face_closeup.png")
+            const _s2 = viewport_save_png(vp, "/tmp/warrior_face_closeup.png")
             warrior_set_camera_preset(app, 3)
         }
         if headless && frames == 15 {
-            let _s3 = viewport_save_png(vp, "/tmp/warrior_torso_34.png")
+            const _s3 = viewport_save_png(vp, "/tmp/warrior_torso_34.png")
             warrior_set_camera_preset(app, 4)
         }
         if headless && frames == 20 {
-            let _s4 = viewport_save_png(vp, "/tmp/warrior_back_fur.png")
+            const _s4 = viewport_save_png(vp, "/tmp/warrior_back_fur.png")
             warrior_set_camera_preset(app, 5)
         }
         if headless && frames == 25 {
-            let _s5 = viewport_save_png(vp, "/tmp/warrior_boots_low.png")
+            const _s5 = viewport_save_png(vp, "/tmp/warrior_boots_low.png")
             warrior_toggle_light(app) // Dark Forge dramatic lighting for Warcry!
             warrior_set_pose(app, pose_warcry())
             warrior_set_camera_preset(app, 3)
         }
         if headless && frames >= 58 {
-            let saved = viewport_save_png(vp, "/tmp/warrior_warcry.png")
+            const saved = viewport_save_png(vp, "/tmp/warrior_warcry.png")
             println("[arca3d-warrior] 6 headless Metal renders saved (tpose/face/torso/back_fur/boots/warcry), ok=" + (if saved { "true" } else { "false" }) + ", heap_bytes=" + to_string(heap_bytes()))
             running = false
         }

@@ -20,10 +20,10 @@ pub(crate) fn hir_type_to_air_type(ann: &TypeAnnotation) -> Type {
             "u32" => Type::Primitive(PrimitiveType::U32),
             "u64" => Type::Primitive(PrimitiveType::U64),
             "f32" => Type::Primitive(PrimitiveType::F32),
-            "f64" => Type::Primitive(PrimitiveType::F64),
-            "bool" => Type::Primitive(PrimitiveType::Bool),
+            "f64" | "number" => Type::Primitive(PrimitiveType::F64),
+            "bool" | "boolean" => Type::Primitive(PrimitiveType::Bool),
             "string" => Type::Primitive(PrimitiveType::String),
-            "void" => Type::Primitive(PrimitiveType::Void),
+            "void" | "null" => Type::Primitive(PrimitiveType::Void),
             custom => Type::Struct {
                 name: custom.to_string(),
                 fields: HashMap::new(),
@@ -51,7 +51,7 @@ pub(crate) fn hir_type_to_air_type(ann: &TypeAnnotation) -> Type {
 pub(crate) fn enum_payload_slot(ann: &TypeAnnotation) -> &'static str {
     match ann {
         TypeAnnotation::Named(name) => match name.as_str() {
-            "f32" | "f64" => "f",
+            "f32" | "f64" | "number" => "f",
             "string" => "s",
             _ => "i",
         },

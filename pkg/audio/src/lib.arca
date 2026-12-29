@@ -2,34 +2,34 @@
 
 import { ByteBuf } from "std/bytes"
 
-export fn samples_for_ms(sample_rate: i64, ms: i64) -> i64 {
+export function samples_for_ms(sample_rate: i64, ms: i64): i64 {
     return (sample_rate * ms) / 1000
 }
 
-fn write_u32_le(buf: ByteBuf, v: i64) {
+function write_u32_le(buf: ByteBuf, v: i64) {
     buf.write_u8((v & 255))
     buf.write_u8(((v >> 8) & 255))
     buf.write_u8(((v >> 16) & 255))
     buf.write_u8(((v >> 24) & 255))
 }
 
-fn read_u32_le(buf: ByteBuf, off: i64) -> i64 {
+function read_u32_le(buf: ByteBuf, off: i64): i64 {
     return (buf.at(off))
         | ((buf.at(off + 1)) << 8)
         | ((buf.at(off + 2)) << 16)
         | ((buf.at(off + 3)) << 24)
 }
 
-fn read_u16_le(buf: ByteBuf, off: i64) -> i64 {
+function read_u16_le(buf: ByteBuf, off: i64): i64 {
     return (buf.at(off)) | ((buf.at(off + 1)) << 8)
 }
 
 /// Build a canonical 44-byte RIFF WAVE PCM header.
-export fn build_wav_header(sample_rate: i64, channels: i64, bits_per_sample: i64, num_samples: i64) -> ByteBuf {
-    let block_align = channels * (bits_per_sample / 8)
-    let byte_rate = sample_rate * block_align
-    let data_bytes = num_samples * block_align
-    let out = ByteBuf.new()
+export function build_wav_header(sample_rate: i64, channels: i64, bits_per_sample: i64, num_samples: i64): ByteBuf {
+    const block_align = channels * (bits_per_sample / 8)
+    const byte_rate = sample_rate * block_align
+    const data_bytes = num_samples * block_align
+    const out = ByteBuf.new()
     out.write_str("RIFF")
     write_u32_le(out, 36 + data_bytes)
     out.write_str("WAVE")
@@ -46,34 +46,34 @@ export fn build_wav_header(sample_rate: i64, channels: i64, bits_per_sample: i64
     return out
 }
 
-export fn is_wav_header(buf: ByteBuf) -> bool {
+export function is_wav_header(buf: ByteBuf): bool {
     if buf.len() < 44 { return false }
     return buf.slice(0, 4).to_str() == "RIFF" && buf.slice(8, 12).to_str() == "WAVE"
 }
 
-export fn wav_sample_rate(buf: ByteBuf) -> i64 {
+export function wav_sample_rate(buf: ByteBuf): i64 {
     if !is_wav_header(buf) { return 0 }
     return read_u32_le(buf, 24)
 }
 
-export fn wav_channels(buf: ByteBuf) -> i64 {
+export function wav_channels(buf: ByteBuf): i64 {
     if !is_wav_header(buf) { return 0 }
     return read_u16_le(buf, 22)
 }
 
-export fn wav_data_bytes(buf: ByteBuf) -> i64 {
+export function wav_data_bytes(buf: ByteBuf): i64 {
     if !is_wav_header(buf) { return 0 }
     return read_u32_le(buf, 40)
 }
 
 /// Evaluate a sine oscillator sample in `[-1.0, 1.0]`.
-export fn osc_sine(freq_hz: f64, sample_rate: f64, sample_idx: i64) -> f64 {
-    let phase = 6.283185307179586 * freq_hz * to_f64(sample_idx) / sample_rate
+export function osc_sine(freq_hz: f64, sample_rate: f64, sample_idx: i64): f64 {
+    const phase = 6.283185307179586 * freq_hz * to_f64(sample_idx) / sample_rate
     return f_sin(phase)
 }
 
 /// Evaluate a linear ADSR envelope gain in `[0.0, 1.0]`.
-export fn adsr_gain(t: f64, attack: f64, decay: f64, sustain: f64, release: f64, note_len: f64) -> f64 {
+export function adsr_gain(t: f64, attack: f64, decay: f64, sustain: f64, release: f64, note_len: f64): f64 {
     if t < 0.0 { return 0.0 }
     if t < attack {
         if attack <= 0.0 { return 1.0 }
@@ -91,7 +91,7 @@ export fn adsr_gain(t: f64, attack: f64, decay: f64, sustain: f64, release: f64,
     return 0.0
 }
 
-export fn soft_clip(sample: f64) -> f64 {
+export function soft_clip(sample: f64): f64 {
     if sample > 1.0 { return 1.0 }
     if sample < -1.0 { return -1.0 }
     return sample

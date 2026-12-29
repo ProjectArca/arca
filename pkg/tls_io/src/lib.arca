@@ -4,33 +4,33 @@ import { exists, read } from "std/fs"
 import { connect, send, recv, close } from "std/net"
 import { contains } from "std/string"
 
-export fn sni_label(host: string) -> string needs { Net } {
+export function sni_label(host: string): string needs { Net } {
     return `sni:${host}`
 }
 
-export fn load_pem_file(path: string) -> string ! string needs { Fs } {
+export function load_pem_file(path: string): string ! string needs { Fs } {
     if !exists(path) {
         return fail(`PEM file not found: ${path}`)
     }
-    let data = read(path)
+    const data = read(path)
     if !contains(data, "-----BEGIN ") {
         return fail(`invalid PEM content in ${path}`)
     }
     return data
 }
 
-export fn dial_tcp(host: string, port: i32) -> i32 needs { Net } {
+export function dial_tcp(host: string, port: i32): i32 needs { Net } {
     return connect(host, port)
 }
 
-export fn send_bytes(fd: i32, data: string) -> i32 needs { Net } {
+export function send_bytes(fd: i32, data: string): i32 needs { Net } {
     return send(fd, data)
 }
 
-export fn recv_bytes(fd: i32) -> string needs { Net } {
+export function recv_bytes(fd: i32): string needs { Net } {
     return recv(fd)
 }
 
-export fn close_socket(fd: i32) -> i32 needs { Net } {
+export function close_socket(fd: i32): i32 needs { Net } {
     return close(fd)
 }

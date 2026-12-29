@@ -16,13 +16,13 @@ export struct ByteSlice {
     len: i64
 }
 
-fn write_u16_le(ptr: i64, off: i64, v: i64) -> i64 {
+function write_u16_le(ptr: i64, off: i64, v: i64): i64 {
     store_u8_at(ptr, off + 0, v & 255)
     store_u8_at(ptr, off + 1, (v >> 8) & 255)
     return off + 2
 }
 
-fn write_u32_le(ptr: i64, off: i64, v: i64) -> i64 {
+function write_u32_le(ptr: i64, off: i64, v: i64): i64 {
     store_u8_at(ptr, off + 0, v & 255)
     store_u8_at(ptr, off + 1, (v >> 8) & 255)
     store_u8_at(ptr, off + 2, (v >> 16) & 255)
@@ -30,28 +30,28 @@ fn write_u32_le(ptr: i64, off: i64, v: i64) -> i64 {
     return off + 4
 }
 
-fn read_u32_le(ptr: i64, off: i64) -> i64 {
-    let b0 = load_u8_at(ptr, off + 0)
-    let b1 = load_u8_at(ptr, off + 1)
-    let b2 = load_u8_at(ptr, off + 2)
-    let b3 = load_u8_at(ptr, off + 3)
+function read_u32_le(ptr: i64, off: i64): i64 {
+    const b0 = load_u8_at(ptr, off + 0)
+    const b1 = load_u8_at(ptr, off + 1)
+    const b2 = load_u8_at(ptr, off + 2)
+    const b3 = load_u8_at(ptr, off + 3)
     return b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
 }
 
-fn write_f32_le(ptr: i64, off: i64, v: f64) -> i64 {
-    let bits = arca_f32_bits(v)
+function write_f32_le(ptr: i64, off: i64, v: f64): i64 {
+    const bits = arca_f32_bits(v)
     return write_u32_le(ptr, off, bits)
 }
 
-fn write_ascii_byte(ptr: i64, off: i64, ch: i64) -> i64 {
+function write_ascii_byte(ptr: i64, off: i64, ch: i64): i64 {
     store_u8_at(ptr, off, ch & 255)
     return off + 1
 }
 
 /// Write integer as ASCII decimal into linear buffer.
-fn write_ascii_int(ptr: i64, off_in: i64, val_in: i64) -> i64 {
-    let mut off = off_in
-    let mut val = val_in
+function write_ascii_int(ptr: i64, off_in: i64, val_in: i64): i64 {
+    let off = off_in
+    let val = val_in
     if val < 0 {
         off = write_ascii_byte(ptr, off, 45) // '-'
         val = -val
@@ -60,12 +60,12 @@ fn write_ascii_int(ptr: i64, off_in: i64, val_in: i64) -> i64 {
         return write_ascii_byte(ptr, off, 48) // '0'
     }
     // Extract digits in reverse into stack-like temp via division
-    let mut div = 1
+    let div = 1
     while val / div >= 10 {
         div = div * 10
     }
     while div > 0 {
-        let d = (val / div) % 10
+        const d = (val / div) % 10
         off = write_ascii_byte(ptr, off, 48 + d)
         div = div / 10
     }
@@ -73,16 +73,16 @@ fn write_ascii_int(ptr: i64, off_in: i64, val_in: i64) -> i64 {
 }
 
 /// Write fixed-point 4-decimal ASCII float into linear buffer (fast, zero-alloc, WASM-safe).
-fn write_ascii_f64(ptr: i64, off_in: i64, val_in: f64) -> i64 {
-    let mut off = off_in
-    let mut v = val_in
+function write_ascii_f64(ptr: i64, off_in: i64, val_in: f64): i64 {
+    let off = off_in
+    let v = val_in
     if v < 0.0 {
         off = write_ascii_byte(ptr, off, 45)
         v = -v
     }
-    let scaled = to_i64(v * 10000.0 + 0.5)
-    let whole = scaled / 10000
-    let frac = scaled % 10000
+    const scaled = to_i64(v * 10000.0 + 0.5)
+    const whole = scaled / 10000
+    const frac = scaled % 10000
     off = write_ascii_int(ptr, off, whole)
     off = write_ascii_byte(ptr, off, 46) // '.'
     off = write_ascii_byte(ptr, off, 48 + ((frac / 1000) % 10))
@@ -93,45 +93,45 @@ fn write_ascii_f64(ptr: i64, off_in: i64, val_in: f64) -> i64 {
 }
 
 /// Export `MeshDesc` as standard binary `.STL` (80-byte header + u32 tri_count + 50 bytes/tri).
-export fn export_mesh_stl_binary(mesh: MeshDesc) -> ByteSlice {
-    let tri_count = mesh.idx_count / 3
-    let total = 84 + tri_count * 50
-    let buf = mem_alloc(total)
+export function export_mesh_stl_binary(mesh: MeshDesc): ByteSlice {
+    const tri_count = mesh.idx_count / 3
+    const total = 84 + tri_count * 50
+    const buf = mem_alloc(total)
     mem_zero(buf, 84)
     // Header "Arca3D Binary STL"
-    let mut h = 0
+    let h = 0
     store_u8_at(buf, 0, 65); store_u8_at(buf, 1, 114); store_u8_at(buf, 2, 99); store_u8_at(buf, 3, 97)
     store_u8_at(buf, 4, 51); store_u8_at(buf, 5, 68); store_u8_at(buf, 6, 32); store_u8_at(buf, 7, 83)
     store_u8_at(buf, 8, 84); store_u8_at(buf, 9, 76)
-    let _o = write_u32_le(buf, 80, tri_count)
+    const _o = write_u32_le(buf, 80, tri_count)
 
-    let mut off = 84
-    let mut t = 0
+    let off = 84
+    let t = 0
     while t < tri_count {
-        let i0 = load_u32_at(mesh.idx_ptr, t * 3 + 0)
-        let i1 = load_u32_at(mesh.idx_ptr, t * 3 + 1)
-        let i2 = load_u32_at(mesh.idx_ptr, t * 3 + 2)
-        let ax = load_f32_at(mesh.vert_ptr, i0 * 8 + 0)
-        let ay = load_f32_at(mesh.vert_ptr, i0 * 8 + 1)
-        let az = load_f32_at(mesh.vert_ptr, i0 * 8 + 2)
-        let bx = load_f32_at(mesh.vert_ptr, i1 * 8 + 0)
-        let by = load_f32_at(mesh.vert_ptr, i1 * 8 + 1)
-        let bz = load_f32_at(mesh.vert_ptr, i1 * 8 + 2)
-        let cx = load_f32_at(mesh.vert_ptr, i2 * 8 + 0)
-        let cy = load_f32_at(mesh.vert_ptr, i2 * 8 + 1)
-        let cz = load_f32_at(mesh.vert_ptr, i2 * 8 + 2)
+        const i0 = load_u32_at(mesh.idx_ptr, t * 3 + 0)
+        const i1 = load_u32_at(mesh.idx_ptr, t * 3 + 1)
+        const i2 = load_u32_at(mesh.idx_ptr, t * 3 + 2)
+        const ax = load_f32_at(mesh.vert_ptr, i0 * 8 + 0)
+        const ay = load_f32_at(mesh.vert_ptr, i0 * 8 + 1)
+        const az = load_f32_at(mesh.vert_ptr, i0 * 8 + 2)
+        const bx = load_f32_at(mesh.vert_ptr, i1 * 8 + 0)
+        const by = load_f32_at(mesh.vert_ptr, i1 * 8 + 1)
+        const bz = load_f32_at(mesh.vert_ptr, i1 * 8 + 2)
+        const cx = load_f32_at(mesh.vert_ptr, i2 * 8 + 0)
+        const cy = load_f32_at(mesh.vert_ptr, i2 * 8 + 1)
+        const cz = load_f32_at(mesh.vert_ptr, i2 * 8 + 2)
 
         // Face normal in f64
-        let e1x = bx - ax
-        let e1y = by - ay
-        let e1z = bz - az
-        let e2x = cx - ax
-        let e2y = cy - ay
-        let e2z = cz - az
-        let mut nx = e1y * e2z - e1z * e2y
-        let mut ny = e1z * e2x - e1x * e2z
-        let mut nz = e1x * e2y - e1y * e2x
-        let nl = f_sqrt(nx * nx + ny * ny + nz * nz)
+        const e1x = bx - ax
+        const e1y = by - ay
+        const e1z = bz - az
+        const e2x = cx - ax
+        const e2y = cy - ay
+        const e2z = cz - az
+        let nx = e1y * e2z - e1z * e2y
+        let ny = e1z * e2x - e1x * e2z
+        let nz = e1x * e2y - e1y * e2x
+        const nl = f_sqrt(nx * nx + ny * ny + nz * nz)
         if nl > 0.0000001 {
             nx = nx / nl
             ny = ny / nl
@@ -158,20 +158,20 @@ export fn export_mesh_stl_binary(mesh: MeshDesc) -> ByteSlice {
 }
 
 /// Export `MeshDesc` as Wavefront `.OBJ` UTF-8 bytes (`v`, `vn`, `f i//i j//j k//k`).
-export fn export_mesh_obj_bytes(mesh: MeshDesc) -> ByteSlice {
-    let tri_count = mesh.idx_count / 3
-    let est = 64 + mesh.vert_count * 96 + tri_count * 48
-    let buf = mem_alloc(est)
-    let mut off = 0
+export function export_mesh_obj_bytes(mesh: MeshDesc): ByteSlice {
+    const tri_count = mesh.idx_count / 3
+    const est = 64 + mesh.vert_count * 96 + tri_count * 48
+    const buf = mem_alloc(est)
+    let off = 0
     // "# Arca3D OBJ\n"
     store_u8_at(buf, 0, 35); store_u8_at(buf, 1, 32); store_u8_at(buf, 2, 65); store_u8_at(buf, 3, 114)
     store_u8_at(buf, 4, 99); store_u8_at(buf, 5, 97); store_u8_at(buf, 6, 51); store_u8_at(buf, 7, 68)
     store_u8_at(buf, 8, 10)
     off = 9
 
-    let mut i = 0
+    let i = 0
     while i < mesh.vert_count {
-        let b = i * 8
+        const b = i * 8
         off = write_ascii_byte(buf, off, 118) // 'v'
         off = write_ascii_byte(buf, off, 32)
         off = write_ascii_f64(buf, off, load_f32_at(mesh.vert_ptr, b + 0))
@@ -184,7 +184,7 @@ export fn export_mesh_obj_bytes(mesh: MeshDesc) -> ByteSlice {
     }
     i = 0
     while i < mesh.vert_count {
-        let b = i * 8
+        const b = i * 8
         off = write_ascii_byte(buf, off, 118) // 'v'
         off = write_ascii_byte(buf, off, 110) // 'n'
         off = write_ascii_byte(buf, off, 32)
@@ -196,11 +196,11 @@ export fn export_mesh_obj_bytes(mesh: MeshDesc) -> ByteSlice {
         off = write_ascii_byte(buf, off, 10)
         i = i + 1
     }
-    let mut t = 0
+    let t = 0
     while t < tri_count {
-        let a = load_u32_at(mesh.idx_ptr, t * 3 + 0) + 1
-        let b = load_u32_at(mesh.idx_ptr, t * 3 + 1) + 1
-        let c = load_u32_at(mesh.idx_ptr, t * 3 + 2) + 1
+        const a = load_u32_at(mesh.idx_ptr, t * 3 + 0) + 1
+        const b = load_u32_at(mesh.idx_ptr, t * 3 + 1) + 1
+        const c = load_u32_at(mesh.idx_ptr, t * 3 + 2) + 1
         off = write_ascii_byte(buf, off, 102) // 'f'
         off = write_ascii_byte(buf, off, 32)
         off = write_ascii_int(buf, off, a); off = write_ascii_byte(buf, off, 47); off = write_ascii_byte(buf, off, 47); off = write_ascii_int(buf, off, a)
@@ -214,15 +214,15 @@ export fn export_mesh_obj_bytes(mesh: MeshDesc) -> ByteSlice {
     return ByteSlice { ptr: buf, len: off }
 }
 
-fn write_json_str(buf: i64, off_in: i64, code_list_id: i64) -> i64 {
+function write_json_str(buf: i64, off_in: i64, code_list_id: i64): i64 {
     // Helper kept minimal; we write exact JSON template tokens cleanly via write_bytes_tag
     return off_in
 }
 
-fn put_lit_u8(buf: i64, off: i64, a: i64) -> i64 { store_u8_at(buf, off, a); return off + 1 }
+function put_lit_u8(buf: i64, off: i64, a: i64): i64 { store_u8_at(buf, off, a); return off + 1 }
 
-fn write_ascii_bytes_from_f64_3(buf: i64, off_in: i64, x: f64, y: f64, z: f64) -> i64 {
-    let mut o = write_ascii_byte(buf, off_in, 91) // '['
+function write_ascii_bytes_from_f64_3(buf: i64, off_in: i64, x: f64, y: f64, z: f64): i64 {
+    let o = write_ascii_byte(buf, off_in, 91) // '['
     o = write_ascii_f64(buf, o, x)
     o = write_ascii_byte(buf, o, 44) // ','
     o = write_ascii_f64(buf, o, y)
@@ -234,23 +234,23 @@ fn write_ascii_bytes_from_f64_3(buf: i64, off_in: i64, x: f64, y: f64, z: f64) -
 
 /// Export `MeshDesc` as a spec-compliant **glTF 2.0 Binary (`.GLB`)** file with PBR Metallic-Roughness material.
 /// Opens directly in Blender, macOS Quick Look, and Three.js `GLTFLoader`.
-export fn export_mesh_glb(
+export function export_mesh_glb(
     mesh: MeshDesc,
     albedo_r: f64, albedo_g: f64, albedo_b: f64,
     metallic: f64, roughness: f64
-) -> ByteSlice {
+): ByteSlice {
     // Compute exact AABB min/max required by glTF 2.0 spec for POSITION accessor
-    let mut min_x = 1000000000.0
-    let mut min_y = 1000000000.0
-    let mut min_z = 1000000000.0
-    let mut max_x = -1000000000.0
-    let mut max_y = -1000000000.0
-    let mut max_z = -1000000000.0
-    let mut i = 0
+    let min_x = 1000000000.0
+    let min_y = 1000000000.0
+    let min_z = 1000000000.0
+    let max_x = -1000000000.0
+    let max_y = -1000000000.0
+    let max_z = -1000000000.0
+    let i = 0
     while i < mesh.vert_count {
-        let px = load_f32_at(mesh.vert_ptr, i * 8 + 0)
-        let py = load_f32_at(mesh.vert_ptr, i * 8 + 1)
-        let pz = load_f32_at(mesh.vert_ptr, i * 8 + 2)
+        const px = load_f32_at(mesh.vert_ptr, i * 8 + 0)
+        const py = load_f32_at(mesh.vert_ptr, i * 8 + 1)
+        const pz = load_f32_at(mesh.vert_ptr, i * 8 + 2)
         if px < min_x { min_x = px }
         if py < min_y { min_y = py }
         if pz < min_z { min_z = pz }
@@ -268,15 +268,15 @@ export fn export_mesh_glb(
     //   [0..pos_bytes):  POSITION (f32 * 3 * vert_count)
     //   [pos_bytes..pos_bytes+nrm_bytes): NORMAL (f32 * 3 * vert_count)
     //   [pos_bytes+nrm_bytes..+idx_bytes): INDICES (u32 * idx_count)
-    let pos_bytes = mesh.vert_count * 12
-    let nrm_bytes = mesh.vert_count * 12
-    let idx_bytes = mesh.idx_count * 4
-    let bin_raw_len = pos_bytes + nrm_bytes + idx_bytes
-    let bin_len = align_up(bin_raw_len, 4)
+    const pos_bytes = mesh.vert_count * 12
+    const nrm_bytes = mesh.vert_count * 12
+    const idx_bytes = mesh.idx_count * 4
+    const bin_raw_len = pos_bytes + nrm_bytes + idx_bytes
+    const bin_len = align_up(bin_raw_len, 4)
 
     // Build JSON chunk in a temporary 2048-byte buffer using pure ASCII writes (WASM-safe!)
-    let jbuf = mem_alloc(2048)
-    let mut jo = 0
+    const jbuf = mem_alloc(2048)
+    let jo = 0
     // Helper macro-like sequence: build valid glTF 2.0 JSON string using Arca string template?
     // Wait: string -> bytes is super clean via string literal, or build directly into jbuf!
     // Let's write exact JSON string using Arca's native string concat + arca_str_len? No, WASM string layout differs!
@@ -300,18 +300,18 @@ export fn export_mesh_glb(
     jo = write_gltf_part2(jbuf, jo, bin_len, pos_bytes, nrm_bytes, idx_bytes, mesh.vert_count, mesh.idx_count, min_x, min_y, min_z, max_x, max_y, max_z)
 
     // Pad JSON chunk with spaces (0x20) to 4-byte boundary per glTF 2.0 spec
-    let json_padded = align_up(jo, 4)
+    const json_padded = align_up(jo, 4)
     while jo < json_padded {
         jo = write_ascii_byte(jbuf, jo, 32)
     }
 
     // Assemble final GLB: 12B header + (8B + json_padded) + (8B + bin_len)
-    let total_len = 12 + 8 + json_padded + 8 + bin_len
-    let glb = mem_alloc(total_len)
+    const total_len = 12 + 8 + json_padded + 8 + bin_len
+    const glb = mem_alloc(total_len)
     mem_zero(glb, total_len)
 
     // GLB Header
-    let mut o = 0
+    let o = 0
     o = write_u32_le(glb, o, 0x46546C67) // "glTF"
     o = write_u32_le(glb, o, 2)          // version 2
     o = write_u32_le(glb, o, total_len)
@@ -329,7 +329,7 @@ export fn export_mesh_glb(
     // Write POSITION array
     i = 0
     while i < mesh.vert_count {
-        let b = i * 8
+        const b = i * 8
         o = write_f32_le(glb, o, load_f32_at(mesh.vert_ptr, b + 0))
         o = write_f32_le(glb, o, load_f32_at(mesh.vert_ptr, b + 1))
         o = write_f32_le(glb, o, load_f32_at(mesh.vert_ptr, b + 2))
@@ -338,7 +338,7 @@ export fn export_mesh_glb(
     // Write NORMAL array
     i = 0
     while i < mesh.vert_count {
-        let b = i * 8
+        const b = i * 8
         o = write_f32_le(glb, o, load_f32_at(mesh.vert_ptr, b + 3))
         o = write_f32_le(glb, o, load_f32_at(mesh.vert_ptr, b + 4))
         o = write_f32_le(glb, o, load_f32_at(mesh.vert_ptr, b + 5))
@@ -355,17 +355,17 @@ export fn export_mesh_glb(
 }
 
 // Helper to write short ASCII tokens without any string runtime calls
-fn wa4(b: i64, o: i64, c0: i64, c1: i64, c2: i64, c3: i64) -> i64 {
+function wa4(b: i64, o: i64, c0: i64, c1: i64, c2: i64, c3: i64): i64 {
     store_u8_at(b, o + 0, c0); store_u8_at(b, o + 1, c1); store_u8_at(b, o + 2, c2); store_u8_at(b, o + 3, c3)
     return o + 4
 }
-fn wa2(b: i64, o: i64, c0: i64, c1: i64) -> i64 {
+function wa2(b: i64, o: i64, c0: i64, c1: i64): i64 {
     store_u8_at(b, o + 0, c0); store_u8_at(b, o + 1, c1)
     return o + 2
 }
 
-fn write_gltf_part1(b: i64, o_in: i64, r: f64, g: f64, bl: f64, m: f64, rg: f64) -> i64 {
-    let mut o = o_in
+function write_gltf_part1(b: i64, o_in: i64, r: f64, g: f64, bl: f64, m: f64, rg: f64): i64 {
+    let o = o_in
     // {"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
     o = wa4(b, o, 123, 34, 97, 115); o = wa4(b, o, 115, 101, 116, 34); o = wa4(b, o, 58, 123, 34, 118)
     o = wa4(b, o, 101, 114, 115, 105); o = wa4(b, o, 111, 110, 34, 58); o = wa4(b, o, 34, 50, 46, 48)
@@ -402,8 +402,8 @@ fn write_gltf_part1(b: i64, o_in: i64, r: f64, g: f64, bl: f64, m: f64, rg: f64)
     return o
 }
 
-fn write_bv(b: i64, o_in: i64, byte_off: i64, byte_len: i64, target: i64) -> i64 {
-    let mut o = o_in
+function write_bv(b: i64, o_in: i64, byte_off: i64, byte_len: i64, target: i64): i64 {
+    let o = o_in
     // {"buffer":0,"byteOffset":OFF,"byteLength":LEN,"target":TGT}
     o = wa4(b, o, 123, 34, 98, 117); o = wa4(b, o, 102, 102, 101, 114); o = wa4(b, o, 34, 58, 48, 44)
     o = wa4(b, o, 34, 98, 121, 116); o = wa4(b, o, 101, 79, 102, 102); o = wa4(b, o, 115, 101, 116, 34)
@@ -416,14 +416,14 @@ fn write_bv(b: i64, o_in: i64, byte_off: i64, byte_len: i64, target: i64) -> i64
     return o
 }
 
-fn write_gltf_part2(
+function write_gltf_part2(
     b: i64, o_in: i64,
     bin_len: i64, pos_b: i64, nrm_b: i64, idx_b: i64,
     vcount: i64, icount: i64,
     min_x: f64, min_y: f64, min_z: f64,
     max_x: f64, max_y: f64, max_z: f64
-) -> i64 {
-    let mut o = o_in
+): i64 {
+    let o = o_in
     // "buffers":[{"byteLength":BIN}],
     o = wa4(b, o, 34, 98, 117, 102); o = wa4(b, o, 102, 101, 114, 115); o = wa4(b, o, 34, 58, 91, 123)
     o = wa4(b, o, 34, 98, 121, 116); o = wa4(b, o, 101, 76, 101, 110); o = wa4(b, o, 103, 116, 104, 34)
@@ -469,32 +469,32 @@ fn write_gltf_part2(
 }
 
 /// Pure-Arca binary `.STL` importer (`caps = []`): parses 80-byte header + triangles into indexed `MeshDesc`.
-export fn import_mesh_stl_binary(id: i64, bytes: ByteSlice) -> MeshDesc {
+export function import_mesh_stl_binary(id: i64, bytes: ByteSlice): MeshDesc {
     if bytes.len < 84 {
         return MeshDesc { id: id, vert_ptr: 0, vert_count: 0, idx_ptr: 0, idx_count: 0, bound_radius: 0.0 }
     }
-    let tri_count = read_u32_le(bytes.ptr, 80)
+    const tri_count = read_u32_le(bytes.ptr, 80)
     if tri_count <= 0 || 84 + tri_count * 50 > bytes.len {
         return MeshDesc { id: id, vert_ptr: 0, vert_count: 0, idx_ptr: 0, idx_count: 0, bound_radius: 0.0 }
     }
-    let vcount = tri_count * 3
-    let vp = mem_alloc(vcount * 32)
-    let ip = mem_alloc(vcount * 4)
-    let mut max_r2 = 0.0
-    let mut t = 0
+    const vcount = tri_count * 3
+    const vp = mem_alloc(vcount * 32)
+    const ip = mem_alloc(vcount * 4)
+    let max_r2 = 0.0
+    let t = 0
     while t < tri_count {
-        let base = bytes.ptr + 84 + t * 50
+        const base = bytes.ptr + 84 + t * 50
         let nx = arca_mem_load_f32(base + 0)
         let ny = arca_mem_load_f32(base + 4)
         let nz = arca_mem_load_f32(base + 8)
-        let mut k = 0
+        let k = 0
         while k < 3 {
-            let vbase = base + 12 + k * 12
-            let px = arca_mem_load_f32(vbase + 0)
-            let py = arca_mem_load_f32(vbase + 4)
-            let pz = arca_mem_load_f32(vbase + 8)
-            let vi = t * 3 + k
-            let wb = vi * 8
+            const vbase = base + 12 + k * 12
+            const px = arca_mem_load_f32(vbase + 0)
+            const py = arca_mem_load_f32(vbase + 4)
+            const pz = arca_mem_load_f32(vbase + 8)
+            const vi = t * 3 + k
+            const wb = vi * 8
             store_f32_at(vp, wb + 0, px)
             store_f32_at(vp, wb + 1, py)
             store_f32_at(vp, wb + 2, pz)
@@ -504,7 +504,7 @@ export fn import_mesh_stl_binary(id: i64, bytes: ByteSlice) -> MeshDesc {
             store_f32_at(vp, wb + 6, 0.0)
             store_f32_at(vp, wb + 7, 0.0)
             store_u32_at(ip, vi, vi)
-            let r2 = px * px + py * py + pz * pz
+            const r2 = px * px + py * py + pz * pz
             if r2 > max_r2 { max_r2 = r2 }
             k = k + 1
         }

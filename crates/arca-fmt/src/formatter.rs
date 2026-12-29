@@ -209,6 +209,22 @@ impl ArcaFormatter {
         ) {
             return false;
         }
+        if matches!(curr, TokenKind::PlusPlus | TokenKind::MinusMinus)
+            && matches!(prev, TokenKind::Identifier(_))
+        {
+            return false;
+        }
+        if matches!(prev, TokenKind::PlusPlus | TokenKind::MinusMinus)
+            && matches!(curr, TokenKind::Identifier(_))
+        {
+            return false;
+        }
+        if matches!(prev, TokenKind::This) && matches!(curr, TokenKind::Dot) {
+            return false;
+        }
+        if matches!(prev, TokenKind::At) && matches!(curr, TokenKind::Identifier(_)) {
+            return false;
+        }
         if matches!(curr, TokenKind::OpenParen) {
             return !matches!(
                 prev,
@@ -297,6 +313,156 @@ impl ArcaFormatter {
         if !out.is_empty() && !out.ends_with('\n') {
             out.push('\n');
         }
+        out
+    }
+
+    /// Migrate legacy Arca syntax (`fn ... ->`, `let mut`, immutable `let`, `none`)
+    /// to canonical TS-native Arca syntax (`function ... :`, `let` / `const`, `null`).
+    pub fn migrate_to_ts_syntax<S: AsRef<str>>(&self, source: S) -> String {
+        let src = source.as_ref();
+        let tokens: Vec<Token> = Lexer::new(src)
+            .tokenize_all()
+            .into_iter()
+            .filter(|t| t.kind != TokenKind::Eof)
+            .collect();
+
+        // Collect names that are reassigned anywhere so we only convert never-reassigned `let` to `const`.
+        let mut reassigned = std::collections::HashSet::new();
+        for w in tokens.windows(2) {
+            if let TokenKind::Identifier(name) = &w[0].kind {
+                if matches!(
+                    w[1].kind,
+                    TokenKind::Assign
+                        | TokenKind::PlusAssign
+                        | TokenKind::MinusAssign
+                        | TokenKind::StarAssign
+                        | TokenKind::SlashAssign
+                        | TokenKind::PlusPlus
+                        | TokenKind::MinusMinus
+                ) {
+                    // Only count plain reassignment, not `let name = ...`
+                    reassigned.insert(name.clone());
+                }
+            }
+        }
+        // Refine: exclude identifiers that ONLY appear after `let`/`const` with `=` and never again on LHS.
+        reassigned.clear();
+        for i in 0..tokens.len() {
+            if let TokenKind::Identifier(name) = &tokens[i].kind {
+                let prev_is_decl = i > 0
+                    && matches!(
+                        tokens[i - 1].kind,
+                        TokenKind::Let | TokenKind::Const | TokenKind::Mut | TokenKind::Dot | TokenKind::Colon
+                    );
+                let next_is_assign = tokens.get(i + 1).map_or(false, |t| {
+                    matches!(
+                        t.kind,
+                        TokenKind::Assign
+                            | TokenKind::PlusAssign
+                            | TokenKind::MinusAssign
+                            | TokenKind::StarAssign
+                            | TokenKind::SlashAssign
+                            | TokenKind::PlusPlus
+                            | TokenKind::MinusMinus
+                    )
+                });
+                if !prev_is_decl && next_is_assign {
+                    reassigned.insert(name.clone());
+                }
+            }
+        }
+
+        // Compute byte-level replacements so comments, blank lines, and layout stay intact.
+        let mut edits: Vec<(usize, usize, String)> = Vec::new();
+        let mut i = 0usize;
+        while i < tokens.len() {
+            match &tokens[i].kind {
+                TokenKind::Fn => {
+                    // Replace `fn name(...) -> Ret` with `function name(...): Ret`
+                    if matches!(tokens.get(i + 1).map(|t| &t.kind), Some(TokenKind::Identifier(_) | TokenKind::Null)) {
+                        edits.push((tokens[i].span.start, tokens[i].span.end, "function".into()));
+                        // Scan ahead to matching `)` of parameter list and replace `->` with `:`
+                        let mut j = i + 2;
+                        if matches!(tokens.get(j).map(|t| &t.kind), Some(TokenKind::Less)) {
+                            let mut angle = 0usize;
+                            while j < tokens.len() {
+                                match tokens[j].kind {
+                                    TokenKind::Less => angle += 1,
+                                    TokenKind::Greater => {
+                                        angle = angle.saturating_sub(1);
+                                        if angle == 0 { j += 1; break; }
+                                    }
+                                    TokenKind::Shr => {
+                                        angle = angle.saturating_sub(2);
+                                        if angle == 0 { j += 1; break; }
+                                    }
+                                    _ => {}
+                                }
+                                j += 1;
+                            }
+                        }
+                        if matches!(tokens.get(j).map(|t| &t.kind), Some(TokenKind::OpenParen)) {
+                            let mut depth = 0usize;
+                            while j < tokens.len() {
+                                match tokens[j].kind {
+                                    TokenKind::OpenParen => depth += 1,
+                                    TokenKind::CloseParen => {
+                                        depth = depth.saturating_sub(1);
+                                        if depth == 0 { j += 1; break; }
+                                    }
+                                    _ => {}
+                                }
+                                j += 1;
+                            }
+                            if let Some(arrow) = tokens.get(j) {
+                                if arrow.kind == TokenKind::Arrow {
+                                    // Replace ` -> ` (or `->`) cleanly with `: `
+                                    let start = if arrow.span.start > 0 && src.as_bytes()[arrow.span.start - 1] == b' ' {
+                                        arrow.span.start - 1
+                                    } else {
+                                        arrow.span.start
+                                    };
+                                    edits.push((start, arrow.span.end, ":".into()));
+                                }
+                            }
+                        }
+                    }
+                }
+                TokenKind::Let => {
+                    if let Some(next) = tokens.get(i + 1) {
+                        if next.kind == TokenKind::Mut {
+                            // `let mut` -> `let`
+                            edits.push((tokens[i].span.start, next.span.end, "let".into()));
+                            i += 1;
+                        } else if let TokenKind::Identifier(var_name) = &next.kind {
+                            let is_for_init = i > 0
+                                && matches!(tokens[i - 1].kind, TokenKind::For | TokenKind::OpenParen);
+                            if !is_for_init && !reassigned.contains(var_name) {
+                                edits.push((tokens[i].span.start, tokens[i].span.end, "const".into()));
+                            }
+                        }
+                    }
+                }
+                TokenKind::NoneKw => {
+                    edits.push((tokens[i].span.start, tokens[i].span.end, "null".into()));
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+
+        edits.sort_by_key(|e| e.0);
+        let mut out = String::with_capacity(src.len() + 64);
+        let mut cursor = 0usize;
+        for (start, end, repl) in edits {
+            if start < cursor || end > src.len() {
+                continue;
+            }
+            out.push_str(&src[cursor..start]);
+            out.push_str(&repl);
+            cursor = end;
+        }
+        out.push_str(&src[cursor..]);
         out
     }
 }

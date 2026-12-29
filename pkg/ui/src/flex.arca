@@ -5,15 +5,15 @@
 
 import { List } from "std/list"
 
-export fn align_stretch() -> i64 { return 0 }
-export fn align_start() -> i64 { return 1 }
-export fn align_center() -> i64 { return 2 }
-export fn align_end() -> i64 { return 3 }
+export function align_stretch(): i64 { return 0 }
+export function align_start(): i64 { return 1 }
+export function align_center(): i64 { return 2 }
+export function align_end(): i64 { return 3 }
 
-export fn justify_start() -> i64 { return 0 }
-export fn justify_center() -> i64 { return 1 }
-export fn justify_end() -> i64 { return 2 }
-export fn justify_between() -> i64 { return 3 }
+export function justify_start(): i64 { return 0 }
+export function justify_center(): i64 { return 1 }
+export function justify_end(): i64 { return 2 }
+export function justify_between(): i64 { return 3 }
 
 export struct Bounds {
     x: f64,
@@ -32,31 +32,31 @@ export struct FlexItem {
     align_self: i64
 }
 
-fn fmin(a: f64, b: f64) -> f64 {
+function fmin(a: f64, b: f64): f64 {
     if a < b { return a }
     return b
 }
 
-fn fmax(a: f64, b: f64) -> f64 {
+function fmax(a: f64, b: f64): f64 {
     if a > b { return a }
     return b
 }
 
-fn fclamp(v: f64, lo: f64, hi: f64) -> f64 {
+function fclamp(v: f64, lo: f64, hi: f64): f64 {
     if v < lo { return lo }
     if v > hi { return hi }
     return v
 }
 
-export fn bounds(x: f64, y: f64, w: f64, h: f64) -> Bounds {
+export function bounds(x: f64, y: f64, w: f64, h: f64): Bounds {
     return Bounds { x: x, y: y, w: fmax(0.0, w), h: fmax(0.0, h) }
 }
 
-export fn bounds_contains(b: Bounds, px: f64, py: f64) -> bool {
+export function bounds_contains(b: Bounds, px: f64, py: f64): bool {
     return px >= b.x && px <= (b.x + b.w) && py >= b.y && py <= (b.y + b.h)
 }
 
-export fn bounds_inset(b: Bounds, pad_x: f64, pad_y: f64) -> Bounds {
+export function bounds_inset(b: Bounds, pad_x: f64, pad_y: f64): Bounds {
     return Bounds {
         x: b.x + pad_x,
         y: b.y + pad_y,
@@ -65,7 +65,7 @@ export fn bounds_inset(b: Bounds, pad_x: f64, pad_y: f64) -> Bounds {
     }
 }
 
-export fn flex_fixed(size: f64, cross_size: f64 = -1.0, align_self: i64 = -1) -> FlexItem {
+export function flex_fixed(size: f64, cross_size: f64 = -1.0, align_self: i64 = -1): FlexItem {
     return FlexItem {
         basis: fmax(0.0, size),
         grow: 0.0,
@@ -77,7 +77,7 @@ export fn flex_fixed(size: f64, cross_size: f64 = -1.0, align_self: i64 = -1) ->
     }
 }
 
-export fn flex_grow(grow: f64 = 1.0, min_size: f64 = 0.0, max_size: f64 = 100000.0, basis: f64 = 0.0, cross_size: f64 = -1.0) -> FlexItem {
+export function flex_grow(grow: f64 = 1.0, min_size: f64 = 0.0, max_size: f64 = 100000.0, basis: f64 = 0.0, cross_size: f64 = -1.0): FlexItem {
     return FlexItem {
         basis: fmax(0.0, basis),
         grow: fmax(0.0, grow),
@@ -89,7 +89,7 @@ export fn flex_grow(grow: f64 = 1.0, min_size: f64 = 0.0, max_size: f64 = 100000
     }
 }
 
-export fn flex_shrink(basis: f64, min_size: f64 = 0.0, shrink: f64 = 1.0, cross_size: f64 = -1.0) -> FlexItem {
+export function flex_shrink(basis: f64, min_size: f64 = 0.0, shrink: f64 = 1.0, cross_size: f64 = -1.0): FlexItem {
     return FlexItem {
         basis: fmax(0.0, basis),
         grow: 0.0,
@@ -101,21 +101,21 @@ export fn flex_shrink(basis: f64, min_size: f64 = 0.0, shrink: f64 = 1.0, cross_
     }
 }
 
-fn solve_main_sizes(items: List<FlexItem>, avail: f64, gap: f64) -> List<f64> {
-    let n = items.len()
-    let sizes = List<f64>.new()
+function solve_main_sizes(items: List<FlexItem>, avail: f64, gap: f64): List<f64> {
+    const n = items.len()
+    const sizes = List<f64>.new()
     if n <= 0 { return sizes }
 
-    let total_gap = if n > 1 { gap * ((n - 1) * 1.0) } else { 0.0 }
-    let inner = fmax(0.0, avail - total_gap)
+    const total_gap = if n > 1 { gap * ((n - 1) * 1.0) } else { 0.0 }
+    const inner = fmax(0.0, avail - total_gap)
 
-    let mut base_sum = 0.0
-    let mut total_grow = 0.0
-    let mut total_shrink = 0.0
-    let mut i = 0
+    let base_sum = 0.0
+    let total_grow = 0.0
+    let total_shrink = 0.0
+    let i = 0
     while i < n {
-        let it = items.get(i)
-        let s = fclamp(it.basis, it.min_size, it.max_size)
+        const it = items.get(i)
+        const s = fclamp(it.basis, it.min_size, it.max_size)
         sizes.push(s)
         base_sum = base_sum + s
         total_grow = total_grow + it.grow
@@ -123,26 +123,26 @@ fn solve_main_sizes(items: List<FlexItem>, avail: f64, gap: f64) -> List<f64> {
         i = i + 1
     }
 
-    let delta = inner - base_sum
+    const delta = inner - base_sum
     if delta > 0.01 && total_grow > 0.0 {
-        let mut j = 0
+        let j = 0
         while j < n {
-            let it = items.get(j)
+            const it = items.get(j)
             if it.grow > 0.0 {
-                let cur = sizes.get(j)
-                let next = fclamp(cur + delta * (it.grow / total_grow), it.min_size, it.max_size)
+                const cur = sizes.get(j)
+                const next = fclamp(cur + delta * (it.grow / total_grow), it.min_size, it.max_size)
                 sizes.set(j, next)
             }
             j = j + 1
         }
     } else if delta < -0.01 && total_shrink > 0.0 {
-        let deficit = -delta
-        let mut j = 0
+        const deficit = -delta
+        let j = 0
         while j < n {
-            let it = items.get(j)
+            const it = items.get(j)
             if it.shrink > 0.0 {
-                let cur = sizes.get(j)
-                let next = fclamp(cur - deficit * (it.shrink / total_shrink), it.min_size, it.max_size)
+                const cur = sizes.get(j)
+                const next = fclamp(cur - deficit * (it.shrink / total_shrink), it.min_size, it.max_size)
                 sizes.set(j, next)
             }
             j = j + 1
@@ -151,14 +151,14 @@ fn solve_main_sizes(items: List<FlexItem>, avail: f64, gap: f64) -> List<f64> {
     return sizes
 }
 
-fn place_cross(start: f64, avail: f64, requested: f64, align_mode: i64) -> Bounds {
-    let mut size = avail
+function place_cross(start: f64, avail: f64, requested: f64, align_mode: i64): Bounds {
+    let size = avail
     if align_mode != 0 && requested >= 0.0 {
         size = fmin(avail, requested)
     } else if requested >= 0.0 && requested < avail && align_mode != 0 {
         size = requested
     }
-    let mut pos = start
+    let pos = start
     if align_mode == 2 {
         pos = start + fmax(0.0, (avail - size) * 0.5)
     } else if align_mode == 3 {
@@ -168,7 +168,7 @@ fn place_cross(start: f64, avail: f64, requested: f64, align_mode: i64) -> Bound
 }
 
 /// Solve a horizontal Flexbox row (flex-grow, flex-shrink, gap, padding, align, justify).
-export fn solve_row(
+export function solve_row(
     area: Bounds,
     items: List<FlexItem>,
     gap: f64 = 0.0,
@@ -176,25 +176,25 @@ export fn solve_row(
     pad_y: f64 = 0.0,
     align: i64 = 0,
     justify: i64 = 0
-) -> List<Bounds> {
-    let out = List<Bounds>.new()
-    let n = items.len()
+): List<Bounds> {
+    const out = List<Bounds>.new()
+    const n = items.len()
     if n <= 0 { return out }
 
-    let inner = bounds_inset(area, pad_x, pad_y)
-    let sizes = solve_main_sizes(items, inner.w, gap)
+    const inner = bounds_inset(area, pad_x, pad_y)
+    const sizes = solve_main_sizes(items, inner.w, gap)
 
-    let mut used = 0.0
-    let mut i = 0
+    let used = 0.0
+    let i = 0
     while i < n {
         used = used + sizes.get(i)
         i = i + 1
     }
-    let total_gap = if n > 1 { gap * ((n - 1) * 1.0) } else { 0.0 }
-    let free_space = fmax(0.0, inner.w - used - total_gap)
+    const total_gap = if n > 1 { gap * ((n - 1) * 1.0) } else { 0.0 }
+    const free_space = fmax(0.0, inner.w - used - total_gap)
 
-    let mut cur_x = inner.x
-    let mut step_gap = gap
+    let cur_x = inner.x
+    let step_gap = gap
     if justify == 1 {
         cur_x = inner.x + free_space * 0.5
     } else if justify == 2 {
@@ -203,12 +203,12 @@ export fn solve_row(
         step_gap = gap + free_space / ((n - 1) * 1.0)
     }
 
-    let mut j = 0
+    let j = 0
     while j < n {
-        let it = items.get(j)
-        let w = sizes.get(j)
-        let am = if it.align_self >= 0 { it.align_self } else { align }
-        let cp = place_cross(inner.y, inner.h, it.cross_size, am)
+        const it = items.get(j)
+        const w = sizes.get(j)
+        const am = if it.align_self >= 0 { it.align_self } else { align }
+        const cp = place_cross(inner.y, inner.h, it.cross_size, am)
         out.push(Bounds { x: cur_x, y: cp.x, w: w, h: cp.w })
         cur_x = cur_x + w + step_gap
         j = j + 1
@@ -217,7 +217,7 @@ export fn solve_row(
 }
 
 /// Solve a vertical Flexbox column (flex-grow, flex-shrink, gap, padding, align, justify).
-export fn solve_col(
+export function solve_col(
     area: Bounds,
     items: List<FlexItem>,
     gap: f64 = 0.0,
@@ -225,25 +225,25 @@ export fn solve_col(
     pad_y: f64 = 0.0,
     align: i64 = 0,
     justify: i64 = 0
-) -> List<Bounds> {
-    let out = List<Bounds>.new()
-    let n = items.len()
+): List<Bounds> {
+    const out = List<Bounds>.new()
+    const n = items.len()
     if n <= 0 { return out }
 
-    let inner = bounds_inset(area, pad_x, pad_y)
-    let sizes = solve_main_sizes(items, inner.h, gap)
+    const inner = bounds_inset(area, pad_x, pad_y)
+    const sizes = solve_main_sizes(items, inner.h, gap)
 
-    let mut used = 0.0
-    let mut i = 0
+    let used = 0.0
+    let i = 0
     while i < n {
         used = used + sizes.get(i)
         i = i + 1
     }
-    let total_gap = if n > 1 { gap * ((n - 1) * 1.0) } else { 0.0 }
-    let free_space = fmax(0.0, inner.h - used - total_gap)
+    const total_gap = if n > 1 { gap * ((n - 1) * 1.0) } else { 0.0 }
+    const free_space = fmax(0.0, inner.h - used - total_gap)
 
-    let mut cur_y = inner.y
-    let mut step_gap = gap
+    let cur_y = inner.y
+    let step_gap = gap
     if justify == 1 {
         cur_y = inner.y + free_space * 0.5
     } else if justify == 2 {
@@ -252,12 +252,12 @@ export fn solve_col(
         step_gap = gap + free_space / ((n - 1) * 1.0)
     }
 
-    let mut j = 0
+    let j = 0
     while j < n {
-        let it = items.get(j)
-        let h = sizes.get(j)
-        let am = if it.align_self >= 0 { it.align_self } else { align }
-        let cp = place_cross(inner.x, inner.w, it.cross_size, am)
+        const it = items.get(j)
+        const h = sizes.get(j)
+        const am = if it.align_self >= 0 { it.align_self } else { align }
+        const cp = place_cross(inner.x, inner.w, it.cross_size, am)
         out.push(Bounds { x: cp.x, y: cur_y, w: cp.w, h: h })
         cur_y = cur_y + h + step_gap
         j = j + 1
@@ -266,22 +266,22 @@ export fn solve_col(
 }
 
 /// Responsive horizontal 2-pane split: shrinks left pane automatically if window gets narrow.
-export fn split_h(area: Bounds, left_w: f64, gap: f64 = 0.0, min_right: f64 = 240.0) -> List<Bounds> {
-    let max_left = fmax(0.0, area.w - gap - min_right)
+export function split_h(area: Bounds, left_w: f64, gap: f64 = 0.0, min_right: f64 = 240.0): List<Bounds> {
+    const max_left = fmax(0.0, area.w - gap - min_right)
     let lw = fclamp(left_w, 0.0, max_left)
     let rw = fmax(0.0, area.w - lw - gap)
-    let out = List<Bounds>.new()
+    const out = List<Bounds>.new()
     out.push(Bounds { x: area.x, y: area.y, w: lw, h: area.h })
     out.push(Bounds { x: area.x + lw + gap, y: area.y, w: rw, h: area.h })
     return out
 }
 
 /// Responsive vertical 2-pane split (e.g. header + body, or main + footer).
-export fn split_v(area: Bounds, top_h: f64, gap: f64 = 0.0, min_bottom: f64 = 120.0) -> List<Bounds> {
-    let max_top = fmax(0.0, area.h - gap - min_bottom)
-    let th = fclamp(top_h, 0.0, max_top)
-    let bh = fmax(0.0, area.h - th - gap)
-    let out = List<Bounds>.new()
+export function split_v(area: Bounds, top_h: f64, gap: f64 = 0.0, min_bottom: f64 = 120.0): List<Bounds> {
+    const max_top = fmax(0.0, area.h - gap - min_bottom)
+    const th = fclamp(top_h, 0.0, max_top)
+    const bh = fmax(0.0, area.h - th - gap)
+    const out = List<Bounds>.new()
     out.push(Bounds { x: area.x, y: area.y, w: area.w, h: th })
     out.push(Bounds { x: area.x, y: area.y + th + gap, w: area.w, h: bh })
     return out
@@ -289,36 +289,36 @@ export fn split_v(area: Bounds, top_h: f64, gap: f64 = 0.0, min_bottom: f64 = 12
 
 /// Responsive 3-column desktop IDE layout (left sidebar + center workspace + right panel).
 /// Automatically clamps/hides sidebars on narrow viewports so center pane always keeps `min_center`.
-export fn split_3_cols(
+export function split_3_cols(
     area: Bounds,
     left_w: f64,
     right_w: f64,
     gap: f64 = 0.0,
     min_center: f64 = 280.0
-) -> List<Bounds> {
-    let mut lw = fmax(0.0, left_w)
-    let mut rw = fmax(0.0, right_w)
-    let g1 = if lw > 0.0 { gap } else { 0.0 }
-    let g2 = if rw > 0.0 { gap } else { 0.0 }
-    let avail_sides = fmax(0.0, area.w - min_center - g1 - g2)
+): List<Bounds> {
+    let lw = fmax(0.0, left_w)
+    let rw = fmax(0.0, right_w)
+    const g1 = if lw > 0.0 { gap } else { 0.0 }
+    const g2 = if rw > 0.0 { gap } else { 0.0 }
+    const avail_sides = fmax(0.0, area.w - min_center - g1 - g2)
     if (lw + rw) > avail_sides && (lw + rw) > 0.0 {
         // First shed right sidebar on tight widths, then shrink left sidebar
         if rw > 0.0 {
-            let overflow = (lw + rw) - avail_sides
-            let cut_r = fmin(rw, overflow)
+            const overflow = (lw + rw) - avail_sides
+            const cut_r = fmin(rw, overflow)
             rw = rw - cut_r
             if rw < 140.0 { rw = 0.0 }
         }
-        let g2_now = if rw > 0.0 { gap } else { 0.0 }
-        let max_left = fmax(0.0, area.w - min_center - g1 - g2_now - rw)
+        const g2_now = if rw > 0.0 { gap } else { 0.0 }
+        const max_left = fmax(0.0, area.w - min_center - g1 - g2_now - rw)
         if lw > max_left { lw = max_left }
         if lw < 120.0 && left_w >= 120.0 { lw = 0.0 }
     }
-    let gap_l = if lw > 0.0 { gap } else { 0.0 }
-    let gap_r = if rw > 0.0 { gap } else { 0.0 }
-    let cw = fmax(0.0, area.w - lw - rw - gap_l - gap_r)
+    const gap_l = if lw > 0.0 { gap } else { 0.0 }
+    const gap_r = if rw > 0.0 { gap } else { 0.0 }
+    const cw = fmax(0.0, area.w - lw - rw - gap_l - gap_r)
 
-    let out = List<Bounds>.new()
+    const out = List<Bounds>.new()
     out.push(Bounds { x: area.x, y: area.y, w: lw, h: area.h })
     out.push(Bounds { x: area.x + lw + gap_l, y: area.y, w: cw, h: area.h })
     out.push(Bounds { x: area.x + lw + gap_l + cw + gap_r, y: area.y, w: rw, h: area.h })
@@ -326,28 +326,28 @@ export fn split_3_cols(
 }
 
 /// Responsive CSS `repeat(auto-fit, minmax(min_col_w, 1fr))` grid layout.
-export fn solve_grid(
+export function solve_grid(
     area: Bounds,
     count: i64,
     min_col_w: f64,
     row_h: f64,
     gap: f64 = 12.0,
     pad: f64 = 0.0
-) -> List<Bounds> {
-    let out = List<Bounds>.new()
+): List<Bounds> {
+    const out = List<Bounds>.new()
     if count <= 0 { return out }
-    let inner = bounds_inset(area, pad, pad)
-    let safe_min = fmax(40.0, min_col_w)
-    let mut cols = 1
+    const inner = bounds_inset(area, pad, pad)
+    const safe_min = fmax(40.0, min_col_w)
+    let cols = 1
     while (((cols + 1) * 1.0) * safe_min + (cols * 1.0) * gap) <= inner.w && (cols + 1) <= count {
         cols = cols + 1
     }
-    let cell_w = fmax(40.0, (inner.w - gap * ((cols - 1) * 1.0)) / (cols * 1.0))
+    const cell_w = fmax(40.0, (inner.w - gap * ((cols - 1) * 1.0)) / (cols * 1.0))
 
-    let mut i = 0
+    let i = 0
     while i < count {
-        let col = i % cols
-        let row = i / cols
+        const col = i % cols
+        const row = i / cols
         let cx = inner.x + (col * 1.0) * (cell_w + gap)
         let cy = inner.y + (row * 1.0) * (row_h + gap)
         out.push(Bounds { x: cx, y: cy, w: cell_w, h: row_h })
@@ -357,21 +357,21 @@ export fn solve_grid(
 }
 
 /// Flex-wrap row for badges, chips, and action pills: automatically wraps onto new lines.
-export fn solve_wrap_row(
+export function solve_wrap_row(
     area: Bounds,
     widths: List<f64>,
     row_h: f64,
     gap_x: f64 = 8.0,
     gap_y: f64 = 8.0
-) -> List<Bounds> {
-    let out = List<Bounds>.new()
-    let n = widths.len()
-    let mut cx = area.x
-    let mut cy = area.y
-    let right_edge = area.x + area.w
-    let mut i = 0
+): List<Bounds> {
+    const out = List<Bounds>.new()
+    const n = widths.len()
+    let cx = area.x
+    let cy = area.y
+    const right_edge = area.x + area.w
+    let i = 0
     while i < n {
-        let item_w = fmin(widths.get(i), area.w)
+        const item_w = fmin(widths.get(i), area.w)
         if cx > area.x && (cx + item_w) > right_edge {
             cx = area.x
             cy = cy + row_h + gap_y
@@ -384,9 +384,9 @@ export fn solve_wrap_row(
 }
 
 /// CSS `max-width: max_w; margin: 0 auto; padding: 0 min_pad_x;` centered responsive container.
-export fn responsive_centered(area: Bounds, max_w: f64, min_pad_x: f64 = 16.0) -> Bounds {
-    let avail_w = fmax(0.0, area.w - min_pad_x * 2.0)
-    let cw = fmin(max_w, avail_w)
+export function responsive_centered(area: Bounds, max_w: f64, min_pad_x: f64 = 16.0): Bounds {
+    const avail_w = fmax(0.0, area.w - min_pad_x * 2.0)
+    const cw = fmin(max_w, avail_w)
     let cx = area.x + (area.w - cw) * 0.5
     return Bounds { x: cx, y: area.y, w: cw, h: area.h }
 }

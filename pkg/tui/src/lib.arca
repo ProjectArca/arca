@@ -3,47 +3,47 @@
 import { List } from "std/list"
 import { len, sub, repeat } from "std/string"
 
-export fn box_header(title: string) -> string { return `┌─ ${title} ─┐` }
-export fn box_footer() -> string { return "└──────────┘" }
+export function box_header(title: string): string { return `┌─ ${title} ─┐` }
+export function box_footer(): string { return "└──────────┘" }
 
-export fn box_frame(title: string, body: string, width: i64) -> string {
-    let inner_w = if width < 6 { 6 } else { width - 2 }
-    let t_label = if len(title) > 0 { ` ${title} ` } else { "" }
-    let rem = inner_w - 1 - len(t_label)
-    let top_pad = if rem > 0 { repeat("─", rem) } else { "" }
-    let top = `┌─${t_label}${top_pad}┐\n`
-    let pad_body = if len(body) > inner_w { sub(body, 0, inner_w) } else { body + repeat(" ", inner_w - len(body)) }
-    let mid = `│${pad_body}│\n`
-    let bot = `└${repeat("─", inner_w)}┘`
+export function box_frame(title: string, body: string, width: i64): string {
+    const inner_w = if width < 6 { 6 } else { width - 2 }
+    const t_label = if len(title) > 0 { ` ${title} ` } else { "" }
+    const rem = inner_w - 1 - len(t_label)
+    const top_pad = if rem > 0 { repeat("─", rem) } else { "" }
+    const top = `┌─${t_label}${top_pad}┐\n`
+    const pad_body = if len(body) > inner_w { sub(body, 0, inner_w) } else { body + repeat(" ", inner_w - len(body)) }
+    const mid = `│${pad_body}│\n`
+    const bot = `└${repeat("─", inner_w)}┘`
     return top + mid + bot
 }
 
-export fn progress_filled_cells(pct: i64, width: i64) -> i64 {
+export function progress_filled_cells(pct: i64, width: i64): i64 {
     if pct <= 0 { return 0 }
     if pct >= 100 { return width }
     return (pct * width) / 100
 }
 
-export fn progress_bar(pct: i64, width: i64) -> string {
-    let w = if width < 1 { 10 } else { width }
-    let filled = progress_filled_cells(pct, w)
-    let empty = w - filled
+export function progress_bar(pct: i64, width: i64): string {
+    const w = if width < 1 { 10 } else { width }
+    const filled = progress_filled_cells(pct, w)
+    const empty = w - filled
     return `[${repeat("█", filled)}${repeat("░", empty)}] ${pct}%`
 }
 
-export fn cell_dirty(old_char: i64, new_char: i64, old_fg: i64, new_fg: i64) -> bool {
+export function cell_dirty(old_char: i64, new_char: i64, old_fg: i64, new_fg: i64): bool {
     return old_char != new_char || old_fg != new_fg
 }
 
-export fn tui_tabs(active: string, total: i64) -> string { return `[tabs: ${active} (${total})]` }
-export fn tui_list_item(label: string, selected: bool) -> string {
+export function tui_tabs(active: string, total: i64): string { return `[tabs: ${active} (${total})]` }
+export function tui_list_item(label: string, selected: bool): string {
     if selected { return `> ${label}` }
     return `  ${label}`
 }
-export fn tui_status_bar(left: string, right: string) -> string { return `${left} | ${right}` }
-export fn tui_modal(title: string, body: string) -> string { return `[MODAL:${title}] ${body}` }
+export function tui_status_bar(left: string, right: string): string { return `${left} | ${right}` }
+export function tui_modal(title: string, body: string): string { return `[MODAL:${title}] ${body}` }
 
-export fn tui_sparkline_bar(level: i64) -> string {
+export function tui_sparkline_bar(level: i64): string {
     if level <= 0 { return "▁" }
     if level == 1 { return "▂" }
     if level == 2 { return "▃" }
@@ -54,27 +54,27 @@ export fn tui_sparkline_bar(level: i64) -> string {
     return "█"
 }
 
-export fn sparkline(values: List<i64>) -> string {
-    let n = values.len()
+export function sparkline(values: List<i64>): string {
+    const n = values.len()
     if n == 0 { return "" }
-    let mut hi = values.get(0)
-    let mut i = 1
+    let hi = values.get(0)
+    let i = 1
     while i < n {
         if values.get(i) > hi { hi = values.get(i) }
         i = i + 1
     }
     if hi <= 0 { hi = 1 }
-    let mut out = ""
+    let out = ""
     i = 0
     while i < n {
-        let lvl = (values.get(i) * 7) / hi
+        const lvl = (values.get(i) * 7) / hi
         out = out + tui_sparkline_bar(lvl)
         i = i + 1
     }
     return out
 }
 
-export fn truncate_ellipsis(text: string, max_w: i64) -> string {
+export function truncate_ellipsis(text: string, max_w: i64): string {
     if max_w <= 0 { return "" }
     if len(text) <= max_w { return text }
     if max_w <= 3 { return sub(text, 0, max_w) }

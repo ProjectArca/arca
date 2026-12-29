@@ -6,44 +6,44 @@ import { List } from "std/list"
 import { rotl32, rotr32, rotl64, mask32, read_u32_be, read_u64_le, write_u32_be, write_u64_le } from "std/bits"
 
 // --- SHA-1 (legacy: WebSocket Sec-WebSocket-Accept & Git object hashes ONLY) ---
-export fn sha1(msg: ByteBuf) -> ByteBuf {
-    let mlen = msg.len()
-    let padded = msg.clone()
+export function sha1(msg: ByteBuf): ByteBuf {
+    const mlen = msg.len()
+    const padded = msg.clone()
     padded.write_u8(128)
     while (padded.len() % 64) != 56 {
         padded.write_u8(0)
     }
-    let bit_len = mlen * 8
+    const bit_len = mlen * 8
     write_u32_be(padded, (bit_len >> 32) & 4294967295)
     write_u32_be(padded, bit_len & 4294967295)
 
-    let mut h0 = 1732584193
-    let mut h1 = 4023233417
-    let mut h2 = 2562383102
-    let mut h3 = 271733878
-    let mut h4 = 3285377520
+    let h0 = 1732584193
+    let h1 = 4023233417
+    let h2 = 2562383102
+    let h3 = 271733878
+    let h4 = 3285377520
 
-    let w = List<i64>.new()
-    let mut zi = 0
+    const w = List<i64>.new()
+    let zi = 0
     while zi < 80 { w.push(0); zi = zi + 1 }
 
-    let mut off = 0
+    let off = 0
     while off < padded.len() {
-        let mut i = 0
+        let i = 0
         while i < 16 {
             w.set(i, read_u32_be(padded, off + i * 4))
             i = i + 1
         }
         while i < 80 {
-            let v = w.get(i - 3) ^ w.get(i - 8) ^ w.get(i - 14) ^ w.get(i - 16)
+            const v = w.get(i - 3) ^ w.get(i - 8) ^ w.get(i - 14) ^ w.get(i - 16)
             w.set(i, rotl32(v, 1))
             i = i + 1
         }
-        let mut a = h0; let mut b = h1; let mut c = h2; let mut d = h3; let mut e = h4
+        let a = h0; let b = h1; let c = h2; let d = h3; let e = h4
         i = 0
         while i < 80 {
-            let mut f = 0
-            let mut k = 0
+            let f = 0
+            let k = 0
             if i < 20 {
                 f = (b & c) | (((b ^ 4294967295) & d) & 4294967295)
                 k = 1518500249
@@ -57,7 +57,7 @@ export fn sha1(msg: ByteBuf) -> ByteBuf {
                 f = b ^ c ^ d
                 k = 3395469782
             }
-            let temp = mask32(rotl32(a, 5) + f + e + k + w.get(i))
+            const temp = mask32(rotl32(a, 5) + f + e + k + w.get(i))
             e = d; d = c; c = rotl32(b, 30); b = a; a = temp
             i = i + 1
         }
@@ -66,15 +66,15 @@ export fn sha1(msg: ByteBuf) -> ByteBuf {
         off = off + 64
     }
 
-    let out = ByteBuf.new()
+    const out = ByteBuf.new()
     write_u32_be(out, h0); write_u32_be(out, h1); write_u32_be(out, h2)
     write_u32_be(out, h3); write_u32_be(out, h4)
     return out
 }
 
 // --- FIPS 180-4 SHA-256 ---
-fn sha256_k(idx: i64) -> i64 {
-    let ks = List<i64>.new()
+function sha256_k(idx: i64): i64 {
+    const ks = List<i64>.new()
     ks.push(1116352408); ks.push(1899447441); ks.push(3049323471); ks.push(3921009573)
     ks.push(961987163);  ks.push(1508970993); ks.push(2453635748); ks.push(2870763221)
     ks.push(3624381080); ks.push(310598401);  ks.push(607225278);  ks.push(1426881987)
@@ -94,49 +94,49 @@ fn sha256_k(idx: i64) -> i64 {
     return ks.get(idx)
 }
 
-export fn sha256(msg: ByteBuf) -> ByteBuf {
-    let mlen = msg.len()
-    let padded = msg.clone()
+export function sha256(msg: ByteBuf): ByteBuf {
+    const mlen = msg.len()
+    const padded = msg.clone()
     padded.write_u8(128)
     while (padded.len() % 64) != 56 {
         padded.write_u8(0)
     }
-    let bit_len = mlen * 8
+    const bit_len = mlen * 8
     write_u32_be(padded, (bit_len >> 32) & 4294967295)
     write_u32_be(padded, bit_len & 4294967295)
 
-    let mut h0 = 1779033703; let mut h1 = 3144134277; let mut h2 = 1013904242; let mut h3 = 2773480762
-    let mut h4 = 1359893119; let mut h5 = 2600822924; let mut h6 = 528734635;  let mut h7 = 1541459225
+    let h0 = 1779033703; let h1 = 3144134277; let h2 = 1013904242; let h3 = 2773480762
+    let h4 = 1359893119; let h5 = 2600822924; let h6 = 528734635;  let h7 = 1541459225
 
-    let w = List<i64>.new()
-    let mut zi = 0
+    const w = List<i64>.new()
+    let zi = 0
     while zi < 64 { w.push(0); zi = zi + 1 }
 
-    let mut off = 0
+    let off = 0
     while off < padded.len() {
-        let mut i = 0
+        let i = 0
         while i < 16 {
             w.set(i, read_u32_be(padded, off + i * 4))
             i = i + 1
         }
         while i < 64 {
-            let w15 = w.get(i - 15)
-            let w2 = w.get(i - 2)
-            let s0 = rotr32(w15, 7) ^ rotr32(w15, 18) ^ (w15 >> 3)
-            let s1 = rotr32(w2, 17) ^ rotr32(w2, 19) ^ (w2 >> 10)
+            const w15 = w.get(i - 15)
+            const w2 = w.get(i - 2)
+            const s0 = rotr32(w15, 7) ^ rotr32(w15, 18) ^ (w15 >> 3)
+            const s1 = rotr32(w2, 17) ^ rotr32(w2, 19) ^ (w2 >> 10)
             w.set(i, mask32(w.get(i - 16) + s0 + w.get(i - 7) + s1))
             i = i + 1
         }
-        let mut a = h0; let mut b = h1; let mut c = h2; let mut d = h3
-        let mut e = h4; let mut f = h5; let mut g = h6; let mut h = h7
+        let a = h0; let b = h1; let c = h2; let d = h3
+        let e = h4; let f = h5; let g = h6; let h = h7
         i = 0
         while i < 64 {
-            let s1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25)
-            let ch = (e & f) ^ (((e ^ 4294967295) & g) & 4294967295)
-            let temp1 = mask32(h + s1 + ch + sha256_k(i) + w.get(i))
-            let s0 = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22)
-            let maj = (a & b) ^ (a & c) ^ (b & c)
-            let temp2 = mask32(s0 + maj)
+            const s1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25)
+            const ch = (e & f) ^ (((e ^ 4294967295) & g) & 4294967295)
+            const temp1 = mask32(h + s1 + ch + sha256_k(i) + w.get(i))
+            const s0 = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22)
+            const maj = (a & b) ^ (a & c) ^ (b & c)
+            const temp2 = mask32(s0 + maj)
             h = g; g = f; f = e; e = mask32(d + temp1)
             d = c; c = b; b = a; a = mask32(temp1 + temp2)
             i = i + 1
@@ -146,15 +146,15 @@ export fn sha256(msg: ByteBuf) -> ByteBuf {
         off = off + 64
     }
 
-    let out = ByteBuf.new()
+    const out = ByteBuf.new()
     write_u32_be(out, h0); write_u32_be(out, h1); write_u32_be(out, h2); write_u32_be(out, h3)
     write_u32_be(out, h4); write_u32_be(out, h5); write_u32_be(out, h6); write_u32_be(out, h7)
     return out
 }
 
 // --- Keccak-f[1600] sponge for Keccak-256 (Ethereum) and SHA3-256 (FIPS 202) ---
-fn keccak_rot(idx: i64) -> i64 {
-    let r = List<i64>.new()
+function keccak_rot(idx: i64): i64 {
+    const r = List<i64>.new()
     r.push(1);  r.push(3);  r.push(6);  r.push(10); r.push(15); r.push(21)
     r.push(28); r.push(36); r.push(45); r.push(55); r.push(2);  r.push(14)
     r.push(27); r.push(41); r.push(56); r.push(8);  r.push(25); r.push(43)
@@ -162,8 +162,8 @@ fn keccak_rot(idx: i64) -> i64 {
     return r.get(idx)
 }
 
-fn keccak_piln(idx: i64) -> i64 {
-    let p = List<i64>.new()
+function keccak_piln(idx: i64): i64 {
+    const p = List<i64>.new()
     p.push(10); p.push(7);  p.push(11); p.push(17); p.push(18); p.push(3)
     p.push(5);  p.push(16); p.push(8);  p.push(21); p.push(24); p.push(4)
     p.push(15); p.push(23); p.push(19); p.push(13); p.push(12); p.push(2)
@@ -171,8 +171,8 @@ fn keccak_piln(idx: i64) -> i64 {
     return p.get(idx)
 }
 
-fn keccak_rc(round: i64) -> i64 {
-    let rc = List<i64>.new()
+function keccak_rc(round: i64): i64 {
+    const rc = List<i64>.new()
     rc.push(1);                     rc.push(32898)
     rc.push(-9223372036854742902);  rc.push(-9223372034707259392)
     rc.push(32907);                 rc.push(2147483649)
@@ -188,14 +188,14 @@ fn keccak_rc(round: i64) -> i64 {
     return rc.get(round)
 }
 
-fn keccak_f1600(st: List<i64>) {
-    let bc = List<i64>.new()
-    let mut zi = 0
+function keccak_f1600(st: List<i64>) {
+    const bc = List<i64>.new()
+    let zi = 0
     while zi < 5 { bc.push(0); zi = zi + 1 }
-    let mut round = 0
+    let round = 0
     while round < 24 {
         // Theta
-        let mut i = 0
+        let i = 0
         while i < 5 {
             bc.set(i, st.get(i) ^ st.get(i + 5) ^ st.get(i + 10) ^ st.get(i + 15) ^ st.get(i + 20))
             i = i + 1
@@ -203,7 +203,7 @@ fn keccak_f1600(st: List<i64>) {
         i = 0
         while i < 5 {
             let t = bc.get((i + 4) % 5) ^ rotl64(bc.get((i + 1) % 5), 1)
-            let mut j = 0
+            let j = 0
             while j < 25 {
                 st.set(j + i, st.get(j + i) ^ t)
                 j = j + 5
@@ -211,7 +211,7 @@ fn keccak_f1600(st: List<i64>) {
             i = i + 1
         }
         // Rho Pi
-        let mut t = st.get(1)
+        let t = st.get(1)
         i = 0
         while i < 24 {
             let j = keccak_piln(i)
@@ -221,13 +221,13 @@ fn keccak_f1600(st: List<i64>) {
             i = i + 1
         }
         // Chi
-        let mut j = 0
+        let j = 0
         while j < 25 {
             i = 0
             while i < 5 { bc.set(i, st.get(j + i)); i = i + 1 }
             i = 0
             while i < 5 {
-                let not_next = bc.get((i + 1) % 5) ^ -1
+                const not_next = bc.get((i + 1) % 5) ^ -1
                 st.set(j + i, bc.get(i) ^ (not_next & bc.get((i + 2) % 5)))
                 i = i + 1
             }
@@ -239,23 +239,23 @@ fn keccak_f1600(st: List<i64>) {
     }
 }
 
-fn keccak_sponge256(msg: ByteBuf, domain_byte: i64) -> ByteBuf {
-    let rate = 136 // 1088 bits
-    let st = List<i64>.new()
-    let mut zi = 0
+function keccak_sponge256(msg: ByteBuf, domain_byte: i64): ByteBuf {
+    const rate = 136 // 1088 bits
+    const st = List<i64>.new()
+    let zi = 0
     while zi < 25 { st.push(0); zi = zi + 1 }
 
-    let padded = msg.clone()
+    const padded = msg.clone()
     padded.write_u8(domain_byte)
     while (padded.len() % rate) != 0 {
         padded.write_u8(0)
     }
-    let last_idx = padded.len() - 1
+    const last_idx = padded.len() - 1
     padded.set_u8(last_idx, padded.at(last_idx) | 128)
 
-    let mut off = 0
+    let off = 0
     while off < padded.len() {
-        let mut i = 0
+        let i = 0
         while i < 17 {
             st.set(i, st.get(i) ^ read_u64_le(padded, off + i * 8))
             i = i + 1
@@ -263,8 +263,8 @@ fn keccak_sponge256(msg: ByteBuf, domain_byte: i64) -> ByteBuf {
         keccak_f1600(st)
         off = off + rate
     }
-    let out = ByteBuf.new()
-    let mut i = 0
+    const out = ByteBuf.new()
+    let i = 0
     while i < 4 {
         write_u64_le(out, st.get(i))
         i = i + 1
@@ -273,11 +273,11 @@ fn keccak_sponge256(msg: ByteBuf, domain_byte: i64) -> ByteBuf {
 }
 
 /// Ethereum / Web3 Keccak-256 (domain separator `0x01`).
-export fn keccak256(msg: ByteBuf) -> ByteBuf {
+export function keccak256(msg: ByteBuf): ByteBuf {
     return keccak_sponge256(msg, 1)
 }
 
 /// FIPS 202 SHA3-256 (domain separator `0x06`).
-export fn sha3_256(msg: ByteBuf) -> ByteBuf {
+export function sha3_256(msg: ByteBuf): ByteBuf {
     return keccak_sponge256(msg, 6)
 }

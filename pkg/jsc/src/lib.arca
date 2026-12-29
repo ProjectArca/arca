@@ -1,47 +1,47 @@
 /// First-party JavaScriptCore host adapter (`caps = ["Fs", "Stdio"]`, `allow_ffi = true`).
 /// Wraps macOS `JavaScriptCore.framework` with zero-allocation seek().
 
-extern fn arca_jsc_create() -> i64
-extern fn arca_jsc_set_base_dir(h: i64, dir: string)
-extern fn arca_jsc_eval(h: i64, code: string, filename: string) -> string
-extern fn arca_jsc_eval_ok(h: i64, code: string, filename: string) -> i64
-extern fn arca_jsc_last_error(h: i64) -> string
-extern fn arca_jsc_call_seek(h: i64, time_sec: f64) -> string
-extern fn arca_jsc_destroy(h: i64)
-extern fn arca_jsc_backend_info() -> string
+extern function arca_jsc_create(): i64
+extern function arca_jsc_set_base_dir(h: i64, dir: string)
+extern function arca_jsc_eval(h: i64, code: string, filename: string): string
+extern function arca_jsc_eval_ok(h: i64, code: string, filename: string): i64
+extern function arca_jsc_last_error(h: i64): string
+extern function arca_jsc_call_seek(h: i64, time_sec: f64): string
+extern function arca_jsc_destroy(h: i64)
+extern function arca_jsc_backend_info(): string
 
 export struct JsVm {
     handle: i64
 }
 
-export fn jsc_create() -> JsVm needs { Fs, Stdio } {
+export function jsc_create(): JsVm needs { Fs, Stdio } {
     return JsVm { handle: arca_jsc_create() }
 }
 
-export fn jsc_set_base_dir(vm: JsVm, dir: string) needs { Fs } {
+export function jsc_set_base_dir(vm: JsVm, dir: string) needs { Fs } {
     arca_jsc_set_base_dir(vm.handle, dir)
 }
 
-export fn jsc_eval(vm: JsVm, code: string, filename: string) -> string needs { Fs, Stdio } {
+export function jsc_eval(vm: JsVm, code: string, filename: string): string needs { Fs, Stdio } {
     return arca_jsc_eval(vm.handle, code, filename)
 }
 
-export fn jsc_eval_ok(vm: JsVm, code: string, filename: string) -> bool needs { Fs, Stdio } {
+export function jsc_eval_ok(vm: JsVm, code: string, filename: string): bool needs { Fs, Stdio } {
     return arca_jsc_eval_ok(vm.handle, code, filename) == 1
 }
 
-export fn jsc_last_error(vm: JsVm) -> string needs { Stdio } {
+export function jsc_last_error(vm: JsVm): string needs { Stdio } {
     return arca_jsc_last_error(vm.handle)
 }
 
-export fn jsc_call_seek(vm: JsVm, time_sec: f64) -> string needs { Fs, Stdio } {
+export function jsc_call_seek(vm: JsVm, time_sec: f64): string needs { Fs, Stdio } {
     return arca_jsc_call_seek(vm.handle, time_sec)
 }
 
-export fn jsc_destroy(vm: JsVm) needs { Stdio } {
+export function jsc_destroy(vm: JsVm) needs { Stdio } {
     arca_jsc_destroy(vm.handle)
 }
 
-export fn jsc_backend_info() -> string needs { Stdio } {
+export function jsc_backend_info(): string needs { Stdio } {
     return arca_jsc_backend_info()
 }

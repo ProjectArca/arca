@@ -15,39 +15,39 @@ export struct RpcMessage {
     error_msg: string
 }
 
-export fn request(id: i64, method: string, params_json: string) -> string {
-    let p = if len(params_json) > 0 { params_json } else { "{}" }
+export function request(id: i64, method: string, params_json: string): string {
+    const p = if len(params_json) > 0 { params_json } else { "{}" }
     return `{"jsonrpc":"2.0","id":${id},"method":"${escape(method)}","params":${p}}`
 }
 
 /// Format a JSON-RPC 2.0 success response envelope.
-export fn ok_response(id: i64, result_json: string) -> string {
+export function ok_response(id: i64, result_json: string): string {
     return `{"jsonrpc":"2.0","id":${id},"result":${result_json}}`
 }
 
 /// Format a JSON-RPC 2.0 error response envelope.
-export fn err_response(id: i64, code: i64, message: string) -> string {
+export function err_response(id: i64, code: i64, message: string): string {
     return `{"jsonrpc":"2.0","id":${id},"error":{"code":${code},"message":"${escape(message)}"}}`
 }
 
 /// Format a JSON-RPC 2.0 notification envelope.
-export fn notification(method: string, params_json: string) -> string {
-    let p = if len(params_json) > 0 { params_json } else { "{}" }
+export function notification(method: string, params_json: string): string {
+    const p = if len(params_json) > 0 { params_json } else { "{}" }
     return `{"jsonrpc":"2.0","method":"${escape(method)}","params":${p}}`
 }
 
 /// Parse a JSON-RPC 2.0 request, notification, result, or error payload.
-export fn parse(payload: string) -> RpcMessage {
-    let ver = get(payload, "jsonrpc")
-    let id_s = get(payload, "id")
-    let method = get(payload, "method")
-    let params = get(payload, "params")
-    let result = get(payload, "result")
-    let err_obj = get(payload, "error")
-    let has_id = len(id_s) > 0
-    let is_err = len(err_obj) > 0
-    let e_code = if is_err { parse_i64(get(err_obj, "code")) } else { 0 }
-    let e_msg = if is_err { get(err_obj, "message") } else { "" }
+export function parse(payload: string): RpcMessage {
+    const ver = get(payload, "jsonrpc")
+    const id_s = get(payload, "id")
+    const method = get(payload, "method")
+    const params = get(payload, "params")
+    const result = get(payload, "result")
+    const err_obj = get(payload, "error")
+    const has_id = len(id_s) > 0
+    const is_err = len(err_obj) > 0
+    const e_code = if is_err { parse_i64(get(err_obj, "code")) } else { 0 }
+    const e_msg = if is_err { get(err_obj, "message") } else { "" }
     return RpcMessage {
         is_valid: ver == "2.0",
         is_notification: len(method) > 0 && !has_id,

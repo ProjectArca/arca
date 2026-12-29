@@ -138,6 +138,63 @@ impl<'a> Parser<'a> {
                 })
             }
             TokenKind::Identifier(name)
+                if matches!(self.peek_token.kind, TokenKind::PlusPlus | TokenKind::MinusMinus) =>
+            {
+                let start_span = self.current_token.span;
+                let target = name.clone();
+                let op = if self.peek_token.kind == TokenKind::PlusPlus {
+                    BinaryOp::Add
+                } else {
+                    BinaryOp::Sub
+                };
+                self.advance();
+                let end_span = self.current_token.span;
+                self.advance();
+                if self.current_token.kind == TokenKind::Semicolon {
+                    self.advance();
+                }
+                Some(Stmt::Assign {
+                    target: target.clone(),
+                    value: Box::new(Expr::Binary {
+                        left: Box::new(Expr::Identifier { name: target, span: start_span }),
+                        op,
+                        right: Box::new(Expr::Literal { value: LiteralKind::Int(1), span: end_span }),
+                        span: start_span,
+                    }),
+                    span: Span::new(start_span.start, end_span.end, start_span.start_loc, end_span.end_loc),
+                })
+            }
+            TokenKind::PlusPlus | TokenKind::MinusMinus
+                if matches!(self.peek_token.kind, TokenKind::Identifier(_)) =>
+            {
+                let start_span = self.current_token.span;
+                let op = if self.current_token.kind == TokenKind::PlusPlus {
+                    BinaryOp::Add
+                } else {
+                    BinaryOp::Sub
+                };
+                self.advance();
+                let target = match &self.current_token.kind {
+                    TokenKind::Identifier(id) => id.clone(),
+                    _ => return None,
+                };
+                let end_span = self.current_token.span;
+                self.advance();
+                if self.current_token.kind == TokenKind::Semicolon {
+                    self.advance();
+                }
+                Some(Stmt::Assign {
+                    target: target.clone(),
+                    value: Box::new(Expr::Binary {
+                        left: Box::new(Expr::Identifier { name: target, span: end_span }),
+                        op,
+                        right: Box::new(Expr::Literal { value: LiteralKind::Int(1), span: start_span }),
+                        span: start_span,
+                    }),
+                    span: Span::new(start_span.start, end_span.end, start_span.start_loc, end_span.end_loc),
+                })
+            }
+            TokenKind::Identifier(name)
                 if matches!(
                     self.peek_token.kind,
                     TokenKind::PlusAssign

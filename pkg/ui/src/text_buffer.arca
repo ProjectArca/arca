@@ -18,11 +18,11 @@ export struct TextBuffer {
     redo_stack: StringVec
 }
 
-fn load_lines_into(sv: StringVec, text: string) {
+function load_lines_into(sv: StringVec, text: string) {
     sv.clear()
-    let clean = str_replace(str_replace(text, "\r\n", "\n"), "\r", "\n")
-    let n = split_count(clean, "\n")
-    let mut i = 0
+    const clean = str_replace(str_replace(text, "\r\n", "\n"), "\r", "\n")
+    const n = split_count(clean, "\n")
+    let i = 0
     while i < n {
         sv.push(split(clean, "\n", i))
         i = i + 1
@@ -30,8 +30,8 @@ fn load_lines_into(sv: StringVec, text: string) {
     if sv.len() == 0 { sv.push("") }
 }
 
-export fn text_buffer_from(text: string) -> TextBuffer {
-    let lines = StringVec.new()
+export function text_buffer_from(text: string): TextBuffer {
+    const lines = StringVec.new()
     load_lines_into(lines, text)
     TextBuffer {
         lines: lines,
@@ -44,17 +44,17 @@ export fn text_buffer_from(text: string) -> TextBuffer {
 }
 
 extend TextBuffer {
-    export fn line_count(self) -> i64 { return self.lines.len() }
+    export function line_count(self): i64 { return self.lines.len() }
 
-    export fn line_at(self, idx: i64) -> string {
+    export function line_at(self, idx: i64): string {
         if idx < 0 || idx >= self.lines.len() { return "" }
         return self.lines.get(idx)
     }
 
-    export fn to_text(self) -> string {
-        let mut out = ""
-        let n = self.lines.len()
-        let mut i = 0
+    export function to_text(self): string {
+        let out = ""
+        const n = self.lines.len()
+        let i = 0
         while i < n {
             if i > 0 { out = out + "\n" }
             out = out + self.lines.get(i)
@@ -63,17 +63,17 @@ extend TextBuffer {
         return out
     }
 
-    export fn push_undo(self) {
+    export function push_undo(self) {
         if self.undo_stack.len() > 64 {
             // Keep bounded memory: retain last 32 snapshots
-            let tmp = StringVec.new()
-            let mut i = self.undo_stack.len() - 32
+            const tmp = StringVec.new()
+            let i = self.undo_stack.len() - 32
             while i < self.undo_stack.len() {
                 tmp.push(self.undo_stack.get(i))
                 i = i + 1
             }
             self.undo_stack.clear()
-            let mut j = 0
+            let j = 0
             while j < tmp.len() {
                 self.undo_stack.push(tmp.get(j))
                 j = j + 1
@@ -84,13 +84,13 @@ extend TextBuffer {
         self.redo_stack.clear()
     }
 
-    export fn set_cursor(self, line: i64, col: i64) -> TextBuffer {
-        let lc = self.lines.len()
-        let mut nl = line
+    export function set_cursor(self, line: i64, col: i64): TextBuffer {
+        const lc = self.lines.len()
+        let nl = line
         if nl < 0 { nl = 0 }
         if nl >= lc { nl = lc - 1 }
-        let ll = str_len(self.lines.get(nl))
-        let mut nc = col
+        const ll = str_len(self.lines.get(nl))
+        let nc = col
         if nc < 0 { nc = 0 }
         if nc > ll { nc = ll }
         TextBuffer {
@@ -99,14 +99,14 @@ extend TextBuffer {
         }
     }
 
-    export fn insert_str(self, ins: string) -> TextBuffer {
+    export function insert_str(self, ins: string): TextBuffer {
         if str_len(ins) == 0 { return self }
         self.push_undo()
-        let clean = str_replace(str_replace(ins, "\r\n", "\n"), "\r", "\n")
-        let parts = split_count(clean, "\n")
-        let cur = self.lines.get(self.cursor_line)
-        let before = str_sub(cur, 0, self.cursor_col)
-        let after = str_slice(cur, self.cursor_col)
+        const clean = str_replace(str_replace(ins, "\r\n", "\n"), "\r", "\n")
+        const parts = split_count(clean, "\n")
+        const cur = self.lines.get(self.cursor_line)
+        const before = str_sub(cur, 0, self.cursor_col)
+        const after = str_slice(cur, self.cursor_col)
 
         if parts == 1 {
             self.lines.set(self.cursor_line, before + clean + after)
@@ -117,27 +117,27 @@ extend TextBuffer {
         }
 
         // Multi-line insert: rebuild lines cleanly
-        let next = StringVec.new()
-        let mut i = 0
+        const next = StringVec.new()
+        let i = 0
         while i < self.cursor_line {
             next.push(self.lines.get(i))
             i = i + 1
         }
         next.push(before + split(clean, "\n", 0))
-        let mut p = 1
+        let p = 1
         while p < parts - 1 {
             next.push(split(clean, "\n", p))
             p = p + 1
         }
-        let last_part = split(clean, "\n", parts - 1)
+        const last_part = split(clean, "\n", parts - 1)
         next.push(last_part + after)
-        let mut k = self.cursor_line + 1
+        let k = self.cursor_line + 1
         while k < self.lines.len() {
             next.push(self.lines.get(k))
             k = k + 1
         }
         self.lines.clear()
-        let mut m = 0
+        let m = 0
         while m < next.len() {
             self.lines.push(next.get(m))
             m = m + 1
@@ -153,10 +153,10 @@ extend TextBuffer {
         }
     }
 
-    export fn backspace(self) -> TextBuffer {
+    export function backspace(self): TextBuffer {
         if self.cursor_col > 0 {
             self.push_undo()
-            let cur = self.lines.get(self.cursor_line)
+            const cur = self.lines.get(self.cursor_line)
             self.lines.set(self.cursor_line, remove_range(cur, self.cursor_col - 1, self.cursor_col))
             return TextBuffer {
                 lines: self.lines, cursor_line: self.cursor_line, cursor_col: self.cursor_col - 1,
@@ -165,11 +165,11 @@ extend TextBuffer {
         }
         if self.cursor_line == 0 { return self }
         self.push_undo()
-        let prev = self.lines.get(self.cursor_line - 1)
-        let cur = self.lines.get(self.cursor_line)
-        let join_col = str_len(prev)
-        let next = StringVec.new()
-        let mut i = 0
+        const prev = self.lines.get(self.cursor_line - 1)
+        const cur = self.lines.get(self.cursor_line)
+        const join_col = str_len(prev)
+        const next = StringVec.new()
+        let i = 0
         while i < self.lines.len() {
             if i == self.cursor_line - 1 {
                 next.push(prev + cur)
@@ -179,7 +179,7 @@ extend TextBuffer {
             i = i + 1
         }
         self.lines.clear()
-        let mut j = 0
+        let j = 0
         while j < next.len() { self.lines.push(next.get(j)); j = j + 1 }
         next.free()
         TextBuffer {
@@ -188,43 +188,43 @@ extend TextBuffer {
         }
     }
 
-    export fn undo(self) -> TextBuffer {
-        let ulen = self.undo_stack.len()
+    export function undo(self): TextBuffer {
+        const ulen = self.undo_stack.len()
         if ulen == 0 { return self }
         self.redo_stack.push(self.to_text())
-        let snap = self.undo_stack.get(ulen - 1)
+        const snap = self.undo_stack.get(ulen - 1)
         load_lines_into(self.lines, snap)
-        let tmp = StringVec.new()
-        let mut i = 0
+        const tmp = StringVec.new()
+        let i = 0
         while i < ulen - 1 { tmp.push(self.undo_stack.get(i)); i = i + 1 }
         self.undo_stack.clear()
-        let mut j = 0
+        let j = 0
         while j < tmp.len() { self.undo_stack.push(tmp.get(j)); j = j + 1 }
         tmp.free()
         self.set_cursor(self.cursor_line, self.cursor_col)
     }
 
-    export fn redo(self) -> TextBuffer {
-        let rlen = self.redo_stack.len()
+    export function redo(self): TextBuffer {
+        const rlen = self.redo_stack.len()
         if rlen == 0 { return self }
         self.undo_stack.push(self.to_text())
-        let snap = self.redo_stack.get(rlen - 1)
+        const snap = self.redo_stack.get(rlen - 1)
         load_lines_into(self.lines, snap)
-        let tmp = StringVec.new()
-        let mut i = 0
+        const tmp = StringVec.new()
+        let i = 0
         while i < rlen - 1 { tmp.push(self.redo_stack.get(i)); i = i + 1 }
         self.redo_stack.clear()
-        let mut j = 0
+        let j = 0
         while j < tmp.len() { self.redo_stack.push(tmp.get(j)); j = j + 1 }
         tmp.free()
         self.set_cursor(self.cursor_line, self.cursor_col)
     }
 
-    export fn replace_all(self, query: string, replacement: string) -> TextBuffer {
+    export function replace_all(self, query: string, replacement: string): TextBuffer {
         if str_len(query) == 0 { return self }
         self.push_undo()
-        let n = self.lines.len()
-        let mut i = 0
+        const n = self.lines.len()
+        let i = 0
         while i < n {
             self.lines.set(i, str_replace(self.lines.get(i), query, replacement))
             i = i + 1
@@ -235,18 +235,18 @@ extend TextBuffer {
         }
     }
 
-    export fn find_line(self, query: string, from_line: i64) -> i64 {
+    export function find_line(self, query: string, from_line: i64): i64 {
         if str_len(query) == 0 { return -1 }
-        let q = str_lower(query)
-        let n = self.lines.len()
-        let mut i = from_line
+        const q = str_lower(query)
+        const n = self.lines.len()
+        let i = from_line
         if i < 0 { i = 0 }
         while i < n {
             if str_find(str_lower(self.lines.get(i)), q) >= 0 { return i }
             i = i + 1
         }
         // Wrap around
-        let mut j = 0
+        let j = 0
         while j < from_line && j < n {
             if str_find(str_lower(self.lines.get(j)), q) >= 0 { return j }
             j = j + 1
@@ -254,10 +254,10 @@ extend TextBuffer {
         return -1
     }
 
-    export fn apply_key(self, key: i64, mods: i64, ev_text: string, clip: string) -> TextBuffer {
-        let is_cmd = has_mod(mods, 1)
-        let is_shift = has_mod(mods, 2)
-        let is_ctrl = has_mod(mods, 8)
+    export function apply_key(self, key: i64, mods: i64, ev_text: string, clip: string): TextBuffer {
+        const is_cmd = has_mod(mods, 1)
+        const is_shift = has_mod(mods, 2)
+        const is_ctrl = has_mod(mods, 8)
 
         if is_cmd && key == 6 {
             if is_shift { return self.redo() }
@@ -270,13 +270,13 @@ extend TextBuffer {
         if key == 123 { // Left
             if self.cursor_col > 0 { return self.set_cursor(self.cursor_line, self.cursor_col - 1) }
             if self.cursor_line > 0 {
-                let pl = self.cursor_line - 1
+                const pl = self.cursor_line - 1
                 return self.set_cursor(pl, str_len(self.lines.get(pl)))
             }
             return self
         }
         if key == 124 { // Right
-            let ll = str_len(self.lines.get(self.cursor_line))
+            const ll = str_len(self.lines.get(self.cursor_line))
             if self.cursor_col < ll { return self.set_cursor(self.cursor_line, self.cursor_col + 1) }
             if self.cursor_line + 1 < self.lines.len() { return self.set_cursor(self.cursor_line + 1, 0) }
             return self
@@ -290,7 +290,7 @@ extend TextBuffer {
         self
     }
 
-    export fn free(self) {
+    export function free(self) {
         self.lines.free()
         self.undo_stack.free()
         self.redo_stack.free()

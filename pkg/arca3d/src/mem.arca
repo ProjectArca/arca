@@ -1,132 +1,132 @@
 /// Zero-copy linear memory & arena helpers for `arca3d` (`caps = []`).
 /// Lowers directly to native WASM `f32.store`/`f32.load`/`i32.store`/`memory.fill`/`memory.copy`.
 
-export fn mem_alloc(bytes: i64) -> i64 {
+export function mem_alloc(bytes: i64): i64 {
     return arca_alloc(bytes)
 }
 
-export fn arena_mark() -> i64 {
+export function arena_mark(): i64 {
     return arca_arena_mark()
 }
 
-export fn arena_reset(mark: i64) {
+export function arena_reset(mark: i64) {
     arca_arena_reset(mark)
 }
 
-export fn heap_bytes() -> i64 {
+export function heap_bytes(): i64 {
     return arca_mem_heap_ptr()
 }
 
-export fn mem_zero(ptr: i64, bytes: i64) {
+export function mem_zero(ptr: i64, bytes: i64) {
     arca_mem_zero(ptr, bytes)
 }
 
-export fn mem_copy(dst: i64, src: i64, bytes: i64) {
+export function mem_copy(dst: i64, src: i64, bytes: i64) {
     arca_mem_copy(dst, src, bytes)
 }
 
-export fn store_f32(ptr: i64, val: f64) {
+export function store_f32(ptr: i64, val: f64) {
     arca_mem_store_f32(ptr, val)
 }
 
-export fn load_f32(ptr: i64) -> f64 {
+export function load_f32(ptr: i64): f64 {
     return arca_mem_load_f32(ptr)
 }
 
-export fn store_f32_at(base: i64, index: i64, val: f64) {
+export function store_f32_at(base: i64, index: i64, val: f64) {
     arca_mem_store_f32(base + index * 4, val)
 }
 
-export fn load_f32_at(base: i64, index: i64) -> f64 {
+export function load_f32_at(base: i64, index: i64): f64 {
     return arca_mem_load_f32(base + index * 4)
 }
 
-export fn store_f64(ptr: i64, val: f64) {
+export function store_f64(ptr: i64, val: f64) {
     arca_mem_store_f64(ptr, val)
 }
 
-export fn load_f64(ptr: i64) -> f64 {
+export function load_f64(ptr: i64): f64 {
     return arca_mem_load_f64(ptr)
 }
 
-export fn store_f64_at(base: i64, index: i64, val: f64) {
+export function store_f64_at(base: i64, index: i64, val: f64) {
     arca_mem_store_f64(base + index * 8, val)
 }
 
-export fn load_f64_at(base: i64, index: i64) -> f64 {
+export function load_f64_at(base: i64, index: i64): f64 {
     return arca_mem_load_f64(base + index * 8)
 }
 
-export fn store_u32(ptr: i64, val: i64) {
+export function store_u32(ptr: i64, val: i64) {
     arca_mem_store_u32(ptr, val)
 }
 
-export fn load_u32(ptr: i64) -> i64 {
+export function load_u32(ptr: i64): i64 {
     return arca_mem_load_u32(ptr)
 }
 
-export fn store_u32_at(base: i64, index: i64, val: i64) {
+export function store_u32_at(base: i64, index: i64, val: i64) {
     arca_mem_store_u32(base + index * 4, val)
 }
 
-export fn load_u32_at(base: i64, index: i64) -> i64 {
+export function load_u32_at(base: i64, index: i64): i64 {
     return arca_mem_load_u32(base + index * 4)
 }
 
-export fn store_i32(ptr: i64, val: i64) {
+export function store_i32(ptr: i64, val: i64) {
     arca_mem_store_i32(ptr, val)
 }
 
-export fn load_i32(ptr: i64) -> i64 {
+export function load_i32(ptr: i64): i64 {
     return arca_mem_load_i32(ptr)
 }
 
-export fn store_i32_at(base: i64, index: i64, val: i64) {
+export function store_i32_at(base: i64, index: i64, val: i64) {
     arca_mem_store_i32(base + index * 4, val)
 }
 
-export fn load_i32_at(base: i64, index: i64) -> i64 {
+export function load_i32_at(base: i64, index: i64): i64 {
     return arca_mem_load_i32(base + index * 4)
 }
 
-export fn store_u8(ptr: i64, val: i64) {
+export function store_u8(ptr: i64, val: i64) {
     arca_mem_store_u8(ptr, val)
 }
 
-export fn load_u8(ptr: i64) -> i64 {
+export function load_u8(ptr: i64): i64 {
     return arca_mem_load_u8(ptr)
 }
 
-export fn store_u8_at(base: i64, index: i64, val: i64) {
+export function store_u8_at(base: i64, index: i64, val: i64) {
     arca_mem_store_u8(base + index, val)
 }
 
-export fn load_u8_at(base: i64, index: i64) -> i64 {
+export function load_u8_at(base: i64, index: i64): i64 {
     return arca_mem_load_u8(base + index)
 }
 
 /// Store a 64-bit pointer/address across two consecutive 32-bit words (lo32, hi32).
 /// On WASM32, hi32 is always 0; on 64-bit Native (ARM64/x86_64), full 64-bit address is preserved.
-export fn store_ptr_at(base: i64, word_index: i64, ptr: i64) {
-    let lo = ptr & 0xFFFFFFFF
-    let hi = (ptr >> 32) & 0xFFFFFFFF
+export function store_ptr_at(base: i64, word_index: i64, ptr: i64) {
+    const lo = ptr & 0xFFFFFFFF
+    const hi = (ptr >> 32) & 0xFFFFFFFF
     arca_mem_store_u32(base + word_index * 4, lo)
     arca_mem_store_u32(base + (word_index + 1) * 4, hi)
 }
 
 /// Load a 64-bit pointer/address from two consecutive 32-bit words (lo32, hi32).
-export fn load_ptr_at(base: i64, word_index: i64) -> i64 {
-    let lo = arca_mem_load_u32(base + word_index * 4)
-    let hi = arca_mem_load_u32(base + (word_index + 1) * 4)
+export function load_ptr_at(base: i64, word_index: i64): i64 {
+    const lo = arca_mem_load_u32(base + word_index * 4)
+    const hi = arca_mem_load_u32(base + (word_index + 1) * 4)
     return (hi << 32) | lo
 }
 
-export fn align_up(n: i64, align: i64) -> i64 {
-    let rem = n % align
+export function align_up(n: i64, align: i64): i64 {
+    const rem = n % align
     if rem == 0 { return n }
     return n + (align - rem)
 }
 
-export fn f32_bits(val: f64) -> i64 {
+export function f32_bits(val: f64): i64 {
     return arca_f32_bits(val)
 }

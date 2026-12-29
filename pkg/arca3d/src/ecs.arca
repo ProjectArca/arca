@@ -16,11 +16,11 @@ import {
 } from "./math3d"
 
 // Entity flags bitmask
-export fn ent_flag_visible() -> i64 { return 1 }
-export fn ent_flag_cast_shadow() -> i64 { return 2 }
-export fn ent_flag_pickable() -> i64 { return 4 }
-export fn ent_flag_selected() -> i64 { return 8 }
-export fn ent_flag_wireframe() -> i64 { return 16 }
+export function ent_flag_visible(): i64 { return 1 }
+export function ent_flag_cast_shadow(): i64 { return 2 }
+export function ent_flag_pickable(): i64 { return 4 }
+export function ent_flag_selected(): i64 { return 8 }
+export function ent_flag_wireframe(): i64 { return 16 }
 
 export struct PickHit {
     hit: bool,
@@ -60,33 +60,33 @@ export struct World {
     max_entities: i64
 }
 
-export fn world_create(max_entities: i64) -> World {
-    let cap = if max_entities < 64 { 64 } else { max_entities }
-    let meta = mem_alloc(32)
+export function world_create(max_entities: i64): World {
+    const cap = if max_entities < 64 { 64 } else { max_entities }
+    const meta = mem_alloc(32)
     mem_zero(meta, 32)
     store_i32_at(meta, 0, cap)
     store_i32_at(meta, 1, 0)
     store_i32_at(meta, 2, 0)
     store_i32_at(meta, 3, -1)
 
-    let i_bytes = cap * 4
-    let f64_bytes = cap * 8
-    let alive = mem_alloc(i_bytes)
-    let gen = mem_alloc(i_bytes)
-    let fnext = mem_alloc(i_bytes)
-    let parent = mem_alloc(i_bytes)
+    const i_bytes = cap * 4
+    const f64_bytes = cap * 8
+    const alive = mem_alloc(i_bytes)
+    const gen = mem_alloc(i_bytes)
+    const fnext = mem_alloc(i_bytes)
+    const parent = mem_alloc(i_bytes)
     mem_zero(alive, i_bytes)
     mem_zero(gen, i_bytes)
     mem_zero(fnext, i_bytes)
 
-    let mut i = 0
+    let i = 0
     while i < cap {
         store_i32_at(parent, i, -1)
         store_i32_at(fnext, i, -1)
         i = i + 1
     }
 
-    let w = World {
+    const w = World {
         meta_ptr: meta,
         alive_ptr: alive,
         gen_ptr: gen,
@@ -116,17 +116,17 @@ export fn world_create(max_entities: i64) -> World {
     return w
 }
 
-export fn world_alive_count(w: World) -> i64 { return load_i32_at(w.meta_ptr, 2) }
-export fn world_high_water(w: World) -> i64 { return load_i32_at(w.meta_ptr, 1) }
+export function world_alive_count(w: World): i64 { return load_i32_at(w.meta_ptr, 2) }
+export function world_high_water(w: World): i64 { return load_i32_at(w.meta_ptr, 1) }
 
-export fn entity_spawn(w: World, mesh_id: i64, mat_id: i64, bound_radius: f64) -> i64 {
-    let free_head = load_i32_at(w.meta_ptr, 3)
-    let mut id = -1
+export function entity_spawn(w: World, mesh_id: i64, mat_id: i64, bound_radius: f64): i64 {
+    const free_head = load_i32_at(w.meta_ptr, 3)
+    let id = -1
     if free_head >= 0 {
         id = free_head
         store_i32_at(w.meta_ptr, 3, load_i32_at(w.free_next_ptr, id))
     } else {
-        let hw = load_i32_at(w.meta_ptr, 1)
+        const hw = load_i32_at(w.meta_ptr, 1)
         if hw >= w.max_entities { return -1 }
         id = hw
         store_i32_at(w.meta_ptr, 1, hw + 1)
@@ -150,7 +150,7 @@ export fn entity_spawn(w: World, mesh_id: i64, mat_id: i64, bound_radius: f64) -
     store_i32_at(w.mat_id_ptr, id, mat_id)
     store_u32_at(w.flags_ptr, id, ent_flag_visible() | ent_flag_cast_shadow() | ent_flag_pickable())
     store_f32_at(w.bound_r_ptr, id, if bound_radius > 0.01 { bound_radius } else { 1.0 })
-    let cb = id * 4
+    const cb = id * 4
     store_f32_at(w.col_ptr, cb + 0, 1.0)
     store_f32_at(w.col_ptr, cb + 1, 1.0)
     store_f32_at(w.col_ptr, cb + 2, 1.0)
@@ -158,7 +158,7 @@ export fn entity_spawn(w: World, mesh_id: i64, mat_id: i64, bound_radius: f64) -
     return id
 }
 
-export fn entity_despawn(w: World, id: i64) {
+export function entity_despawn(w: World, id: i64) {
     if id < 0 || id >= w.max_entities { return }
     if load_i32_at(w.alive_ptr, id) == 0 { return }
     store_i32_at(w.alive_ptr, id, 0)
@@ -168,35 +168,35 @@ export fn entity_despawn(w: World, id: i64) {
     store_i32_at(w.meta_ptr, 2, load_i32_at(w.meta_ptr, 2) - 1)
 }
 
-export fn entity_alive(w: World, id: i64) -> bool {
+export function entity_alive(w: World, id: i64): bool {
     if id < 0 || id >= w.max_entities { return false }
     return load_i32_at(w.alive_ptr, id) != 0
 }
 
-export fn entity_gen(w: World, id: i64) -> i64 {
+export function entity_gen(w: World, id: i64): i64 {
     if id < 0 || id >= w.max_entities { return -1 }
     return load_i32_at(w.gen_ptr, id)
 }
 
-export fn entity_set_parent(w: World, id: i64, parent_id: i64) {
+export function entity_set_parent(w: World, id: i64, parent_id: i64) {
     if !entity_alive(w, id) { return }
     if parent_id == id { return }
     store_i32_at(w.parent_ptr, id, parent_id)
 }
 
-export fn entity_set_pos(w: World, id: i64, x: f64, y: f64, z: f64) {
+export function entity_set_pos(w: World, id: i64, x: f64, y: f64, z: f64) {
     if !entity_alive(w, id) { return }
     store_f64_at(w.px_ptr, id, x)
     store_f64_at(w.py_ptr, id, y)
     store_f64_at(w.pz_ptr, id, z)
 }
 
-export fn entity_get_pos(w: World, id: i64) -> Vec3 {
+export function entity_get_pos(w: World, id: i64): Vec3 {
     if !entity_alive(w, id) { return v3(0.0, 0.0, 0.0) }
     return v3(load_f64_at(w.px_ptr, id), load_f64_at(w.py_ptr, id), load_f64_at(w.pz_ptr, id))
 }
 
-export fn entity_set_quat(w: World, id: i64, q: Quat) {
+export function entity_set_quat(w: World, id: i64, q: Quat) {
     if !entity_alive(w, id) { return }
     store_f64_at(w.qx_ptr, id, q.x)
     store_f64_at(w.qy_ptr, id, q.y)
@@ -204,7 +204,7 @@ export fn entity_set_quat(w: World, id: i64, q: Quat) {
     store_f64_at(w.qw_ptr, id, q.w)
 }
 
-export fn entity_get_quat(w: World, id: i64) -> Quat {
+export function entity_get_quat(w: World, id: i64): Quat {
     if !entity_alive(w, id) { return quat_identity() }
     return Quat {
         x: load_f64_at(w.qx_ptr, id),
@@ -214,83 +214,83 @@ export fn entity_get_quat(w: World, id: i64) -> Quat {
     }
 }
 
-export fn entity_set_euler(w: World, id: i64, rx: f64, ry: f64, rz: f64) {
+export function entity_set_euler(w: World, id: i64, rx: f64, ry: f64, rz: f64) {
     entity_set_quat(w, id, quat_from_euler(rx, ry, rz))
 }
 
-export fn entity_set_scale(w: World, id: i64, sx: f64, sy: f64, sz: f64) {
+export function entity_set_scale(w: World, id: i64, sx: f64, sy: f64, sz: f64) {
     if !entity_alive(w, id) { return }
     store_f64_at(w.sx_ptr, id, sx)
     store_f64_at(w.sy_ptr, id, sy)
     store_f64_at(w.sz_ptr, id, sz)
 }
 
-export fn entity_get_scale(w: World, id: i64) -> Vec3 {
+export function entity_get_scale(w: World, id: i64): Vec3 {
     if !entity_alive(w, id) { return v3(1.0, 1.0, 1.0) }
     return v3(load_f64_at(w.sx_ptr, id), load_f64_at(w.sy_ptr, id), load_f64_at(w.sz_ptr, id))
 }
 
-export fn entity_set_color(w: World, id: i64, r: f64, g: f64, b: f64, a: f64) {
+export function entity_set_color(w: World, id: i64, r: f64, g: f64, b: f64, a: f64) {
     if !entity_alive(w, id) { return }
-    let cb = id * 4
+    const cb = id * 4
     store_f32_at(w.col_ptr, cb + 0, r)
     store_f32_at(w.col_ptr, cb + 1, g)
     store_f32_at(w.col_ptr, cb + 2, b)
     store_f32_at(w.col_ptr, cb + 3, a)
 }
 
-export fn entity_set_flags(w: World, id: i64, flags: i64) {
+export function entity_set_flags(w: World, id: i64, flags: i64) {
     if !entity_alive(w, id) { return }
     store_u32_at(w.flags_ptr, id, flags)
 }
 
-export fn entity_get_flags(w: World, id: i64) -> i64 {
+export function entity_get_flags(w: World, id: i64): i64 {
     if !entity_alive(w, id) { return 0 }
     return load_u32_at(w.flags_ptr, id)
 }
 
-export fn entity_mesh_id(w: World, id: i64) -> i64 {
+export function entity_mesh_id(w: World, id: i64): i64 {
     if !entity_alive(w, id) { return 0 }
     return load_i32_at(w.mesh_id_ptr, id)
 }
 
-export fn entity_mat_id(w: World, id: i64) -> i64 {
+export function entity_mat_id(w: World, id: i64): i64 {
     if !entity_alive(w, id) { return 0 }
     return load_i32_at(w.mat_id_ptr, id)
 }
 
-export fn entity_world_pos(w: World, id: i64) -> Vec3 {
+export function entity_world_pos(w: World, id: i64): Vec3 {
     if !entity_alive(w, id) { return v3(0.0, 0.0, 0.0) }
-    let b = id * 4
+    const b = id * 4
     return v3(load_f32_at(w.world_pos_ptr, b + 0), load_f32_at(w.world_pos_ptr, b + 1), load_f32_at(w.world_pos_ptr, b + 2))
 }
 
-export fn entity_world_radius(w: World, id: i64) -> f64 {
+export function entity_world_radius(w: World, id: i64): f64 {
     if !entity_alive(w, id) { return 0.0 }
     return load_f32_at(w.world_pos_ptr, id * 4 + 3)
 }
 
 /// Update all local and hierarchical world matrices & world bounding spheres.
-export fn world_update_transforms(w: World) {
-    let hw = world_high_water(w)
+export function world_update_transforms(w: World) {
+    const hw = world_high_water(w)
     // Pass 1: compose local matrices (also world matrices for root entities)
-    let mut i = 0
+    let i = 0
     while i < hw {
         if load_i32_at(w.alive_ptr, i) != 0 {
-            let lm = w.local_mat_ptr + i * 64
-            let sx = load_f64_at(w.sx_ptr, i)
-            let sy = load_f64_at(w.sy_ptr, i)
-            let sz = load_f64_at(w.sz_ptr, i)
+            const lm = w.local_mat_ptr + i * 64
+            const sx = load_f64_at(w.sx_ptr, i)
+            const sy = load_f64_at(w.sy_ptr, i)
+            const sz = load_f64_at(w.sz_ptr, i)
             mat4_compose_trsq(
                 load_f64_at(w.px_ptr, i), load_f64_at(w.py_ptr, i), load_f64_at(w.pz_ptr, i),
                 load_f64_at(w.qx_ptr, i), load_f64_at(w.qy_ptr, i), load_f64_at(w.qz_ptr, i), load_f64_at(w.qw_ptr, i),
                 sx, sy, sz,
                 lm
             )
-            let p = load_i32_at(w.parent_ptr, i)
-            let wm = w.world_mat_ptr + i * 64
+            const p = load_i32_at(w.parent_ptr, i)
+            const wm = w.world_mat_ptr + i * 64
             if p < 0 {
-                let mut k = 0
+                let k = 0
                 while k < 16 {
                     store_f32_at(wm, k, load_f32_at(lm, k))
                     k = k + 1
@@ -301,12 +301,12 @@ export fn world_update_transforms(w: World) {
     }
 
     // Pass 2: propagate parent -> child hierarchy (supports deep skeletal chains up to depth 7+)
-    let mut pass = 0
+    let pass = 0
     while pass < 6 {
         i = 0
         while i < hw {
             if load_i32_at(w.alive_ptr, i) != 0 {
-                let p = load_i32_at(w.parent_ptr, i)
+                const p = load_i32_at(w.parent_ptr, i)
                 if p >= 0 && load_i32_at(w.alive_ptr, p) != 0 {
                     mat4_mul(w.world_mat_ptr + p * 64, w.local_mat_ptr + i * 64, w.world_mat_ptr + i * 64)
                 }
@@ -320,16 +320,16 @@ export fn world_update_transforms(w: World) {
     i = 0
     while i < hw {
         if load_i32_at(w.alive_ptr, i) != 0 {
-            let wm = w.world_mat_ptr + i * 64
-            let wx = load_f32_at(wm, 12)
-            let wy = load_f32_at(wm, 13)
-            let wz = load_f32_at(wm, 14)
-            let c0 = f_sqrt(load_f32_at(wm, 0) * load_f32_at(wm, 0) + load_f32_at(wm, 1) * load_f32_at(wm, 1) + load_f32_at(wm, 2) * load_f32_at(wm, 2))
-            let c1 = f_sqrt(load_f32_at(wm, 4) * load_f32_at(wm, 4) + load_f32_at(wm, 5) * load_f32_at(wm, 5) + load_f32_at(wm, 6) * load_f32_at(wm, 6))
-            let c2 = f_sqrt(load_f32_at(wm, 8) * load_f32_at(wm, 8) + load_f32_at(wm, 9) * load_f32_at(wm, 9) + load_f32_at(wm, 10) * load_f32_at(wm, 10))
-            let max_s = f_max(c0, f_max(c1, c2))
-            let wr = load_f32_at(w.bound_r_ptr, i) * max_s
-            let b = i * 4
+            const wm = w.world_mat_ptr + i * 64
+            const wx = load_f32_at(wm, 12)
+            const wy = load_f32_at(wm, 13)
+            const wz = load_f32_at(wm, 14)
+            const c0 = f_sqrt(load_f32_at(wm, 0) * load_f32_at(wm, 0) + load_f32_at(wm, 1) * load_f32_at(wm, 1) + load_f32_at(wm, 2) * load_f32_at(wm, 2))
+            const c1 = f_sqrt(load_f32_at(wm, 4) * load_f32_at(wm, 4) + load_f32_at(wm, 5) * load_f32_at(wm, 5) + load_f32_at(wm, 6) * load_f32_at(wm, 6))
+            const c2 = f_sqrt(load_f32_at(wm, 8) * load_f32_at(wm, 8) + load_f32_at(wm, 9) * load_f32_at(wm, 9) + load_f32_at(wm, 10) * load_f32_at(wm, 10))
+            const max_s = f_max(c0, f_max(c1, c2))
+            const wr = load_f32_at(w.bound_r_ptr, i) * max_s
+            const b = i * 4
             store_f32_at(w.world_pos_ptr, b + 0, wx)
             store_f32_at(w.world_pos_ptr, b + 1, wy)
             store_f32_at(w.world_pos_ptr, b + 2, wz)
@@ -340,28 +340,28 @@ export fn world_update_transforms(w: World) {
 }
 
 /// Raycast against all pickable entities' world bounding spheres, returning closest hit.
-export fn world_raycast_pick(w: World, ray: Ray) -> PickHit {
-    let hw = world_high_water(w)
-    let mut best_id = -1
-    let mut best_t = 1000000000.0
-    let mut i = 0
+export function world_raycast_pick(w: World, ray: Ray): PickHit {
+    const hw = world_high_water(w)
+    let best_id = -1
+    let best_t = 1000000000.0
+    let i = 0
     while i < hw {
         if load_i32_at(w.alive_ptr, i) != 0 {
-            let fl = load_u32_at(w.flags_ptr, i)
+            const fl = load_u32_at(w.flags_ptr, i)
             if (fl & ent_flag_visible()) != 0 && (fl & ent_flag_pickable()) != 0 {
-                let b = i * 4
-                let cx = load_f32_at(w.world_pos_ptr, b + 0)
-                let cy = load_f32_at(w.world_pos_ptr, b + 1)
-                let cz = load_f32_at(w.world_pos_ptr, b + 2)
-                let r = load_f32_at(w.world_pos_ptr, b + 3)
-                let ocx = ray.ox - cx
-                let ocy = ray.oy - cy
-                let ocz = ray.oz - cz
-                let proj = ocx * ray.dx + ocy * ray.dy + ocz * ray.dz
-                let c = ocx * ocx + ocy * ocy + ocz * ocz - r * r
-                let disc = proj * proj - c
+                const b = i * 4
+                const cx = load_f32_at(w.world_pos_ptr, b + 0)
+                const cy = load_f32_at(w.world_pos_ptr, b + 1)
+                const cz = load_f32_at(w.world_pos_ptr, b + 2)
+                const r = load_f32_at(w.world_pos_ptr, b + 3)
+                const ocx = ray.ox - cx
+                const ocy = ray.oy - cy
+                const ocz = ray.oz - cz
+                const proj = ocx * ray.dx + ocy * ray.dy + ocz * ray.dz
+                const c = ocx * ocx + ocy * ocy + ocz * ocz - r * r
+                const disc = proj * proj - c
                 if disc >= 0.0 {
-                    let t = -proj - f_sqrt(disc)
+                    const t = -proj - f_sqrt(disc)
                     if t > 0.01 && t < best_t {
                         best_t = t
                         best_id = i
