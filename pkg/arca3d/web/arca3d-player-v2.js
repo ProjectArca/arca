@@ -51,7 +51,9 @@ void main() {
   mat4 model = mat4(aM0, aM1, aM2, aM3);
   vec4 wp = model * vec4(aPos, 1.0);
   vWorldPos = wp.xyz;
-  vWorldNrm = normalize(mat3(model) * aNrm);
+  vec3 c0 = aM0.xyz, c1 = aM1.xyz, c2 = aM2.xyz;
+  mat3 invNrm = mat3(c0 / max(dot(c0, c0), 1e-6), c1 / max(dot(c1, c1), 1e-6), c2 / max(dot(c2, c2), 1e-6));
+  vWorldNrm = normalize(invNrm * aNrm);
   vShadowPos = uLightVP * wp;
   vTint = aCol;
   gl_Position = uViewProj * wp;
@@ -105,6 +107,7 @@ vec3 pbrLight(vec3 N, vec3 V, vec3 L, vec3 rad, vec3 albedo, float met, float ro
 }
 void main() {
   vec3 N = normalize(vWorldNrm);
+  if (!gl_FrontFacing && (uMatFlags & 1) != 0) N = -N;
   vec3 V = normalize(uCamPos - vWorldPos);
   vec3 base = uAlbedo.rgb * vTint.rgb;
   if ((uMatFlags & 2) != 0) { fragColor = vec4(base + uEmissive.rgb * uEmissive.w, uAlbedo.a * vTint.a); return; }
@@ -136,22 +139,48 @@ void main() {
       shadow = mix(0.24, 1.0, acc / 9.0);
     }
   }
-  vec3 Lo = pbrLight(N, V, normalize(uSunDirInt.xyz), uSunColFogD.rgb * uSunDirInt.w, base, met, rough, f0) * shadow;
-  for (int i = 0; i < 8; i++) {
-    if (i >= uPointCount) break;
-    vec3 lp = uPointPosR[i].xyz - vWorldPos;
-    float d = length(lp);
-    float rr = max(uPointPosR[i].w, 0.1);
-    if (d < rr) {
-      float att = pow(clamp(1.0 - d / rr, 0.0, 1.0), 2.0) / (1.0 + 0.15 * d * d);
-      Lo += pbrLight(N, V, lp / max(d, 0.0001), uPointColI[i].rgb * uPointColI[i].w * att, base, met, rough, f0);
+  vec3 Lsun = normalize(uSunDirInt.xyz);
+  vec3 col;
+  if ((uMatFlags & 32) != 0) {
+    float ndl = dot(N, Lsun);
+    float ndv = max(dot(N, V), 0.0);
+    float cel = smoothstep(0.05, 0.14, ndl * shadow);
+    vec3 shadowTint = mix(vec3(0.66, 0.65, 0.80), vec3(1.06, 1.04, 1.02), cel);
+    vec3 H = normalize(V + Lsun);
+    float specBand = smoothstep(0.72, 0.84, pow(max(dot(N, H), 0.0), mix(18.0, 48.0, 1.0 - rough))) * (0.28 + 0.55 * met) * cel;
+    float rim = smoothstep(0.58, 0.80, 1.0 - ndv) * (0.22 + 0.25 * cel);
+    float ink = mix(0.42, 1.0, smoothstep(0.10, 0.24, ndv));
+    vec3 ptSum = vec3(0.0);
+    for (int i = 0; i < 8; i++) {
+      if (i >= uPointCount) break;
+      vec3 lp = uPointPosR[i].xyz - vWorldPos;
+      float d = length(lp);
+      float rr = max(uPointPosR[i].w, 0.1);
+      if (d < rr) {
+        float att = pow(clamp(1.0 - d / rr, 0.0, 1.0), 2.0) / (1.0 + 0.2 * d * d);
+        float pndl = smoothstep(0.0, 0.35, max(dot(N, lp / max(d, 0.0001)), 0.0));
+        ptSum += base * uPointColI[i].rgb * (uPointColI[i].w * 0.28 * att * pndl);
+      }
     }
+    col = (base * shadowTint * uSunColFogD.rgb + uSunColFogD.rgb * specBand + uSkyCol * rim + ptSum) * ink + uEmissive.rgb * uEmissive.w;
+  } else {
+    vec3 Lo = pbrLight(N, V, Lsun, uSunColFogD.rgb * uSunDirInt.w, base, met, rough, f0) * shadow;
+    for (int i = 0; i < 8; i++) {
+      if (i >= uPointCount) break;
+      vec3 lp = uPointPosR[i].xyz - vWorldPos;
+      float d = length(lp);
+      float rr = max(uPointPosR[i].w, 0.1);
+      if (d < rr) {
+        float att = pow(clamp(1.0 - d / rr, 0.0, 1.0), 2.0) / (1.0 + 0.15 * d * d);
+        Lo += pbrLight(N, V, lp / max(d, 0.0001), uPointColI[i].rgb * uPointColI[i].w * att, base, met, rough, f0);
+      }
+    }
+    vec3 amb = mix(uGndCol, uSkyCol, 0.5 + 0.5 * N.y);
+    vec3 R = reflect(-V, N);
+    vec3 envSpec = mix(uGndCol * 0.8, uSkyCol * 1.85, clamp(R.y * 0.5 + 0.5, 0.0, 1.0));
+    vec3 Fe = fresnel(max(dot(N, V), 0.0), f0);
+    col = ((1.0 - Fe) * (1.0 - met) * base * amb + Fe * envSpec * (1.0 - rough * 0.72)) * uMRA.z + Lo + uEmissive.rgb * uEmissive.w;
   }
-  vec3 amb = mix(uGndCol, uSkyCol, 0.5 + 0.5 * N.y);
-  vec3 R = reflect(-V, N);
-  vec3 envSpec = mix(uGndCol * 0.8, uSkyCol * 1.85, clamp(R.y * 0.5 + 0.5, 0.0, 1.0));
-  vec3 Fe = fresnel(max(dot(N, V), 0.0), f0);
-  vec3 col = ((1.0 - Fe) * (1.0 - met) * base * amb + Fe * envSpec * (1.0 - rough * 0.72)) * uMRA.z + Lo + uEmissive.rgb * uEmissive.w;
   float dist = length(uCamPos - vWorldPos);
   col = mix(col, uFogCol, clamp(1.0 - exp(-dist * dist * uSunColFogD.w * uSunColFogD.w), 0.0, 1.0));
   col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);

@@ -1,0 +1,62 @@
+/// Pure sans-I/O (`caps = []`) Character Animation, Cross-Fade Blending & Expression Helpers.
+
+import { pi } from "./math3d"
+
+export fn anim_lerp(a: f64, b: f64, t: f64) -> f64 {
+    let k = f_clamp(t, 0.0, 1.0)
+    return a + (b - a) * k
+}
+
+export fn anim_smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
+    if f_abs(e1 - e0) < 0.000001 { return 0.0 }
+    let t = f_clamp((x - e0) / (e1 - e0), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+}
+
+export fn anim_ease_out(t: f64) -> f64 {
+    let k = 1.0 - f_clamp(t, 0.0, 1.0)
+    return 1.0 - k * k * k
+}
+
+/// Frame-rate-independent exponential smoothing toward `target`.
+export fn anim_damp(cur: f64, target: f64, rate: f64, dt: f64) -> f64 {
+    let k = 1.0 - f_exp(-rate * f_clamp(dt, 0.0, 0.1))
+    return cur + (target - cur) * k
+}
+
+/// Smooth pose state cross-fade weight (`active = 1` ramps to 1.0, `0` ramps to 0.0).
+export fn anim_state_blend(cur_w: f64, active: bool, dt: f64, speed: f64) -> f64 {
+    let target = if active { 1.0 } else { 0.0 }
+    let step = f_clamp(dt * speed, 0.0, 1.0)
+    if cur_w < target { return f_min(target, cur_w + step) }
+    return f_max(target, cur_w - step)
+}
+
+/// Natural anime eye auto-blink curve (`0.0` = open, `1.0` = closed, ~3.8s cadence + occasional double blink).
+export fn anim_blink_factor(time: f64) -> f64 {
+    let period = 3.8
+    let cyc = time - f_floor(time / period) * period
+    let mut b = 0.0
+    if cyc < 0.14 {
+        b = f_sin((cyc / 0.14) * pi())
+    }
+    // Every 3rd cycle perform a cute quick double-blink
+    let idx = to_i64(f_floor(time / period))
+    if (idx % 3) == 1 && cyc >= 0.22 && cyc < 0.34 {
+        let b2 = f_sin(((cyc - 0.22) / 0.12) * pi())
+        b = f_max(b, b2)
+    }
+    return b * b
+}
+
+/// Asymmetric biomechanical walk-cycle knee bend (`phase` in radians; peak bend during swing lift).
+export fn anim_walk_knee(phase: f64) -> f64 {
+    let s = f_sin(phase - 0.55)
+    let lift = f_max(0.0, s)
+    return 0.06 + 0.92 * lift * lift
+}
+
+/// Walk-cycle ankle pitch (gentle heel-strike lift + toe-off push).
+export fn anim_walk_ankle(phase: f64) -> f64 {
+    return -0.18 * f_sin(phase + 0.35) + 0.14 * f_max(0.0, f_sin(phase - 1.1))
+}

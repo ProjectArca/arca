@@ -10,6 +10,7 @@ export fn mat_flag_unlit() -> i64 { return 2 }
 export fn mat_flag_wireframe() -> i64 { return 4 }
 export fn mat_flag_receive_shadow() -> i64 { return 8 }
 export fn mat_flag_ground_grid() -> i64 { return 16 }
+export fn mat_flag_toon() -> i64 { return 32 }
 
 // Each PBR Material occupies 48 bytes (12 f32/u32 words, 16-byte aligned for Metal):
 //  0..3: albedo (r, g, b, a)
@@ -75,6 +76,16 @@ export fn material_set(
     store_f32_at(tbl.ptr, w + 9, eg)
     store_f32_at(tbl.ptr, w + 10, eb)
     store_f32_at(tbl.ptr, w + 11, e_strength)
+}
+
+export fn material_set_flags(tbl: MaterialTable, idx: i64, flags: i64) {
+    if idx < 0 || idx >= tbl.max_mats { return }
+    store_u32_at(tbl.ptr, idx * 12 + 7, flags)
+}
+
+export fn material_get_flags(tbl: MaterialTable, idx: i64) -> i64 {
+    if idx < 0 || idx >= tbl.max_mats { return 0 }
+    return load_u32_at(tbl.ptr, idx * 12 + 7)
 }
 
 /// Multi-light + directional shadow-map rig (sun + hemisphere + up to 8 dynamic point lights + fog).

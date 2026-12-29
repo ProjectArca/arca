@@ -1,0 +1,470 @@
+/// Pure-Arca (`caps = []`) Frieren v2 Character Controller, 4-State Animator & Benchmark Showcase.
+/// States: 0=Idle Hero Staff · 1=Walk Cycle · 2=Action Zoltraak! · 3=Turnaround A-Pose.
+/// Expressions: 0=Deadpan · 1=Smug (=w=) · 2=Battle · 3=Happy (+ Auto-Blink).
+
+import {
+    Engine3D, engine3d_create, engine3d_find_mesh_desc,
+    engine3d_set_clear, engine3d_step_and_emit, engine3d_set_wireframe, engine3d_wireframe,
+    engine3d_set_selected,
+    light_set_sun, light_set_hemisphere, light_set_fog, light_set_point,
+    entity_set_parent, entity_set_pos, entity_set_euler, entity_set_scale, entity_set_flags,
+    ent_flag_visible,
+    camera_set_orbit, camera_orbit_drag, camera_pan_drag, camera_zoom,
+    input_key_pressed, input_mouse_down, input_mouse_dx, input_mouse_dy, input_wheel_y,
+    key_p, key_r, key_g, key_f, key_c, key_space, key_1, key_2, key_3, key_4,
+    mem_alloc, store_f64_at, load_f64_at, store_i32_at, load_i32_at,
+    ByteSlice, export_mesh_obj_bytes, export_mesh_stl_binary, export_mesh_glb, pi,
+    anim_lerp, anim_smoothstep, anim_ease_out, anim_blink_factor, anim_walk_knee, anim_walk_ankle
+} from "arca3d"
+import {
+    FrierenRig, frieren_rig_build, rig_set_toon, rig_set_hand_pose, rig_apply_expression,
+    expr_deadpan, expr_smug, expr_battle, expr_happy
+} from "./frieren_rig"
+
+export fn anim_idle() -> i64     { return 0 }
+export fn anim_walk() -> i64     { return 1 }
+export fn anim_zoltraak() -> i64 { return 2 }
+export fn anim_apose() -> i64    { return 3 }
+
+export struct FrierenApp {
+    eng: Engine3D,
+    rig: FrierenRig,
+    /// i32[8]: 0=anim_state, 1=expr_mode, 2=toon_on, 3=turntable, 4=swarm_tier, 5=cam_preset
+    state_ptr: i64,
+    /// f64[4]: 0=time, 1=action_t, 2=walk_phase, 3=reserved
+    clock_ptr: i64
+}
+
+export fn frieren_create(width: f64, height: f64, depth_zo: i64) -> FrierenApp {
+    let eng = engine3d_create(1600, 16, width, height, depth_zo)
+    engine3d_set_clear(eng, 0.068, 0.074, 0.122, 1.0)
+    light_set_sun(eng.lights, 0.44, 0.78, 0.68, 1.0, 0.97, 0.95, 2.7)
+    light_set_hemisphere(eng.lights, 0.42, 0.46, 0.66, 0.16, 0.15, 0.22)
+    light_set_fog(eng.lights, 0.016, 0.068, 0.074, 0.122)
+
+    let rig = frieren_rig_build(eng, 1000, 1) // Anime Toon ON by default!
+    camera_set_orbit(eng.camera, 0.0, 1.12, 0.0, 1.26, 0.13, 3.25)
+    engine3d_set_selected(eng, -1)
+
+    let st = mem_alloc(32)
+    store_i32_at(st, 0, anim_idle())
+    store_i32_at(st, 1, expr_deadpan())
+    store_i32_at(st, 2, 1) // toon ON
+    store_i32_at(st, 3, 0) // turntable OFF
+    store_i32_at(st, 4, 0) // swarm 0
+    store_i32_at(st, 5, 1) // cam preset 1
+
+    let clk = mem_alloc(32)
+    store_f64_at(clk, 0, 0.0)
+    store_f64_at(clk, 1, 0.0)
+    store_f64_at(clk, 2, 0.0)
+
+    return FrierenApp { eng: eng, rig: rig, state_ptr: st, clock_ptr: clk }
+}
+
+export fn frieren_anim_state(app: FrierenApp) -> i64 { return load_i32_at(app.state_ptr, 0) }
+export fn frieren_expr_mode(app: FrierenApp) -> i64 {
+    if load_i32_at(app.state_ptr, 0) == anim_zoltraak() { return expr_battle() }
+    return load_i32_at(app.state_ptr, 1)
+}
+export fn frieren_toon_on(app: FrierenApp) -> i64    { return load_i32_at(app.state_ptr, 2) }
+export fn frieren_swarm_count(app: FrierenApp) -> i64 {
+    let tier = load_i32_at(app.state_ptr, 4)
+    if tier == 1 { return 250 }
+    if tier == 2 { return 1000 }
+    return 0
+}
+
+export fn frieren_set_anim(app: FrierenApp, state: i64) {
+    let clamped = state % 4
+    store_i32_at(app.state_ptr, 0, clamped)
+    if clamped == anim_zoltraak() {
+        store_f64_at(app.clock_ptr, 1, 0.0) // restart Zoltraak sequence from charge!
+    }
+}
+
+export fn frieren_cycle_anim(app: FrierenApp) {
+    frieren_set_anim(app, (load_i32_at(app.state_ptr, 0) + 1) % 4)
+}
+
+export fn frieren_set_expr(app: FrierenApp, expr: i64) {
+    store_i32_at(app.state_ptr, 1, expr % 4)
+}
+
+export fn frieren_cycle_expr(app: FrierenApp) {
+    frieren_set_expr(app, (load_i32_at(app.state_ptr, 1) + 1) % 4)
+}
+
+export fn frieren_toggle_toon(app: FrierenApp) {
+    let next = if load_i32_at(app.state_ptr, 2) == 0 { 1 } else { 0 }
+    store_i32_at(app.state_ptr, 2, next)
+    rig_set_toon(app.eng, app.rig, next)
+}
+
+export fn frieren_toggle_turntable(app: FrierenApp) {
+    let cur = load_i32_at(app.state_ptr, 3)
+    store_i32_at(app.state_ptr, 3, if cur == 0 { 1 } else { 0 })
+}
+
+export fn frieren_set_camera_preset(app: FrierenApp, preset: i64) {
+    store_i32_at(app.state_ptr, 5, preset)
+    if preset == 1 {
+        // 1: Full-body 3/4 Hero
+        camera_set_orbit(app.eng.camera, 0.0, 1.12, 0.0, 1.26, 0.13, 3.25)
+    } else if preset == 2 {
+        // 2: Face & Expressions Close-up
+        camera_set_orbit(app.eng.camera, 0.0, 1.62, 0.0, 1.48, 0.04, 1.05)
+    } else if preset == 3 {
+        // 3: Hand & 5-Finger Detail Close-up (frames right gripping hand + left fingers)
+        camera_set_orbit(app.eng.camera, -0.18, 1.04, 0.20, 1.25, 0.08, 0.92)
+    } else {
+        // 4: Wide Action Shot (frames full Zoltraak magic circle & beam!)
+        camera_set_orbit(app.eng.camera, 0.25, 1.22, 1.20, 0.62, 0.16, 5.20)
+    }
+}
+
+export fn frieren_cycle_swarm(app: FrierenApp) {
+    let next = (load_i32_at(app.state_ptr, 4) + 1) % 3
+    store_i32_at(app.state_ptr, 4, next)
+    let want = if next == 1 { 250 } else { if next == 2 { 1000 } else { 0 } }
+    let base = load_i32_at(app.rig.bones_ptr, 32)
+    let max_n = load_i32_at(app.rig.bones_ptr, 33)
+    let mut i = 0
+    while i < max_n {
+        entity_set_flags(app.eng.world, base + i, if i < want { ent_flag_visible() } else { 0 })
+        i = i + 1
+    }
+}
+
+export fn frieren_step(app: FrierenApp, dt: f64) -> i64 {
+    let inp = app.eng.input
+    let t = load_f64_at(app.clock_ptr, 0) + dt
+    store_f64_at(app.clock_ptr, 0, t)
+
+    // Keyboard controls
+    if input_key_pressed(inp, key_p())     { frieren_cycle_anim(app) }
+    if input_key_pressed(inp, key_f())     { frieren_cycle_expr(app) }
+    if input_key_pressed(inp, key_c())     { frieren_toggle_toon(app) }
+    if input_key_pressed(inp, key_r())     { frieren_toggle_turntable(app) }
+    if input_key_pressed(inp, key_space()) { frieren_cycle_swarm(app) }
+    if input_key_pressed(inp, key_g()) {
+        engine3d_set_wireframe(app.eng, if engine3d_wireframe(app.eng) == 0 { 1 } else { 0 })
+    }
+    if input_key_pressed(inp, key_1()) { frieren_set_camera_preset(app, 1) }
+    if input_key_pressed(inp, key_2()) { frieren_set_camera_preset(app, 2) }
+    if input_key_pressed(inp, key_3()) { frieren_set_camera_preset(app, 3) }
+    if input_key_pressed(inp, key_4()) { frieren_set_camera_preset(app, 4) }
+
+    // Mouse Orbit / Pan / Zoom
+    let mdx = input_mouse_dx(inp)
+    let mdy = input_mouse_dy(inp)
+    let wy  = input_wheel_y(inp)
+    if input_mouse_down(inp, 0) { camera_orbit_drag(app.eng.camera, mdx, mdy) }
+    if input_mouse_down(inp, 1) { camera_pan_drag(app.eng.camera, mdx, mdy) }
+    if f_abs(wy) > 0.0001       { camera_zoom(app.eng.camera, wy) }
+
+    // Fetch bones
+    let b = app.rig.bones_ptr
+    let e_root       = load_i32_at(b, 0)
+    let e_hips       = load_i32_at(b, 1)
+    let e_torso      = load_i32_at(b, 2)
+    let e_skirt      = load_i32_at(b, 3)
+    let e_neck       = load_i32_at(b, 4)
+    let e_head       = load_i32_at(b, 5)
+    let e_l_thigh    = load_i32_at(b, 6)
+    let e_l_knee     = load_i32_at(b, 7)
+    let e_l_ankle    = load_i32_at(b, 8)
+    let e_r_thigh    = load_i32_at(b, 9)
+    let e_r_knee     = load_i32_at(b, 10)
+    let e_r_ankle    = load_i32_at(b, 11)
+    let e_l_shoulder = load_i32_at(b, 12)
+    let e_l_elbow    = load_i32_at(b, 13)
+    let e_l_hand     = load_i32_at(b, 14)
+    let e_r_shoulder = load_i32_at(b, 15)
+    let e_r_elbow    = load_i32_at(b, 16)
+    let e_r_hand     = load_i32_at(b, 17)
+    let e_l_tail_top = load_i32_at(b, 18)
+    let e_l_tail_mid = load_i32_at(b, 19)
+    let e_r_tail_top = load_i32_at(b, 20)
+    let e_r_tail_mid = load_i32_at(b, 21)
+    let e_l_earring  = load_i32_at(b, 22)
+    let e_r_earring  = load_i32_at(b, 23)
+    let e_staff      = load_i32_at(b, 24)
+    let e_rune       = load_i32_at(b, 25)
+    let e_fx_root    = load_i32_at(b, 26)
+    let e_magic_o    = load_i32_at(b, 27)
+    let e_magic_i    = load_i32_at(b, 28)
+    let e_beam_core  = load_i32_at(b, 29)
+    let e_beam_aura  = load_i32_at(b, 30)
+    let e_mo_ring    = load_i32_at(b, 36)
+    let e_mi_ring    = load_i32_at(b, 37)
+
+    let state = load_i32_at(app.state_ptr, 0)
+    let spin  = load_i32_at(app.state_ptr, 3)
+    let w     = app.eng.world
+
+    // Default VFX hidden unless Zoltraak active
+    entity_set_flags(w, e_magic_o,   0)
+    entity_set_flags(w, e_magic_i,   0)
+    entity_set_flags(w, e_mo_ring,   0)
+    entity_set_flags(w, e_mi_ring,   0)
+    entity_set_flags(w, e_beam_core, 0)
+    entity_set_flags(w, e_beam_aura, 0)
+
+    let breath = f_sin(t * 2.1) * 0.008
+    let sway   = f_sin(t * 1.4) * 0.042
+    let wind   = f_sin(t * 2.4 + 0.5) * 0.06
+
+    entity_set_euler(w, e_root, 0.0, if spin != 0 { t * 0.65 } else { 0.0 }, 0.0)
+    entity_set_euler(w, e_neck, 0.0, 0.0, 0.0)
+
+    let mut active_expr = load_i32_at(app.state_ptr, 1)
+    let mut ruby_glow = 2.4 + 0.45 * f_sin(t * 3.0)
+    let mut beam_flash = 0.0
+
+    if state == anim_idle() {
+        // === STATE 0: HERO STAFF IDLE (Ref #1 — Staff physically locked in right 5-finger hand!) ===
+        entity_set_pos(w,   e_hips,  0.0, 0.78 + breath * 0.5, 0.0)
+        entity_set_euler(w, e_hips,  0.0, 0.04, 0.015 * f_sin(t * 1.4))
+        entity_set_pos(w,   e_torso, 0.0, 0.16 + breath, 0.0)
+        entity_set_euler(w, e_torso, 0.0, sway * 0.30, 0.0)
+        entity_set_euler(w, e_skirt, 0.0, 0.0, -0.015 * f_sin(t * 1.4))
+        entity_set_euler(w, e_head,  f_sin(t * 1.1) * 0.025, -sway * 0.50, f_sin(t * 0.9) * 0.025)
+
+        // Subtle contrapposto legs
+        entity_set_euler(w, e_l_thigh,  0.14, 0.0,  0.03)
+        entity_set_euler(w, e_l_knee,   0.08, 0.0,  0.0)
+        entity_set_euler(w, e_l_ankle, -0.18, 0.0,  0.0)
+        entity_set_euler(w, e_r_thigh, -0.12, 0.0, -0.03)
+        entity_set_euler(w, e_r_knee,   0.14, 0.0,  0.0)
+        entity_set_euler(w, e_r_ankle,  0.02, 0.0,  0.0)
+
+        // Left arm relaxed + natural softly curled 5 fingers
+        entity_set_euler(w, e_l_shoulder, -0.08 + sway * 0.22, 0.0,  0.20)
+        entity_set_euler(w, e_l_elbow,    -0.18, 0.0, 0.04)
+        entity_set_euler(w, e_l_hand,      0.0, -0.15, -0.08)
+        rig_set_hand_pose(app.eng, app.rig, false, 0.25, 0.22, 0.32, 0.42, 0.50, 0.35)
+
+        // Right arm raised forward holding staff diagonally across right shoulder!
+        entity_set_euler(w, e_r_shoulder, -0.46, 0.12, -0.22)
+        entity_set_euler(w, e_r_elbow,    -0.78, 0.16,  0.20)
+        entity_set_euler(w, e_r_hand,      0.10, 0.22, -0.18)
+        rig_set_hand_pose(app.eng, app.rig, true, 0.98, 1.28, 1.34, 1.36, 1.32, 0.02)
+
+        // Lock staff directly to right hand so 5 fingers physically hold the shaft!
+        entity_set_parent(w, e_staff, e_r_hand)
+        entity_set_pos(w,    e_staff, 0.00, -0.056, 0.018)
+        entity_set_euler(w,  e_staff, 1.05, 0.14, -0.82)
+
+        // 2-bone twin-tail gentle breeze + pendulum earrings
+        entity_set_euler(w, e_l_tail_top, 0.06 + wind * 0.45, 0.0,  0.08 + wind)
+        entity_set_euler(w, e_l_tail_mid, 0.05 + f_sin(t * 2.4 - 0.5) * 0.08, 0.0, 0.06 + f_sin(t * 2.4 - 0.6) * 0.10)
+        entity_set_euler(w, e_r_tail_top, 0.06 - wind * 0.45, 0.0, -0.08 + wind * 0.8)
+        entity_set_euler(w, e_r_tail_mid, 0.05 - f_sin(t * 2.4 - 0.5) * 0.08, 0.0, -0.06 + f_sin(t * 2.4 - 0.6) * 0.09)
+        entity_set_euler(w, e_l_earring, wind * 0.5, 0.0, wind * 0.9)
+        entity_set_euler(w, e_r_earring, -wind * 0.5, 0.0, wind * 0.9)
+
+    } else if state == anim_walk() {
+        // === STATE 1: NATURAL MAGE WALK CYCLE (Staff upright at right side, locked in right hand!) ===
+        let wp = load_f64_at(app.clock_ptr, 2) + dt * 5.2
+        store_f64_at(app.clock_ptr, 2, wp)
+        let s  = f_sin(wp)
+        let c  = f_cos(wp)
+        let c2 = f_cos(wp * 2.0)
+        let bob = f_abs(f_sin(wp)) * 0.036
+
+        entity_set_pos(w,   e_hips,  s * 0.018, 0.76 + bob, 0.0)
+        entity_set_euler(w, e_hips,  0.05, -s * 0.12, s * 0.045)
+        entity_set_pos(w,   e_torso, 0.0, 0.16 + breath * 0.4, 0.0)
+        entity_set_euler(w, e_torso, 0.04, s * 0.14, -s * 0.035)
+        entity_set_euler(w, e_skirt, 0.04 + f_abs(s) * 0.06, -s * 0.08, s * 0.05)
+        entity_set_euler(w, e_head, -0.03 - c2 * 0.025, -s * 0.06, 0.0)
+
+        // Graceful biomechanical leg stride (zero skirt clipping)
+        let lk = anim_walk_knee(wp) * 0.78
+        let rk = anim_walk_knee(wp + pi()) * 0.78
+        entity_set_euler(w, e_l_thigh, -s * 0.34 - 0.03, 0.0,  0.02)
+        entity_set_euler(w, e_l_knee,   lk,              0.0,  0.0)
+        entity_set_euler(w, e_l_ankle,  anim_walk_ankle(wp), 0.0, 0.0)
+
+        entity_set_euler(w, e_r_thigh,  s * 0.34 - 0.03, 0.0, -0.02)
+        entity_set_euler(w, e_r_knee,   rk,              0.0,  0.0)
+        entity_set_euler(w, e_r_ankle,  anim_walk_ankle(wp + pi()), 0.0, 0.0)
+
+        // Left arm swings naturally opposite left leg
+        entity_set_euler(w, e_l_shoulder,  s * 0.42, 0.0,  0.18)
+        entity_set_euler(w, e_l_elbow,    -0.22 - f_max(0.0, -s) * 0.38, 0.0, 0.0)
+        entity_set_euler(w, e_l_hand,      0.0, -0.10, 0.0)
+        rig_set_hand_pose(app.eng, app.rig, false, 0.28, 0.28, 0.36, 0.44, 0.52, 0.25)
+
+        // Right arm carries the mage staff naturally UPRIGHT at her right side, planting in sync with stride!
+        let r_sh_x = -0.32 - s * 0.24
+        let r_el_x = -0.58 + s * 0.14
+        entity_set_euler(w, e_r_shoulder, r_sh_x, 0.06, -0.22)
+        entity_set_euler(w, e_r_elbow,    r_el_x, 0.00,  0.08)
+        entity_set_euler(w, e_r_hand,     -(r_sh_x + r_el_x) * 0.72 + 0.12, 0.18, 0.12)
+        rig_set_hand_pose(app.eng, app.rig, true, 1.00, 1.28, 1.34, 1.36, 1.32, 0.02)
+
+        // Staff physically locked in right hand, upright with subtle forward mage walking-stick tilt!
+        entity_set_parent(w, e_staff, e_r_hand)
+        entity_set_pos(w,    e_staff, 0.00, -0.056, 0.018)
+        entity_set_euler(w,  e_staff, 0.18 + c * 0.06, 0.35, -0.08)
+
+        // Bouncy secondary motion on 2-bone twin-tails & earrings
+        let hb = f_sin(wp * 2.0 - 0.7)
+        entity_set_euler(w, e_l_tail_top, 0.18 + hb * 0.12, 0.0,  0.12 + s * 0.07)
+        entity_set_euler(w, e_l_tail_mid, 0.14 + f_sin(wp * 2.0 - 1.4) * 0.20, 0.0, 0.07 + s * 0.10)
+        entity_set_euler(w, e_r_tail_top, 0.18 + hb * 0.12, 0.0, -0.12 + s * 0.07)
+        entity_set_euler(w, e_r_tail_mid, 0.14 + f_sin(wp * 2.0 - 1.4) * 0.20, 0.0, -0.07 + s * 0.10)
+        entity_set_euler(w, e_l_earring, 0.12 + hb * 0.22, 0.0, s * 0.16)
+        entity_set_euler(w, e_r_earring, 0.12 + hb * 0.22, 0.0, s * 0.16)
+
+    } else if state == anim_zoltraak() {
+        // === STATE 2: ACTION — ZOLTRAAK MAGIC SPELL CAST! (Staff locked in right hand aiming forward!) ===
+        let raw_at = load_f64_at(app.clock_ptr, 1) + dt
+        let at = raw_at - f_floor(raw_at / 2.6) * 2.6
+        store_f64_at(app.clock_ptr, 1, at)
+
+        active_expr = expr_battle()
+
+        let charge_k = anim_smoothstep(0.0, 0.75, at)
+        let fire_in  = anim_smoothstep(0.75, 0.92, at)
+        let fire_out = 1.0 - anim_smoothstep(1.85, 2.25, at)
+        let firing   = fire_in * fire_out
+        let recoil   = firing * (0.12 + 0.04 * f_sin(at * 38.0))
+        let circle_s = charge_k * (1.0 - anim_smoothstep(2.10, 2.50, at))
+
+        entity_set_pos(w,   e_hips,  0.0, 0.71 - recoil * 0.18, -0.05 - recoil * 0.22)
+        entity_set_euler(w, e_hips,  0.08 - recoil * 0.25, -0.34 * charge_k, 0.0)
+        entity_set_pos(w,   e_torso, 0.0, 0.16, 0.0)
+        entity_set_euler(w, e_torso, 0.10 - recoil * 0.45,  0.42 * charge_k, -0.05)
+        entity_set_euler(w, e_skirt, -0.06 - firing * 0.18, 0.0, 0.0)
+        entity_set_euler(w, e_head, -0.08 + recoil * 0.22, -0.10, 0.0)
+
+        entity_set_euler(w, e_l_thigh,  0.34, 0.0,  0.14)
+        entity_set_euler(w, e_l_knee,   0.38, 0.0,  0.0)
+        entity_set_euler(w, e_l_ankle, -0.22, 0.0,  0.0)
+        entity_set_euler(w, e_r_thigh, -0.44, 0.0, -0.12)
+        entity_set_euler(w, e_r_knee,   0.52, 0.0,  0.0)
+        entity_set_euler(w, e_r_ankle, -0.14, 0.0,  0.0)
+
+        // Right arm extends horizontally aiming the hand-locked staff dead-center into the magic circle!
+        entity_set_euler(w, e_r_shoulder, -1.56 + recoil * 0.32, 0.04, -0.06)
+        entity_set_euler(w, e_r_elbow,    -0.06 - recoil * 0.14, 0.0,   0.0)
+        entity_set_euler(w, e_r_hand,      0.00, 0.0, 0.0)
+        rig_set_hand_pose(app.eng, app.rig, true, 1.05, 1.30, 1.35, 1.35, 1.32, 0.0)
+
+        entity_set_parent(w, e_staff, e_r_hand)
+        entity_set_pos(w,    e_staff, 0.00, -0.056, 0.018)
+        entity_set_euler(w,  e_staff, pi() - 0.30, 0.0, 0.0)
+
+        // Left arm raised with splayed fingers channeling mana
+        entity_set_euler(w, e_l_shoulder, -1.05 + recoil * 0.30, -0.28, 0.42)
+        entity_set_euler(w, e_l_elbow,    -0.42, 0.0, 0.0)
+        entity_set_euler(w, e_l_hand,      0.45, -0.20, 0.10)
+        rig_set_hand_pose(app.eng, app.rig, false, 0.05, 0.05, 0.08, 0.14, 0.20, 1.0)
+
+        let blast = 0.28 + firing * 0.68 + f_sin(at * 28.0) * firing * 0.12
+        entity_set_euler(w, e_l_tail_top, blast, 0.0,  0.22 + firing * 0.18)
+        entity_set_euler(w, e_l_tail_mid, blast * 0.65, 0.0, 0.14)
+        entity_set_euler(w, e_r_tail_top, blast, 0.0, -0.22 - firing * 0.18)
+        entity_set_euler(w, e_r_tail_mid, blast * 0.65, 0.0, -0.14)
+        entity_set_euler(w, e_l_earring,  blast * 0.7, 0.0, 0.15)
+        entity_set_euler(w, e_r_earring,  blast * 0.7, 0.0, -0.15)
+
+        entity_set_pos(w, e_fx_root, -0.14, 1.18, 1.66 - recoil * 0.18)
+        if circle_s > 0.02 {
+            let vis = ent_flag_visible()
+            entity_set_flags(w, e_magic_o, vis)
+            entity_set_flags(w, e_magic_i, vis)
+            entity_set_flags(w, e_mo_ring, vis)
+            entity_set_flags(w, e_mi_ring, vis)
+            let s_o = anim_ease_out(circle_s) * (1.0 + firing * 0.18)
+            let s_i = anim_ease_out(circle_s) * (1.0 + firing * 0.25)
+            entity_set_scale(w, e_magic_o, s_o, s_o, s_o)
+            entity_set_scale(w, e_magic_i, s_i, s_i, s_i)
+            entity_set_euler(w, e_magic_o, 0.0, 0.0,  at * 2.4)
+            entity_set_euler(w, e_magic_i, 0.0, 0.0, -at * 4.2)
+        }
+        if firing > 0.04 {
+            let vis = ent_flag_visible()
+            entity_set_flags(w, e_beam_core, vis)
+            entity_set_flags(w, e_beam_aura, vis)
+            let pulse = 1.0 + 0.16 * f_sin(at * 45.0)
+            entity_set_scale(w, e_beam_core, firing * pulse, firing * pulse, anim_ease_out(fire_in))
+            entity_set_scale(w, e_beam_aura, firing * pulse * 1.15, firing * pulse * 1.15, anim_ease_out(fire_in))
+            entity_set_euler(w, e_beam_aura, 0.0, 0.0, at * 8.0)
+        }
+        ruby_glow  = 3.0 + charge_k * 4.0 + firing * 4.5
+        beam_flash = firing * 9.0
+
+    } else {
+        // === STATE 3: CLEAN TURNAROUND A-POSE (Staff detached floating beside her) ===
+        entity_set_pos(w,   e_hips,  0.0, 0.78, 0.0)
+        entity_set_euler(w, e_hips,  0.0, 0.0, 0.0)
+        entity_set_pos(w,   e_torso, 0.0, 0.16, 0.0)
+        entity_set_euler(w, e_torso, 0.0, 0.0, 0.0)
+        entity_set_euler(w, e_skirt, 0.0, 0.0, 0.0)
+        entity_set_euler(w, e_head,  0.0, 0.0, 0.0)
+
+        entity_set_euler(w, e_l_thigh, 0.0, 0.0,  0.03); entity_set_euler(w, e_l_knee, 0.0, 0.0, 0.0); entity_set_euler(w, e_l_ankle, 0.0, 0.0, 0.0)
+        entity_set_euler(w, e_r_thigh, 0.0, 0.0, -0.03); entity_set_euler(w, e_r_knee, 0.0, 0.0, 0.0); entity_set_euler(w, e_r_ankle, 0.0, 0.0, 0.0)
+
+        entity_set_euler(w, e_l_shoulder, 0.0, 0.0,  0.72); entity_set_euler(w, e_l_elbow, 0.0, 0.0, 0.0); entity_set_euler(w, e_l_hand, 0.0, 0.0, 0.0)
+        entity_set_euler(w, e_r_shoulder, 0.0, 0.0, -0.72); entity_set_euler(w, e_r_elbow, 0.0, 0.0, 0.0); entity_set_euler(w, e_r_hand, 0.0, 0.0, 0.0)
+        rig_set_hand_pose(app.eng, app.rig, false, 0.05, 0.05, 0.05, 0.06, 0.08, 0.95)
+        rig_set_hand_pose(app.eng, app.rig, true,  0.05, 0.05, 0.05, 0.06, 0.08, 0.95)
+
+        entity_set_parent(w, e_staff, e_root)
+        entity_set_pos(w,    e_staff, 0.76, 1.05 + f_sin(t * 2.0) * 0.04, -0.08)
+        entity_set_euler(w,  e_staff, 0.0, t * 0.5, 0.0)
+
+        entity_set_euler(w, e_l_tail_top, 0.04, 0.0,  0.06); entity_set_euler(w, e_l_tail_mid, 0.02, 0.0,  0.02)
+        entity_set_euler(w, e_r_tail_top, 0.04, 0.0, -0.06); entity_set_euler(w, e_r_tail_mid, 0.02, 0.0, -0.02)
+        entity_set_euler(w, e_l_earring,  0.0, 0.0, 0.0);    entity_set_euler(w, e_r_earring,  0.0, 0.0, 0.0)
+    }
+
+    // Apply live anime facial expression + natural auto-blink!
+    let blink = anim_blink_factor(t)
+    rig_apply_expression(app.eng, app.rig, active_expr, blink)
+
+    // Floating golden magic rune ring around pedestal
+    entity_set_pos(w, e_rune, 0.0, 0.22 + f_sin(t * 1.8) * 0.022, 0.0)
+    entity_set_euler(w, e_rune, 0.0, t * 0.45, 0.0)
+
+    // Dynamic lights: crimson ruby orb + cool moonlight rim + Zoltraak cyan blast!
+    light_set_point(app.eng.lights, 0, -0.55, 1.95, 0.45, 7.5, 1.0, 0.20, 0.24, ruby_glow)
+    light_set_point(app.eng.lights, 1,  1.45, 1.95, 1.25, 9.0, 0.58, 0.80, 1.0, 2.2)
+    if beam_flash > 0.05 {
+        light_set_point(app.eng.lights, 2, -0.20, 1.22, 2.10, 11.0, 0.35, 0.90, 1.0, beam_flash)
+    } else {
+        light_set_point(app.eng.lights, 2, 0.0, -10.0, 0.0, 0.1, 0.0, 0.0, 0.0, 0.0)
+    }
+
+    // Animate Benchmark Mana Crystal Swarm if active
+    let swarm_n = frieren_swarm_count(app)
+    if swarm_n > 0 {
+        let base = load_i32_at(b, 32)
+        let mut i = 0
+        while i < swarm_n {
+            let fi = to_f64(i)
+            let ang = fi * 2.3999632 + t * (0.38 + to_f64(i % 7) * 0.08)
+            let rad = 1.35 + f_sqrt(fi + 1.0) * 0.24
+            let y = 0.45 + to_f64(i % 19) * 0.14 + f_sin(t * 2.2 + fi * 0.3) * 0.18
+            let eg = base + i
+            entity_set_pos(w, eg, f_cos(ang) * rad, y, f_sin(ang) * rad)
+            entity_set_euler(w, eg, t * 1.4 + fi, ang, 0.0)
+            i = i + 1
+        }
+    }
+
+    return engine3d_step_and_emit(app.eng, dt)
+}
+
+export fn frieren_export_mesh(app: FrierenApp, fmt: i64) -> ByteSlice {
+    let mid = load_i32_at(app.rig.bones_ptr, 31)
+    let m = engine3d_find_mesh_desc(app.eng, mid)
+    if fmt == 0 { return export_mesh_obj_bytes(m) }
+    if fmt == 1 { return export_mesh_stl_binary(m) }
+    return export_mesh_glb(m, 0.90, 0.75, 0.36, 0.76, 0.24)
+}

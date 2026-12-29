@@ -300,9 +300,9 @@ export fn world_update_transforms(w: World) {
         i = i + 1
     }
 
-    // Pass 2: propagate parent -> child hierarchy (supports arbitrary parent order up to depth 4)
+    // Pass 2: propagate parent -> child hierarchy (supports deep skeletal chains up to depth 7+)
     let mut pass = 0
-    while pass < 2 {
+    while pass < 6 {
         i = 0
         while i < hw {
             if load_i32_at(w.alive_ptr, i) != 0 {

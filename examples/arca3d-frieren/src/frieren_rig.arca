@@ -1,0 +1,576 @@
+/// Anatomical Frieren 3D Rig: Sculpted Face, Multi-Layer Anime Eyes, Layered Ribbon Hair,
+/// Sloped Capelet, 5-Finger Hands, Hand-Locked Staff, Anatomical Legs/Boots & Zoltraak VFX.
+
+import {
+    Engine3D, engine3d_register_mesh,
+    mesh_plane, mesh_sphere, mesh_cylinder, mesh_torus, mesh_capsule, mesh_octahedron, mesh_box,
+    material_add, material_set_flags, material_get_flags,
+    mat_flag_receive_shadow, mat_flag_ground_grid, mat_flag_toon, mat_flag_unlit, mat_flag_double_sided,
+    entity_spawn, entity_set_parent, entity_set_pos, entity_set_euler, entity_set_scale,
+    entity_set_flags, ent_flag_visible, ent_flag_cast_shadow, ent_flag_pickable,
+    mem_alloc, store_i32_at, load_i32_at, pi
+} from "arca3d"
+import {
+    mesh_anime_head, mesh_anime_eye_disc, mesh_hair_cap, mesh_hair_ribbon, mesh_hair_tail_seg, mesh_elf_ear,
+    mesh_anime_torso, mesh_split_capelet, mesh_flared_garment, mesh_limb_segment,
+    mesh_boot_foot, mesh_hand_palm, mesh_finger_seg, mesh_curved_arc,
+    mesh_crescent_arc, mesh_magic_circle, mesh_energy_beam
+} from "./frieren_meshes"
+
+export fn expr_deadpan() -> i64 { return 0 }
+export fn expr_smug() -> i64    { return 1 }
+export fn expr_battle() -> i64  { return 2 }
+export fn expr_happy() -> i64   { return 3 }
+
+export struct FrierenRig {
+    bones_ptr: i64,
+    fingers_ptr: i64,
+    face_ptr: i64
+}
+
+fn spawn_vis(eng: Engine3D, parent: i64, mesh_id: i64, mat_id: i64, r: f64, px: f64, py: f64, pz: f64, flags: i64) -> i64 {
+    let e = entity_spawn(eng.world, mesh_id, mat_id, r)
+    if parent >= 0 { entity_set_parent(eng.world, e, parent) }
+    entity_set_pos(eng.world, e, px, py, pz)
+    entity_set_flags(eng.world, e, flags)
+    return e
+}
+
+fn spawn_part(eng: Engine3D, parent: i64, mesh_id: i64, mat_id: i64, r: f64, px: f64, py: f64, pz: f64) -> i64 {
+    return spawn_vis(eng, parent, mesh_id, mat_id, r, px, py, pz, ent_flag_visible() | ent_flag_cast_shadow() | ent_flag_pickable())
+}
+
+fn spawn_bone(eng: Engine3D, parent: i64, dummy_mesh: i64, px: f64, py: f64, pz: f64) -> i64 {
+    return spawn_vis(eng, parent, dummy_mesh, 0, 0.01, px, py, pz, 0)
+}
+
+fn build_finger(
+    eng: Engine3D, hand: i64, m_prox: i64, m_dist: i64, mat_skin: i64,
+    px: f64, py: f64, pz: f64, prox_len: f64, f_ptr: i64, slot: i64
+) {
+    let ep = spawn_part(eng, hand, m_prox, mat_skin, 0.04, px, py, pz)
+    let ed = spawn_part(eng, ep,   m_dist, mat_skin, 0.03, 0.0, -prox_len, 0.0)
+    store_i32_at(f_ptr, slot * 2 + 0, ep)
+    store_i32_at(f_ptr, slot * 2 + 1, ed)
+}
+
+export fn frieren_rig_build(eng: Engine3D, swarm_max: i64, toon_default: i64) -> FrierenRig {
+    let sh = mat_flag_receive_shadow()
+    let tn = if toon_default != 0 { sh | mat_flag_toon() } else { sh }
+
+    // --- Materials ---
+    let mat_ground    = material_add(eng.materials, 0.075, 0.085, 0.135, 1.0, 0.05, 0.82, 1.0, 0.0, 0.0, 0.0, 0.0, sh | mat_flag_ground_grid())
+    let mat_pedestal  = material_add(eng.materials, 0.15, 0.17, 0.25, 1.0, 0.22, 0.48, 1.0, 0.0, 0.0, 0.0, 0.0, sh)
+
+    // Character Toon/PBR Materials (warm anime skin, silver-lavender hair, crisp white & antique gold)
+    let mat_skin      = material_add(eng.materials, 0.995, 0.87, 0.80, 1.0, 0.00, 0.62, 1.0, 0.05, 0.03, 0.02, 0.14, tn)
+    let mat_hair      = material_add(eng.materials, 0.84, 0.84, 0.96, 1.0, 0.06, 0.34, 1.0, 0.04, 0.04, 0.08, 0.14, tn | mat_flag_double_sided())
+    let mat_cloth     = material_add(eng.materials, 0.98, 0.98, 1.00, 1.0, 0.00, 0.58, 1.0, 0.02, 0.02, 0.03, 0.10, tn | mat_flag_double_sided())
+    let mat_gold      = material_add(eng.materials, 0.86, 0.72, 0.38, 1.0, 0.74, 0.26, 1.0, 0.0, 0.0, 0.0, 0.0, tn | mat_flag_double_sided())
+    let mat_gold_dark = material_add(eng.materials, 0.60, 0.49, 0.24, 1.0, 0.60, 0.35, 1.0, 0.0, 0.0, 0.0, 0.0, tn)
+    let mat_stripe    = material_add(eng.materials, 0.17, 0.18, 0.24, 1.0, 0.02, 0.72, 1.0, 0.0, 0.0, 0.0, 0.0, tn)
+    let mat_legging   = material_add(eng.materials, 0.19, 0.21, 0.31, 1.0, 0.04, 0.66, 1.0, 0.0, 0.0, 0.0, 0.0, tn)
+    let mat_boot      = material_add(eng.materials, 0.42, 0.30, 0.21, 1.0, 0.06, 0.54, 1.0, 0.0, 0.0, 0.0, 0.0, tn)
+    let mat_sole      = material_add(eng.materials, 0.18, 0.13, 0.10, 1.0, 0.04, 0.76, 1.0, 0.0, 0.0, 0.0, 0.0, tn)
+    let mat_staff_red = material_add(eng.materials, 0.58, 0.10, 0.12, 1.0, 0.18, 0.36, 1.0, 0.0, 0.0, 0.0, 0.0, tn)
+    let mat_ruby      = material_add(eng.materials, 0.78, 0.04, 0.08, 1.0, 0.25, 0.10, 1.0, 0.90, 0.06, 0.10, 0.62, tn)
+
+    // Crisp anime facial & VFX materials
+    let mat_sclera    = material_add(eng.materials, 0.99, 0.99, 1.00, 1.0, 0.00, 0.30, 1.0, 0.04, 0.04, 0.04, 0.18, mat_flag_unlit())
+    let mat_iris_ring = material_add(eng.materials, 0.05, 0.22, 0.22, 1.0, 0.00, 0.30, 1.0, 0.0, 0.0, 0.0, 0.0, mat_flag_unlit())
+    let mat_iris      = material_add(eng.materials, 0.14, 0.62, 0.54, 1.0, 0.00, 0.20, 1.0, 0.06, 0.36, 0.30, 0.35, mat_flag_unlit())
+    let mat_iris_hi   = material_add(eng.materials, 0.42, 0.88, 0.78, 1.0, 0.00, 0.20, 1.0, 0.18, 0.52, 0.46, 0.45, mat_flag_unlit())
+    let mat_lash      = material_add(eng.materials, 0.12, 0.11, 0.16, 1.0, 0.00, 0.55, 1.0, 0.0, 0.0, 0.0, 0.0, mat_flag_unlit())
+    let mat_lid_line  = material_add(eng.materials, 0.58, 0.46, 0.46, 1.0, 0.00, 0.60, 1.0, 0.0, 0.0, 0.0, 0.0, mat_flag_unlit())
+    let mat_mouth     = material_add(eng.materials, 0.72, 0.44, 0.46, 1.0, 0.00, 0.55, 1.0, 0.0, 0.0, 0.0, 0.0, mat_flag_unlit())
+    let mat_brow      = material_add(eng.materials, 0.54, 0.52, 0.68, 1.0, 0.00, 0.60, 1.0, 0.0, 0.0, 0.0, 0.0, mat_flag_unlit())
+    let mat_blush     = material_add(eng.materials, 0.98, 0.66, 0.68, 1.0, 0.00, 0.60, 1.0, 0.12, 0.04, 0.05, 0.20, mat_flag_unlit())
+    let mat_mana      = material_add(eng.materials, 0.55, 0.94, 1.00, 1.0, 0.10, 0.10, 1.0, 0.45, 0.88, 1.00, 1.45, mat_flag_unlit())
+    let mat_beam_core = material_add(eng.materials, 0.95, 0.99, 1.00, 1.0, 0.00, 0.08, 1.0, 0.80, 0.96, 1.00, 2.20, mat_flag_unlit())
+    let mat_magic_g   = material_add(eng.materials, 1.00, 0.84, 0.38, 1.0, 0.85, 0.18, 1.0, 0.98, 0.74, 0.22, 1.15, mat_flag_unlit() | mat_flag_double_sided())
+
+    // --- Register Meshes (within 64-mesh registry budget) ---
+    let m_ground     = engine3d_register_mesh(eng, mesh_plane(1, 80.0, 80.0, 1, 1))
+    let m_pedestal   = engine3d_register_mesh(eng, mesh_cylinder(2, 0.76, 0.86, 0.16, 40))
+    let m_ped_rim    = engine3d_register_mesh(eng, mesh_torus(3, 0.77, 0.016, 48, 12))
+    let m_rune_ring  = engine3d_register_mesh(eng, mesh_torus(4, 1.06, 0.010, 56, 10))
+    let m_sphere     = engine3d_register_mesh(eng, mesh_sphere(5, 1.0, 14, 18))
+    let m_cyl        = engine3d_register_mesh(eng, mesh_cylinder(6, 1.0, 1.0, 1.0, 20))
+    let m_capsule    = engine3d_register_mesh(eng, mesh_capsule(7, 0.5, 1.0, 8, 14))
+    let m_torus_s    = engine3d_register_mesh(eng, mesh_torus(8, 1.0, 0.18, 28, 10))
+    let m_box        = engine3d_register_mesh(eng, mesh_box(9, 1.0, 1.0, 1.0))
+    let m_gem        = engine3d_register_mesh(eng, mesh_octahedron(10, 0.058))
+
+    // Anatomical Head, Flush Curved Eye Discs & Layered Ribbon Hair!
+    let m_head       = engine3d_register_mesh(eng, mesh_anime_head(11))
+    let m_hair_cap   = engine3d_register_mesh(eng, mesh_hair_cap(12))
+    let m_eye_sclera = engine3d_register_mesh(eng, mesh_anime_eye_disc(13, 0.027, 0.0205, 0.088))
+    let m_eye_ring   = engine3d_register_mesh(eng, mesh_anime_eye_disc(14, 0.0168, 0.0188, 0.088))
+    let m_eye_iris   = engine3d_register_mesh(eng, mesh_anime_eye_disc(15, 0.0144, 0.0164, 0.088))
+    let m_eye_hi_arc = engine3d_register_mesh(eng, mesh_anime_eye_disc(16, 0.0092, 0.0060, 0.088))
+    let m_eye_pupil  = engine3d_register_mesh(eng, mesh_anime_eye_disc(17, 0.0074, 0.0088, 0.088))
+    let m_eye_spec   = engine3d_register_mesh(eng, mesh_anime_eye_disc(18, 0.0046, 0.0046, 0.088))
+
+    // Layered Hair Ribbons (center-parted bangs, temple locks, cheek locks, seamless lush twin-tails!)
+    let m_bang_in_r  = engine3d_register_mesh(eng, mesh_hair_ribbon(19, 0.165, 0.042, 0.013,  0.032,  0.028, 0.016))
+    let m_bang_in_l  = engine3d_register_mesh(eng, mesh_hair_ribbon(20, 0.165, 0.042, 0.013, -0.032, -0.028, 0.016))
+    let m_bang_out_r = engine3d_register_mesh(eng, mesh_hair_ribbon(21, 0.215, 0.036, 0.014,  0.026,  0.022, 0.018))
+    let m_bang_out_l = engine3d_register_mesh(eng, mesh_hair_ribbon(22, 0.215, 0.036, 0.014, -0.026, -0.022, 0.018))
+    let m_sidelock_r = engine3d_register_mesh(eng, mesh_hair_ribbon(23, 0.37,  0.034, 0.016,  0.018,  0.006, 0.024))
+    let m_sidelock_l = engine3d_register_mesh(eng, mesh_hair_ribbon(24, 0.37,  0.034, 0.016, -0.018, -0.006, 0.024))
+    let m_tail_top_r = engine3d_register_mesh(eng, mesh_hair_tail_seg(25, 0.36, 0.052, 0.034,  0.088,  0.030, 0.82))
+    let m_tail_top_l = engine3d_register_mesh(eng, mesh_hair_tail_seg(26, 0.36, 0.052, 0.034, -0.088, -0.030, 0.82))
+    let m_tail_mid_r = engine3d_register_mesh(eng, mesh_hair_tail_seg(27, 0.46, 0.043, 0.028,  0.018,  0.014, 0.04))
+    let m_tail_mid_l = engine3d_register_mesh(eng, mesh_hair_tail_seg(28, 0.46, 0.043, 0.028, -0.018, -0.014, 0.04))
+    let m_tail_acc_r = engine3d_register_mesh(eng, mesh_hair_ribbon(29,   0.52, 0.030, 0.018,  0.072,  0.048, 0.014))
+    let m_tail_acc_l = engine3d_register_mesh(eng, mesh_hair_ribbon(30,   0.52, 0.030, 0.018, -0.072, -0.048, 0.014))
+    let m_ear_r      = engine3d_register_mesh(eng, mesh_elf_ear(31, 0.162,  1.0))
+    let m_ear_l      = engine3d_register_mesh(eng, mesh_elf_ear(32, 0.162, -1.0))
+
+    // Contoured Human Torso, Sloped Capelet, Skirt, Anatomical Limbs & Boots
+    let m_torso_in   = engine3d_register_mesh(eng, mesh_anime_torso(33))
+    let m_capelet    = engine3d_register_mesh(eng, mesh_split_capelet(34, 0.072, 0.172, 0.236, 0.35, 0.80, 0.40))
+    let m_cape_hem   = engine3d_register_mesh(eng, mesh_split_capelet(35, 0.228, 0.232, 0.242, 0.028, 0.80, 0.39))
+    let m_skirt      = engine3d_register_mesh(eng, mesh_flared_garment(36, 0.106, 0.278, 0.43, 0.90, 32, 12, 0.026))
+    let m_skirt_hem  = engine3d_register_mesh(eng, mesh_flared_garment(37, 0.266, 0.282, 0.038, 0.90, 32, 12, 0.024))
+    let m_u_arm      = engine3d_register_mesh(eng, mesh_limb_segment(38, 0.21, 0.044, 0.040, 0.04))
+    let m_sleeve     = engine3d_register_mesh(eng, mesh_flared_garment(39, 0.043, 0.088, 0.23, 1.0, 20, 0, 0.0))
+    let m_cuff       = engine3d_register_mesh(eng, mesh_flared_garment(40, 0.076, 0.094, 0.080, 1.0, 20, 0, 0.0))
+    let m_thigh      = engine3d_register_mesh(eng, mesh_limb_segment(41, 0.35, 0.062, 0.044, 0.08))
+    let m_boot_sh    = engine3d_register_mesh(eng, mesh_limb_segment(42, 0.30, 0.056, 0.046, 0.14))
+    let m_boot_foot  = engine3d_register_mesh(eng, mesh_boot_foot(43))
+
+    // 5-Finger Hand Meshes
+    let m_palm_l     = engine3d_register_mesh(eng, mesh_hand_palm(44,  1.0))
+    let m_palm_r     = engine3d_register_mesh(eng, mesh_hand_palm(45, -1.0))
+    let m_fing_p     = engine3d_register_mesh(eng, mesh_finger_seg(46, 0.025, 0.0064, 0.0052))
+    let m_fing_d     = engine3d_register_mesh(eng, mesh_finger_seg(47, 0.021, 0.0052, 0.0038))
+    let m_thumb_p    = engine3d_register_mesh(eng, mesh_finger_seg(48, 0.022, 0.0074, 0.0060))
+    let m_thumb_d    = engine3d_register_mesh(eng, mesh_finger_seg(49, 0.018, 0.0058, 0.0044))
+
+    // Winged Eyelashes, Double Eyelid Crease, Brows, Smile & `=w=` Mouth
+    let m_lash_arc   = engine3d_register_mesh(eng, mesh_curved_arc(50, 0.028, 0.0038, 0.18 * pi(), 0.82 * pi()))
+    let m_lid_arc    = engine3d_register_mesh(eng, mesh_curved_arc(51, 0.032, 0.0014, 0.25 * pi(), 0.75 * pi()))
+    let m_brow_arc   = engine3d_register_mesh(eng, mesh_curved_arc(52, 0.042, 0.0022, 0.30 * pi(), 0.70 * pi()))
+    let m_smile_arc  = engine3d_register_mesh(eng, mesh_curved_arc(53, 0.018, 0.0022, 1.24 * pi(), 1.76 * pi()))
+    let m_smug_arc   = engine3d_register_mesh(eng, mesh_curved_arc(54, 0.009, 0.0020, 1.12 * pi(), 1.88 * pi()))
+
+    // Staff & Zoltraak Action VFX Meshes
+    let m_crescent   = engine3d_register_mesh(eng, mesh_crescent_arc(55, 0.195, 0.034, -0.78 * pi(), 0.72 * pi(), 36, 14))
+    let m_finial     = engine3d_register_mesh(eng, mesh_cylinder(56, 0.018, 0.033, 0.17, 18))
+    let m_magic_o    = engine3d_register_mesh(eng, mesh_magic_circle(57, 0.56))
+    let m_magic_i    = engine3d_register_mesh(eng, mesh_magic_circle(58, 0.34))
+    let m_beam_c     = engine3d_register_mesh(eng, mesh_energy_beam(59, 4.6, 0.055, 0.11))
+    let m_beam_a     = engine3d_register_mesh(eng, mesh_energy_beam(60, 4.6, 0.125, 0.22))
+
+    // --- 1. Studio Ground & Pedestal ---
+    let e_ground = entity_spawn(eng.world, m_ground, mat_ground, 60.0)
+    entity_set_flags(eng.world, e_ground, ent_flag_visible())
+    let _e_ped = spawn_part(eng, -1, m_pedestal, mat_pedestal, 0.90, 0.0, 0.08, 0.0)
+    let _e_rim = spawn_part(eng, -1, m_ped_rim,  mat_gold,     0.82, 0.0, 0.16, 0.0)
+    let e_rune = spawn_vis(eng,  -1, m_rune_ring, mat_magic_g, 1.10, 0.0, 0.22, 0.0, ent_flag_visible())
+
+    // --- 2. Root -> Hips ---
+    let e_root = spawn_bone(eng, -1,     m_sphere, 0.0, 0.16, 0.0)
+    let e_hips = spawn_bone(eng, e_root, m_sphere, 0.0, 0.78, 0.0)
+
+    // --- 3. Anatomical Articulated Legs & Detailed Knee-High Boots ---
+    let e_l_thigh = spawn_bone(eng, e_hips,    m_sphere,  0.088,  0.00, 0.0)
+    let _lt_m     = spawn_part(eng, e_l_thigh, m_thigh,   mat_legging, 0.22, 0.0, 0.0, 0.0)
+    let e_l_knee  = spawn_bone(eng, e_l_thigh, m_sphere,  0.000, -0.35, 0.0)
+    let _lk_s     = spawn_part(eng, e_l_knee,  m_boot_sh, mat_boot,    0.20, 0.0, -0.05, 0.0)
+    let l_cuff    = spawn_part(eng, e_l_knee,  m_cyl,     mat_boot,    0.09, 0.0, -0.068, 0.0)
+    entity_set_scale(eng.world, l_cuff, 0.066, 0.048, 0.066)
+    let l_str1    = spawn_part(eng, e_l_knee,  m_cyl,     mat_sole,    0.09, 0.0, -0.095, 0.0)
+    entity_set_scale(eng.world, l_str1, 0.067, 0.011, 0.067)
+    let l_str2    = spawn_part(eng, e_l_knee,  m_cyl,     mat_sole,    0.09, 0.0, -0.305, 0.0)
+    entity_set_scale(eng.world, l_str2, 0.054, 0.011, 0.054)
+    let e_l_ankle = spawn_bone(eng, e_l_knee,  m_sphere,  0.000, -0.36, 0.0)
+    let _lf_m     = spawn_part(eng, e_l_ankle, m_boot_foot, mat_boot,  0.18, 0.0, -0.07, 0.0)
+    let l_heel    = spawn_part(eng, e_l_ankle, m_box,     mat_sole,    0.06, 0.0, -0.062, -0.025)
+    entity_set_scale(eng.world, l_heel, 0.062, 0.020, 0.058)
+
+    let e_r_thigh = spawn_bone(eng, e_hips,    m_sphere, -0.088,  0.00, 0.0)
+    let _rt_m     = spawn_part(eng, e_r_thigh, m_thigh,   mat_legging, 0.22, 0.0, 0.0, 0.0)
+    let e_r_knee  = spawn_bone(eng, e_r_thigh, m_sphere,  0.000, -0.35, 0.0)
+    let _rk_s     = spawn_part(eng, e_r_knee,  m_boot_sh, mat_boot,    0.20, 0.0, -0.05, 0.0)
+    let r_cuff    = spawn_part(eng, e_r_knee,  m_cyl,     mat_boot,    0.09, 0.0, -0.068, 0.0)
+    entity_set_scale(eng.world, r_cuff, 0.066, 0.048, 0.066)
+    let r_str1    = spawn_part(eng, e_r_knee,  m_cyl,     mat_sole,    0.09, 0.0, -0.095, 0.0)
+    entity_set_scale(eng.world, r_str1, 0.067, 0.011, 0.067)
+    let r_str2    = spawn_part(eng, e_r_knee,  m_cyl,     mat_sole,    0.09, 0.0, -0.305, 0.0)
+    entity_set_scale(eng.world, r_str2, 0.054, 0.011, 0.054)
+    let e_r_ankle = spawn_bone(eng, e_r_knee,  m_sphere,  0.000, -0.36, 0.0)
+    let _rf_m     = spawn_part(eng, e_r_ankle, m_boot_foot, mat_boot,  0.18, 0.0, -0.07, 0.0)
+    let r_heel    = spawn_part(eng, e_r_ankle, m_box,     mat_sole,    0.06, 0.0, -0.062, -0.025)
+    entity_set_scale(eng.world, r_heel, 0.062, 0.020, 0.058)
+
+    // --- 4. Pleated A-Line Skirt + Double Gold Hem ---
+    let e_skirt = spawn_bone(eng, e_hips, m_sphere, 0.0, 0.16, 0.0)
+    let _sk_w   = spawn_part(eng, e_skirt, m_skirt,     mat_cloth,     0.32, 0.0, -0.205, 0.0)
+    let _sk_g   = spawn_part(eng, e_skirt, m_skirt_hem, mat_gold,      0.28, 0.0, -0.398, 0.0)
+    let sk_pin  = spawn_part(eng, e_skirt, m_skirt_hem, mat_gold_dark, 0.28, 0.0, -0.372, 0.0)
+    entity_set_scale(eng.world, sk_pin, 0.96, 0.22, 0.96)
+
+    // --- 5. Contoured Human Torso, Striped Tunic, Sloped Capelet & Mandarin Collar ---
+    let e_torso = spawn_bone(eng, e_hips, m_sphere, 0.0, 0.16, 0.0)
+    let belt    = spawn_part(eng, e_torso, m_cyl,      mat_stripe, 0.14, 0.0, 0.005, 0.0)
+    entity_set_scale(eng.world, belt, 0.106, 0.034, 0.086)
+    let _t_in   = spawn_part(eng, e_torso, m_torso_in, mat_cloth,  0.22, 0.0, 0.00, 0.0)
+    // 4 crisp horizontal dark tunic stripes peeking through capelet front split
+    let st1 = spawn_part(eng, e_torso, m_cyl, mat_stripe, 0.12, 0.0, 0.065, 0.008); entity_set_scale(eng.world, st1, 0.098, 0.026, 0.084)
+    let st2 = spawn_part(eng, e_torso, m_cyl, mat_stripe, 0.12, 0.0, 0.135, 0.012); entity_set_scale(eng.world, st2, 0.104, 0.026, 0.090)
+    let st3 = spawn_part(eng, e_torso, m_cyl, mat_stripe, 0.12, 0.0, 0.205, 0.014); entity_set_scale(eng.world, st3, 0.106, 0.026, 0.092)
+    let st4 = spawn_part(eng, e_torso, m_cyl, mat_stripe, 0.12, 0.0, 0.272, 0.013); entity_set_scale(eng.world, st4, 0.098, 0.024, 0.085)
+
+    // Sloped-shoulder split-front capelet + gold bottom & front vertical trim
+    let _cape   = spawn_part(eng, e_torso, m_capelet,  mat_cloth, 0.32, 0.0, 0.178, 0.0)
+    let _chem   = spawn_part(eng, e_torso, m_cape_hem, mat_gold,  0.28, 0.0, 0.015, 0.0)
+    let ftr_l   = spawn_part(eng, e_torso, m_box,      mat_gold,  0.20,  0.066, 0.17, 0.118)
+    entity_set_scale(eng.world, ftr_l, 0.015, 0.30, 0.016); entity_set_euler(eng.world, ftr_l, -0.22, 0.0,  0.15)
+    let ftr_r   = spawn_part(eng, e_torso, m_box,      mat_gold,  0.20, -0.066, 0.17, 0.118)
+    entity_set_scale(eng.world, ftr_r, 0.015, 0.30, 0.016); entity_set_euler(eng.world, ftr_r, -0.22, 0.0, -0.15)
+
+    // Sloped shoulder epaulettes + flush ruby shoulder buttons
+    let ep_l = spawn_part(eng, e_torso, m_box,    mat_gold, 0.10,  0.132, 0.295, 0.005)
+    entity_set_scale(eng.world, ep_l, 0.036, 0.088, 0.024); entity_set_euler(eng.world, ep_l, 0.0, 0.0,  0.46)
+    let eb_l = spawn_part(eng, e_torso, m_sphere, mat_ruby, 0.03,  0.152, 0.265, 0.014)
+    entity_set_scale(eng.world, eb_l, 0.014, 0.014, 0.011)
+    let ep_r = spawn_part(eng, e_torso, m_box,    mat_gold, 0.10, -0.132, 0.295, 0.005)
+    entity_set_scale(eng.world, ep_r, 0.036, 0.088, 0.024); entity_set_euler(eng.world, ep_r, 0.0, 0.0, -0.46)
+    let eb_r = spawn_part(eng, e_torso, m_sphere, mat_ruby, 0.03, -0.152, 0.265, 0.014)
+    entity_set_scale(eng.world, eb_r, 0.014, 0.014, 0.011)
+
+    // Tailored Mandarin white-gold collar + crimson throat brooch
+    let col_w  = spawn_part(eng, e_torso, m_cyl,    mat_cloth, 0.10, 0.0, 0.365, 0.0)
+    entity_set_scale(eng.world, col_w, 0.062, 0.064, 0.060)
+    let col_g1 = spawn_part(eng, e_torso, m_cyl,    mat_gold,  0.10, 0.0, 0.396, 0.0)
+    entity_set_scale(eng.world, col_g1, 0.065, 0.011, 0.063)
+    let col_g2 = spawn_part(eng, e_torso, m_cyl,    mat_gold,  0.10, 0.0, 0.335, 0.0)
+    entity_set_scale(eng.world, col_g2, 0.068, 0.013, 0.066)
+    let br_g   = spawn_part(eng, e_torso, m_sphere, mat_gold,  0.04, 0.0, 0.365, 0.062)
+    entity_set_scale(eng.world, br_g, 0.020, 0.020, 0.009)
+    let br_r   = spawn_part(eng, e_torso, m_sphere, mat_ruby,  0.04, 0.0, 0.365, 0.066)
+    entity_set_scale(eng.world, br_r, 0.015, 0.015, 0.009)
+
+    // --- 6. Articulated Arms (tucked cleanly under sloped capelet shoulders) + 5-Finger Hands ---
+    let f_ptr = mem_alloc(24 * 4)
+
+    // LEFT ARM (tucked smoothly under sloped capelet shoulder yoke)
+    let e_l_shoulder = spawn_bone(eng, e_torso,      m_sphere,  0.130,  0.272, 0.0)
+    let _la_u        = spawn_part(eng, e_l_shoulder, m_u_arm,   mat_cloth, 0.18, 0.0, 0.0, 0.0)
+    let e_l_elbow    = spawn_bone(eng, e_l_shoulder, m_sphere,  0.000, -0.210, 0.0)
+    let _la_b        = spawn_part(eng, e_l_elbow,    m_sleeve,  mat_cloth, 0.20, 0.0, -0.105, 0.0)
+    let _la_c        = spawn_part(eng, e_l_elbow,    m_cuff,    mat_gold,  0.14, 0.0, -0.185, 0.0)
+    let la_st        = spawn_part(eng, e_l_elbow,    m_cyl,     mat_cloth, 0.10, 0.0, -0.135, 0.0)
+    entity_set_scale(eng.world, la_st, 0.080, 0.018, 0.080)
+    let la_tab       = spawn_part(eng, e_l_elbow,    m_box,     mat_gold,  0.08, 0.078, -0.155, 0.0)
+    entity_set_scale(eng.world, la_tab, 0.016, 0.115, 0.028)
+    let la_rb        = spawn_part(eng, e_l_elbow,    m_sphere,  mat_ruby,  0.03, 0.085, -0.112, 0.0)
+    entity_set_scale(eng.world, la_rb, 0.012, 0.012, 0.011)
+
+    let e_l_hand     = spawn_bone(eng, e_l_elbow,    m_sphere,  0.000, -0.220, 0.0)
+    let _lp_m        = spawn_part(eng, e_l_hand,     m_palm_l,  mat_skin,  0.06, 0.0, 0.0, 0.0)
+    build_finger(eng, e_l_hand, m_thumb_p, m_thumb_d, mat_skin, -0.021, -0.020,  0.009, 0.022, f_ptr, 0)
+    build_finger(eng, e_l_hand, m_fing_p,  m_fing_d,  mat_skin, -0.016, -0.052,  0.003, 0.025, f_ptr, 1)
+    build_finger(eng, e_l_hand, m_fing_p,  m_fing_d,  mat_skin, -0.005, -0.056,  0.002, 0.026, f_ptr, 2)
+    build_finger(eng, e_l_hand, m_fing_p,  m_fing_d,  mat_skin,  0.006, -0.054,  0.001, 0.025, f_ptr, 3)
+    build_finger(eng, e_l_hand, m_fing_p,  m_fing_d,  mat_skin,  0.017, -0.049, -0.001, 0.021, f_ptr, 4)
+
+    // RIGHT ARM (tucked smoothly under sloped capelet shoulder yoke)
+    let e_r_shoulder = spawn_bone(eng, e_torso,      m_sphere, -0.130,  0.272, 0.0)
+    let _ra_u        = spawn_part(eng, e_r_shoulder, m_u_arm,   mat_cloth, 0.18, 0.0, 0.0, 0.0)
+    let e_r_elbow    = spawn_bone(eng, e_r_shoulder, m_sphere,  0.000, -0.210, 0.0)
+    let _ra_b        = spawn_part(eng, e_r_elbow,    m_sleeve,  mat_cloth, 0.20, 0.0, -0.105, 0.0)
+    let _ra_c        = spawn_part(eng, e_r_elbow,    m_cuff,    mat_gold,  0.14, 0.0, -0.185, 0.0)
+    let ra_st        = spawn_part(eng, e_r_elbow,    m_cyl,     mat_cloth, 0.10, 0.0, -0.135, 0.0)
+    entity_set_scale(eng.world, ra_st, 0.080, 0.018, 0.080)
+    let ra_tab       = spawn_part(eng, e_r_elbow,    m_box,     mat_gold,  0.08, -0.078, -0.155, 0.0)
+    entity_set_scale(eng.world, ra_tab, 0.016, 0.115, 0.028)
+    let ra_rb        = spawn_part(eng, e_r_elbow,    m_sphere,  mat_ruby,  0.03, -0.085, -0.112, 0.0)
+    entity_set_scale(eng.world, ra_rb, 0.012, 0.012, 0.011)
+
+    let e_r_hand     = spawn_bone(eng, e_r_elbow,    m_sphere,  0.000, -0.220, 0.0)
+    let _rp_m        = spawn_part(eng, e_r_hand,     m_palm_r,  mat_skin,  0.06, 0.0, 0.0, 0.0)
+    build_finger(eng, e_r_hand, m_thumb_p, m_thumb_d, mat_skin,  0.021, -0.020,  0.009, 0.022, f_ptr, 5)
+    build_finger(eng, e_r_hand, m_fing_p,  m_fing_d,  mat_skin,  0.016, -0.052,  0.003, 0.025, f_ptr, 6)
+    build_finger(eng, e_r_hand, m_fing_p,  m_fing_d,  mat_skin,  0.005, -0.056,  0.002, 0.026, f_ptr, 7)
+    build_finger(eng, e_r_hand, m_fing_p,  m_fing_d,  mat_skin, -0.006, -0.054,  0.001, 0.025, f_ptr, 8)
+    build_finger(eng, e_r_hand, m_fing_p,  m_fing_d,  mat_skin, -0.017, -0.049, -0.001, 0.021, f_ptr, 9)
+
+    // --- 7. Slender Neck, Sculpted Anatomical Anime Head, Layered Ribbon Hair & Elf Ears ---
+    let e_neck = spawn_bone(eng, e_torso, m_sphere, 0.0, 0.410, 0.0)
+    let nk_m   = spawn_part(eng, e_neck,  m_cyl, mat_skin, 0.08, 0.0, 0.0, 0.0)
+    entity_set_scale(eng.world, nk_m, 0.036, 0.084, 0.038)
+
+    let e_head = spawn_bone(eng, e_neck, m_sphere, 0.0, 0.146, 0.0)
+    let _hd_m  = spawn_part(eng, e_head, m_head,     mat_skin, 0.18, 0.0, 0.0, 0.0)
+    let _hc_m  = spawn_part(eng, e_head, m_hair_cap, mat_hair, 0.20, 0.0, 0.0, 0.0)
+
+    // Frieren's Signature Layered Center-Parted Sweeping Bangs + Wispy Forehead Fringe
+    let b_ir = spawn_part(eng, e_head, m_bang_in_r,  mat_hair, 0.18,  0.005, 0.122, 0.084)
+    entity_set_euler(eng.world, b_ir, -0.07,  0.16,  0.03)
+    let b_il = spawn_part(eng, e_head, m_bang_in_l,  mat_hair, 0.18, -0.005, 0.122, 0.084)
+    entity_set_euler(eng.world, b_il, -0.07, -0.16, -0.03)
+
+    let b_fr = spawn_part(eng, e_head, m_bang_in_r,  mat_hair, 0.16,  0.002, 0.118, 0.088)
+    entity_set_scale(eng.world, b_fr, 0.52, 0.72, 0.85); entity_set_euler(eng.world, b_fr, -0.06,  0.05,  0.02)
+    let b_fl = spawn_part(eng, e_head, m_bang_in_l,  mat_hair, 0.16, -0.002, 0.118, 0.088)
+    entity_set_scale(eng.world, b_fl, 0.52, 0.72, 0.85); entity_set_euler(eng.world, b_fl, -0.06, -0.05, -0.02)
+
+    let b_or = spawn_part(eng, e_head, m_bang_out_r, mat_hair, 0.22,  0.038, 0.112, 0.074)
+    entity_set_euler(eng.world, b_or, -0.06,  0.34,  0.06)
+    let b_ol = spawn_part(eng, e_head, m_bang_out_l, mat_hair, 0.22, -0.038, 0.112, 0.074)
+    entity_set_euler(eng.world, b_ol, -0.06, -0.34, -0.06)
+
+    // Cheek & shoulder-draping side locks curving gently inward
+    let sl_r = spawn_part(eng, e_head, m_sidelock_r, mat_hair, 0.34,  0.082, 0.066, 0.044)
+    entity_set_euler(eng.world, sl_r, -0.05,  0.24,  0.04)
+    let sl_l = spawn_part(eng, e_head, m_sidelock_l, mat_hair, 0.34, -0.082, 0.066, 0.044)
+    entity_set_euler(eng.world, sl_l, -0.05, -0.24, -0.04)
+
+    // Long pointed elf ears + swinging pendulum gold/ruby earrings
+    let _er = spawn_part(eng, e_head, m_ear_r, mat_skin, 0.18,  0.088, -0.008,  0.002)
+    let _el = spawn_part(eng, e_head, m_ear_l, mat_skin, 0.18, -0.088, -0.008,  0.002)
+
+    let e_l_earring = spawn_bone(eng, e_head, m_sphere,  0.108, -0.030, 0.000)
+    let egl = spawn_part(eng, e_l_earring, m_sphere,  mat_gold, 0.02, 0.0,  0.000, 0.0)
+    entity_set_scale(eng.world, egl, 0.010, 0.010, 0.010)
+    let erl = spawn_part(eng, e_l_earring, m_capsule, mat_ruby, 0.03, 0.0, -0.028, 0.0)
+    entity_set_scale(eng.world, erl, 0.012, 0.024, 0.012)
+
+    let e_r_earring = spawn_bone(eng, e_head, m_sphere, -0.108, -0.030, 0.000)
+    let egr = spawn_part(eng, e_r_earring, m_sphere,  mat_gold, 0.02, 0.0,  0.000, 0.0)
+    entity_set_scale(eng.world, egr, 0.010, 0.010, 0.010)
+    let err = spawn_part(eng, e_r_earring, m_capsule, mat_ruby, 0.03, 0.0, -0.028, 0.0)
+    entity_set_scale(eng.world, err, 0.012, 0.024, 0.012)
+
+    // Seamless Lush High Twin-Tails (continuous upper->mid ribbon flow + tucked hair ties!)
+    let e_l_tail_top = spawn_bone(eng, e_head, m_sphere,  0.096, 0.072, -0.058)
+    let tie_l = spawn_part(eng, e_l_tail_top, m_torus_s, mat_gold, 0.04, 0.004, -0.004, 0.002)
+    entity_set_scale(eng.world, tie_l, 0.022, 0.022, 0.022)
+    entity_set_euler(eng.world, tie_l, 0.25, 0.0, 1.15)
+    let _tlt  = spawn_part(eng, e_l_tail_top, m_tail_top_r, mat_hair, 0.40, 0.0, 0.0, 0.0)
+    let _tla  = spawn_part(eng, e_l_tail_top, m_tail_acc_r, mat_hair, 0.54, 0.006, -0.008, 0.008)
+    let e_l_tail_mid = spawn_bone(eng, e_l_tail_top, m_sphere,  0.092, -0.33, -0.022)
+    let _tlm  = spawn_part(eng, e_l_tail_mid, m_tail_mid_r, mat_hair, 0.46, 0.0, 0.0, 0.0)
+
+    let e_r_tail_top = spawn_bone(eng, e_head, m_sphere, -0.096, 0.072, -0.058)
+    let tie_r = spawn_part(eng, e_r_tail_top, m_torus_s, mat_gold, 0.04, -0.004, -0.004, 0.002)
+    entity_set_scale(eng.world, tie_r, 0.022, 0.022, 0.022)
+    entity_set_euler(eng.world, tie_r, 0.25, 0.0, -1.15)
+    let _trt  = spawn_part(eng, e_r_tail_top, m_tail_top_l, mat_hair, 0.40, 0.0, 0.0, 0.0)
+    let _tra  = spawn_part(eng, e_r_tail_top, m_tail_acc_l, mat_hair, 0.54, -0.006, -0.008, 0.008)
+    let e_r_tail_mid = spawn_bone(eng, e_r_tail_top, m_sphere, -0.092, -0.33, -0.022)
+    let _trm  = spawn_part(eng, e_r_tail_mid, m_tail_mid_l, mat_hair, 0.46, 0.0, 0.0, 0.0)
+
+    // --- 8. Flush Layered Anime Face Rig (Recessed Eye Sockets, Limbal Ring, Double Eyelid!) ---
+    let face_ptr = mem_alloc(16 * 4)
+
+    // Left eye assembly (viewer's right, x = +0.042, seated flush inside recessed orbital socket!)
+    let e_eye_l = spawn_bone(eng, e_head, m_sphere,  0.042, -0.013, 0.088)
+    entity_set_euler(eng.world, e_eye_l, 0.04, 0.25, 0.0)
+    let _sc_l = spawn_vis(eng, e_eye_l, m_eye_sclera, mat_sclera,    0.03,  0.000,  0.000, 0.0000, ent_flag_visible())
+    let _rg_l = spawn_vis(eng, e_eye_l, m_eye_ring,   mat_iris_ring, 0.03, -0.001, -0.001, 0.0012, ent_flag_visible())
+    let _ir_l = spawn_vis(eng, e_eye_l, m_eye_iris,   mat_iris,      0.03, -0.001, -0.001, 0.0022, ent_flag_visible())
+    let _ih_l = spawn_vis(eng, e_eye_l, m_eye_hi_arc, mat_iris_hi,   0.02, -0.001, -0.007, 0.0030, ent_flag_visible())
+    let _pu_l = spawn_vis(eng, e_eye_l, m_eye_pupil,  mat_lash,      0.02, -0.001, -0.001, 0.0036, ent_flag_visible())
+    let _h1_l = spawn_vis(eng, e_eye_l, m_eye_spec,   mat_sclera,    0.02, -0.006,  0.006, 0.0046, ent_flag_visible())
+    let h2_l  = spawn_vis(eng, e_eye_l, m_eye_spec,   mat_sclera,    0.02,  0.006, -0.006, 0.0046, ent_flag_visible())
+    entity_set_scale(eng.world, h2_l, 0.52, 0.52, 1.0)
+    let e_lash_l = spawn_vis(eng, e_eye_l, m_lash_arc, mat_lash,     0.04,  0.000, -0.008, 0.0048, ent_flag_visible())
+    let _lid_l   = spawn_vis(eng, e_eye_l, m_lid_arc,  mat_lid_line, 0.04,  0.000, -0.002, 0.0042, ent_flag_visible())
+
+    // Right eye assembly (viewer's left, x = -0.042)
+    let e_eye_r = spawn_bone(eng, e_head, m_sphere, -0.042, -0.013, 0.088)
+    entity_set_euler(eng.world, e_eye_r, 0.04, -0.25, 0.0)
+    let _sc_r = spawn_vis(eng, e_eye_r, m_eye_sclera, mat_sclera,    0.03,  0.000,  0.000, 0.0000, ent_flag_visible())
+    let _rg_r = spawn_vis(eng, e_eye_r, m_eye_ring,   mat_iris_ring, 0.03,  0.001, -0.001, 0.0012, ent_flag_visible())
+    let _ir_r = spawn_vis(eng, e_eye_r, m_eye_iris,   mat_iris,      0.03,  0.001, -0.001, 0.0022, ent_flag_visible())
+    let _ih_r = spawn_vis(eng, e_eye_r, m_eye_hi_arc, mat_iris_hi,   0.02,  0.001, -0.007, 0.0030, ent_flag_visible())
+    let _pu_r = spawn_vis(eng, e_eye_r, m_eye_pupil,  mat_lash,      0.02,  0.001, -0.001, 0.0036, ent_flag_visible())
+    let _h1_r = spawn_vis(eng, e_eye_r, m_eye_spec,   mat_sclera,    0.02, -0.005,  0.006, 0.0046, ent_flag_visible())
+    let h2_r  = spawn_vis(eng, e_eye_r, m_eye_spec,   mat_sclera,    0.02,  0.006, -0.006, 0.0046, ent_flag_visible())
+    entity_set_scale(eng.world, h2_r, 0.52, 0.52, 1.0)
+    let e_lash_r = spawn_vis(eng, e_eye_r, m_lash_arc, mat_lash,     0.04,  0.000, -0.008, 0.0048, ent_flag_visible())
+    let _lid_r   = spawn_vis(eng, e_eye_r, m_lid_arc,  mat_lid_line, 0.04,  0.000, -0.002, 0.0042, ent_flag_visible())
+
+    // Curved Happy Closed-Eye Arcs
+    let e_happy_l = spawn_vis(eng, e_head, m_lash_arc, mat_lash, 0.04,  0.042, -0.026, 0.094, 0)
+    entity_set_euler(eng.world, e_happy_l, 0.0,  0.25, 0.0)
+    let e_happy_r = spawn_vis(eng, e_head, m_lash_arc, mat_lash, 0.04, -0.042, -0.026, 0.094, 0)
+    entity_set_euler(eng.world, e_happy_r, 0.0, -0.25, 0.0)
+
+    // Delicate Arched Eyebrows
+    let e_brow_l = spawn_vis(eng, e_head, m_brow_arc, mat_brow, 0.04,  0.042, -0.012, 0.093, ent_flag_visible())
+    let e_brow_r = spawn_vis(eng, e_head, m_brow_arc, mat_brow, 0.04, -0.042, -0.012, 0.093, ent_flag_visible())
+
+    // Soft Cheek Blush (flush curved discs, not balls!)
+    let e_blush_l = spawn_vis(eng, e_head, m_eye_hi_arc, mat_blush, 0.03,  0.052, -0.044, 0.086, 0)
+    entity_set_scale(eng.world, e_blush_l, 1.8, 1.2, 1.0); entity_set_euler(eng.world, e_blush_l, 0.0,  0.38, 0.0)
+    let e_blush_r = spawn_vis(eng, e_head, m_eye_hi_arc, mat_blush, 0.03, -0.052, -0.044, 0.086, 0)
+    entity_set_scale(eng.world, e_blush_r, 1.8, 1.2, 1.0); entity_set_euler(eng.world, e_blush_r, 0.0, -0.38, 0.0)
+
+    // 4 Swappable Anime Mouth Shapes (nose is now sculpted directly into `mesh_anime_head`!)
+    let e_m_deadpan = spawn_vis(eng, e_head, m_box,       mat_mouth, 0.03,  0.000, -0.072, 0.089, ent_flag_visible())
+    entity_set_scale(eng.world, e_m_deadpan, 0.018, 0.0032, 0.003)
+    let e_m_smile   = spawn_vis(eng, e_head, m_smile_arc, mat_mouth, 0.03,  0.000, -0.058, 0.090, 0)
+    let e_m_smug_l  = spawn_vis(eng, e_head, m_smug_arc,  mat_mouth, 0.03,  0.008, -0.066, 0.090, 0)
+    let e_m_smug_r  = spawn_vis(eng, e_head, m_smug_arc,  mat_mouth, 0.03, -0.008, -0.066, 0.090, 0)
+    let e_m_battle  = spawn_vis(eng, e_head, m_eye_pupil, mat_mouth, 0.03,  0.000, -0.072, 0.090, 0)
+    entity_set_scale(eng.world, e_m_battle, 1.8, 1.1, 1.0)
+
+    store_i32_at(face_ptr, 0, e_eye_l);    store_i32_at(face_ptr, 1, e_eye_r)
+    store_i32_at(face_ptr, 2, e_happy_l);  store_i32_at(face_ptr, 3, e_happy_r)
+    store_i32_at(face_ptr, 4, e_brow_l);   store_i32_at(face_ptr, 5, e_brow_r)
+    store_i32_at(face_ptr, 6, e_blush_l);  store_i32_at(face_ptr, 7, e_blush_r)
+    store_i32_at(face_ptr, 8, e_m_deadpan);store_i32_at(face_ptr, 9, e_m_smile)
+    store_i32_at(face_ptr, 10, e_m_smug_l);store_i32_at(face_ptr, 11, e_m_smug_r)
+    store_i32_at(face_ptr, 12, e_m_battle)
+    store_i32_at(face_ptr, 13, e_lash_l);  store_i32_at(face_ptr, 14, e_lash_r)
+
+    // --- 9. Hand-Locked Crimson & Gold Crescent Mage Staff (parented directly to e_r_hand!) ---
+    // Origin `(0, 0, 0)` of e_staff sits right at her right-hand grip point!
+    let e_staff = spawn_bone(eng, e_r_hand, m_sphere, 0.0, -0.056, 0.018)
+    let shf  = spawn_part(eng, e_staff, m_cyl, mat_staff_red, 0.95, 0.0, 0.08, 0.0)
+    entity_set_scale(eng.world, shf, 0.016, 1.76, 0.016)
+    let _fin = spawn_part(eng, e_staff, m_finial, mat_gold, 0.16, 0.0, -0.86, 0.0)
+    let fc1  = spawn_part(eng, e_staff, m_torus_s, mat_gold, 0.06, 0.0, -0.77, 0.0)
+    entity_set_scale(eng.world, fc1, 0.022, 0.022, 0.022)
+    let wrap = spawn_part(eng, e_staff, m_cyl, mat_staff_red, 0.12, 0.0, 0.91, 0.0)
+    entity_set_scale(eng.world, wrap, 0.026, 0.14, 0.026)
+    let cres = spawn_part(eng, e_staff, m_crescent, mat_gold, 0.28, 0.02, 1.14, 0.0)
+    entity_set_euler(eng.world, cres, 0.0, 0.0, 0.15)
+    let bez  = spawn_part(eng, e_staff, m_torus_s, mat_gold, 0.16, 0.02, 1.14, 0.0)
+    entity_set_scale(eng.world, bez, 0.098, 0.098, 0.098)
+    entity_set_euler(eng.world, bez, pi() * 0.5, 0.0, 0.0)
+    let orb  = spawn_part(eng, e_staff, m_sphere, mat_ruby, 0.12, 0.02, 1.14, 0.0)
+    entity_set_scale(eng.world, orb, 0.086, 0.086, 0.072)
+    let spk1 = spawn_part(eng, e_staff, m_cyl, mat_gold, 0.12, 0.16, 1.14, 0.0)
+    entity_set_scale(eng.world, spk1, 0.009, 0.12, 0.009); entity_set_euler(eng.world, spk1, 0.0, 0.0, pi() * 0.5)
+    let spk2 = spawn_part(eng, e_staff, m_cyl, mat_gold, 0.12, 0.02, 1.28, 0.0)
+    entity_set_scale(eng.world, spk2, 0.009, 0.12, 0.009)
+    let spk3 = spawn_part(eng, e_staff, m_cyl, mat_gold, 0.12, 0.02, 1.00, 0.0)
+    entity_set_scale(eng.world, spk3, 0.009, 0.12, 0.009)
+
+    // --- 10. Zoltraak Action Spell VFX ---
+    let e_fx_root   = spawn_bone(eng, e_root,    m_sphere,  -0.16, 1.24, 1.56)
+    let e_magic_o   = spawn_vis(eng,  e_fx_root, m_magic_o, mat_magic_g,   0.70, 0.0, 0.0, 0.00, 0)
+    let e_magic_i   = spawn_vis(eng,  e_fx_root, m_magic_i, mat_mana,      0.45, 0.0, 0.0, 0.08, 0)
+    let mo_ring     = spawn_vis(eng,  e_magic_o, m_rune_ring, mat_magic_g, 0.65, 0.0, 0.0, 0.00, 0)
+    entity_set_scale(eng.world, mo_ring, 0.56, 0.56, 0.56); entity_set_euler(eng.world, mo_ring, pi() * 0.5, 0.0, 0.0)
+    let mi_ring     = spawn_vis(eng,  e_magic_i, m_rune_ring, mat_mana,    0.45, 0.0, 0.0, 0.00, 0)
+    entity_set_scale(eng.world, mi_ring, 0.35, 0.35, 0.35); entity_set_euler(eng.world, mi_ring, pi() * 0.5, 0.0, 0.0)
+    let e_beam_core = spawn_vis(eng,  e_fx_root, m_beam_c,  mat_beam_core, 5.00, 0.0, 0.0, 0.06, 0)
+    let e_beam_aura = spawn_vis(eng,  e_fx_root, m_beam_a,  mat_mana,      5.00, 0.0, 0.0, 0.06, 0)
+
+    // --- 11. Benchmark Mana Crystal Swarm ---
+    let mut swarm_base = -1
+    let mut si = 0
+    while si < swarm_max {
+        let gmat = if si % 3 == 0 { mat_mana } else { if si % 3 == 1 { mat_magic_g } else { mat_ruby } }
+        let eg = entity_spawn(eng.world, m_gem, gmat, 0.08)
+        if si == 0 { swarm_base = eg }
+        entity_set_flags(eng.world, eg, 0)
+        si = si + 1
+    }
+
+    let b = mem_alloc(38 * 4)
+    store_i32_at(b, 0, e_root);       store_i32_at(b, 1, e_hips);       store_i32_at(b, 2, e_torso)
+    store_i32_at(b, 3, e_skirt);      store_i32_at(b, 4, e_neck);       store_i32_at(b, 5, e_head)
+    store_i32_at(b, 6, e_l_thigh);    store_i32_at(b, 7, e_l_knee);     store_i32_at(b, 8, e_l_ankle)
+    store_i32_at(b, 9, e_r_thigh);    store_i32_at(b, 10, e_r_knee);    store_i32_at(b, 11, e_r_ankle)
+    store_i32_at(b, 12, e_l_shoulder);store_i32_at(b, 13, e_l_elbow);   store_i32_at(b, 14, e_l_hand)
+    store_i32_at(b, 15, e_r_shoulder);store_i32_at(b, 16, e_r_elbow);   store_i32_at(b, 17, e_r_hand)
+    store_i32_at(b, 18, e_l_tail_top);store_i32_at(b, 19, e_l_tail_mid)
+    store_i32_at(b, 20, e_r_tail_top);store_i32_at(b, 21, e_r_tail_mid)
+    store_i32_at(b, 22, e_l_earring); store_i32_at(b, 23, e_r_earring)
+    store_i32_at(b, 24, e_staff);     store_i32_at(b, 25, e_rune)
+    store_i32_at(b, 26, e_fx_root);   store_i32_at(b, 27, e_magic_o);   store_i32_at(b, 28, e_magic_i)
+    store_i32_at(b, 29, e_beam_core); store_i32_at(b, 30, e_beam_aura)
+    store_i32_at(b, 31, m_crescent);  store_i32_at(b, 32, swarm_base);  store_i32_at(b, 33, swarm_max)
+    store_i32_at(b, 34, mat_skin);    store_i32_at(b, 35, mat_ruby)
+    store_i32_at(b, 36, mo_ring);     store_i32_at(b, 37, mi_ring)
+
+    return FrierenRig { bones_ptr: b, fingers_ptr: f_ptr, face_ptr: face_ptr }
+}
+
+export fn rig_set_toon(eng: Engine3D, rig: FrierenRig, enabled: i64) {
+    let first = load_i32_at(rig.bones_ptr, 34)
+    let last  = load_i32_at(rig.bones_ptr, 35)
+    let mut i = first
+    while i <= last {
+        let cur = material_get_flags(eng.materials, i)
+        let next = if enabled != 0 { cur | mat_flag_toon() } else { cur & (0xFFFF ^ mat_flag_toon()) }
+        material_set_flags(eng.materials, i, next)
+        i = i + 1
+    }
+}
+
+export fn rig_set_hand_pose(
+    eng: Engine3D, rig: FrierenRig, is_right: bool,
+    thumb_c: f64, idx_c: f64, mid_c: f64, ring_c: f64, pky_c: f64, splay: f64
+) {
+    let base = if is_right { 5 } else { 0 }
+    let sgn = if is_right { -1.0 } else { 1.0 }
+    let tp = load_i32_at(rig.fingers_ptr, (base + 0) * 2 + 0)
+    let td = load_i32_at(rig.fingers_ptr, (base + 0) * 2 + 1)
+    entity_set_euler(eng.world, tp, -0.35 - thumb_c * 0.65, -sgn * (0.45 + thumb_c * 0.35), -sgn * (0.55 - thumb_c * 0.25))
+    entity_set_euler(eng.world, td, -0.15 - thumb_c * 0.75, 0.0, 0.0)
+
+    let ip = load_i32_at(rig.fingers_ptr, (base + 1) * 2 + 0); let id = load_i32_at(rig.fingers_ptr, (base + 1) * 2 + 1)
+    entity_set_euler(eng.world, ip, -idx_c, 0.0, -sgn * splay * 0.22); entity_set_euler(eng.world, id, -idx_c * 0.85, 0.0, 0.0)
+
+    let mp = load_i32_at(rig.fingers_ptr, (base + 2) * 2 + 0); let md = load_i32_at(rig.fingers_ptr, (base + 2) * 2 + 1)
+    entity_set_euler(eng.world, mp, -mid_c, 0.0, -sgn * splay * 0.06); entity_set_euler(eng.world, md, -mid_c * 0.88, 0.0, 0.0)
+
+    let rp = load_i32_at(rig.fingers_ptr, (base + 3) * 2 + 0); let rd = load_i32_at(rig.fingers_ptr, (base + 3) * 2 + 1)
+    entity_set_euler(eng.world, rp, -ring_c, 0.0, sgn * splay * 0.08); entity_set_euler(eng.world, rd, -ring_c * 0.90, 0.0, 0.0)
+
+    let pp = load_i32_at(rig.fingers_ptr, (base + 4) * 2 + 0); let pd = load_i32_at(rig.fingers_ptr, (base + 4) * 2 + 1)
+    entity_set_euler(eng.world, pp, -pky_c, 0.0, sgn * splay * 0.22); entity_set_euler(eng.world, pd, -pky_c * 0.92, 0.0, 0.0)
+}
+
+export fn rig_apply_expression(eng: Engine3D, rig: FrierenRig, expr: i64, blink: f64) {
+    let f = rig.face_ptr
+    let eye_l   = load_i32_at(f, 0);  let eye_r   = load_i32_at(f, 1)
+    let happy_l = load_i32_at(f, 2);  let happy_r = load_i32_at(f, 3)
+    let brow_l  = load_i32_at(f, 4);  let brow_r  = load_i32_at(f, 5)
+    let blush_l = load_i32_at(f, 6);  let blush_r = load_i32_at(f, 7)
+    let m_dead  = load_i32_at(f, 8);  let m_smile = load_i32_at(f, 9)
+    let m_smugl = load_i32_at(f, 10); let m_smugr = load_i32_at(f, 11)
+    let m_bat   = load_i32_at(f, 12)
+
+    let is_happy  = expr == expr_happy()
+    let is_smug   = expr == expr_smug()
+    let is_battle = expr == expr_battle()
+
+    let mut lid_open = 1.0
+    if is_smug   { lid_open = 0.56 }
+    if is_battle { lid_open = 0.78 }
+    let eye_sy = if is_happy { 0.01 } else { f_max(0.08, lid_open * (1.0 - 0.92 * blink)) }
+    entity_set_scale(eng.world, eye_l, 1.0, eye_sy, 1.0)
+    entity_set_scale(eng.world, eye_r, 1.0, eye_sy, 1.0)
+
+    let vis = ent_flag_visible()
+    entity_set_flags(eng.world, happy_l, if is_happy { vis } else { 0 })
+    entity_set_flags(eng.world, happy_r, if is_happy { vis } else { 0 })
+    entity_set_flags(eng.world, blush_l, if is_smug || is_happy { vis } else { 0 })
+    entity_set_flags(eng.world, blush_r, if is_smug || is_happy { vis } else { 0 })
+
+    entity_set_flags(eng.world, m_dead,  if expr == expr_deadpan() { vis } else { 0 })
+    entity_set_flags(eng.world, m_smile, if is_happy  { vis } else { 0 })
+    entity_set_flags(eng.world, m_smugl, if is_smug   { vis } else { 0 })
+    entity_set_flags(eng.world, m_smugr, if is_smug   { vis } else { 0 })
+    entity_set_flags(eng.world, m_bat,   if is_battle { vis } else { 0 })
+
+    let mut brow_y  = -0.012
+    let mut brow_rz = -0.05
+    if is_smug   { brow_y = -0.010; brow_rz =  0.10 }
+    if is_battle { brow_y = -0.019; brow_rz = -0.25 }
+    if is_happy  { brow_y = -0.004; brow_rz =  0.14 }
+    entity_set_pos(eng.world,   brow_l,  0.042, brow_y, 0.093)
+    entity_set_euler(eng.world, brow_l,  0.04,  0.25,  brow_rz)
+    entity_set_pos(eng.world,   brow_r, -0.042, brow_y, 0.093)
+    entity_set_euler(eng.world, brow_r,  0.04, -0.25, -brow_rz)
+}

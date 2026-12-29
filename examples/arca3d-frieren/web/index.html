@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Arca3D — Frieren Rigged Character &amp; Action</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #101320; color: #eef4ff; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+  canvas:active { cursor: grabbing; }
+  .hud { position: fixed; top: 16px; left: 16px; width: 336px; padding: 14px 16px; border-radius: 14px;
+    background: rgba(11, 15, 28, 0.82); border: 1px solid rgba(167, 139, 250, 0.35); backdrop-filter: blur(14px); user-select: none; }
+  .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .hud h1 { font-size: 14px; }
+  .pill { font: 600 10px ui-monospace, monospace; padding: 2px 8px; border-radius: 999px; background: rgba(167,139,250,0.2); color: #ddd6fe; border: 1px solid rgba(167,139,250,0.45); }
+  .stats { font: 11px/1.55 ui-monospace, monospace; color: #cbd5e1; white-space: pre-line; margin-bottom: 10px; }
+  .sec { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #94a3b8; margin: 8px 0 4px; }
+  .row4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 6px; }
+  button { padding: 6px 5px; border-radius: 7px; border: 1px solid rgba(167, 139, 250, 0.32);
+    background: rgba(167, 139, 250, 0.12); color: #eef4ff; font-size: 10.5px; font-weight: 550; cursor: pointer; transition: 0.14s; }
+  button:hover { background: rgba(167, 139, 250, 0.28); }
+  button.active { background: rgba(56, 189, 248, 0.30); border-color: #38bdf8; color: #fff; }
+  button.fire { border-color: rgba(56, 189, 248, 0.55); background: rgba(56, 189, 248, 0.18); }
+  .hints { margin-top: 8px; font-size: 10px; color: #94a3b8; text-align: center; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<aside class="hud">
+  <div class="top">
+    <h1>Arca3D — Frieren</h1>
+    <span class="pill" id="shBadge">ANIME TOON</span>
+  </div>
+  <div class="stats" id="st">Loading WASM...</div>
+
+  <div class="sec">Animation [P]</div>
+  <div class="row4">
+    <button id="a0" class="active">Idle</button>
+    <button id="a1">Walk</button>
+    <button id="a2" class="fire">Zoltraak!</button>
+    <button id="a3">A-Pose</button>
+  </div>
+
+  <div class="sec">Expression [F] (+ Auto-Blink)</div>
+  <div class="row4">
+    <button id="e0" class="active">Deadpan</button>
+    <button id="e1">=w= Smug</button>
+    <button id="e2">Battle</button>
+    <button id="e3">Happy</button>
+  </div>
+
+  <div class="sec">Camera [1-4]</div>
+  <div class="row4">
+    <button id="c1">Full</button>
+    <button id="c2">Face</button>
+    <button id="c3">Hands</button>
+    <button id="c4">Action</button>
+  </div>
+
+  <div class="row2">
+    <button id="btnToon">Toon / PBR [C]</button>
+    <button id="btnSwarm">Mana Bench [Space]</button>
+    <button id="btnSpin">Turntable [R]</button>
+    <button id="btnWire">Wireframe [G]</button>
+  </div>
+  <div class="hints">Drag: Orbit · Right-Drag: Pan · Scroll: Zoom</div>
+</aside>
+<script src="./arca3d_frieren.js"></script>
+<script src="./arca3d-player-v2.js"></script>
+<script>
+(async () => {
+  const canvas = document.getElementById('c');
+  const res = await fetch('./arca3d_frieren.wasm');
+  const wasmBytes = await res.arrayBuffer();
+  const mod = await loadArcaWasm(wasmBytes);
+  const ex = mod.exports;
+  const player = createArca3DPlayerV2(canvas, mod);
+  const sz = player.resize();
+  const app = ex.wasm_init(sz.width, sz.height);
+  const wasmKB = (wasmBytes.byteLength / 1024).toFixed(1);
+
+  window.addEventListener('resize', () => { const s = player.resize(); ex.wasm_resize(app, s.width, s.height); });
+  window.addEventListener('keydown', (e) => { if (e.code === 'Space') e.preventDefault(); ex.wasm_key(app, e.keyCode, 1); });
+  window.addEventListener('keyup', (e) => ex.wasm_key(app, e.keyCode, 0));
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.addEventListener('mousedown', (e) => { ex.wasm_mouse_pos(app, e.clientX, e.clientY); ex.wasm_mouse_btn(app, e.button === 2 ? 1 : 0, 1); });
+  window.addEventListener('mouseup', (e) => { ex.wasm_mouse_btn(app, e.button === 2 ? 1 : 0, 0); });
+  window.addEventListener('mousemove', (e) => { ex.wasm_mouse_pos(app, e.clientX, e.clientY); });
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); ex.wasm_wheel(app, e.deltaX, -e.deltaY * 0.02); }, { passive: false });
+
+  [0, 1, 2, 3].forEach((i) => {
+    document.getElementById('a' + i).onclick = () => {
+      ex.wasm_set_anim(app, i);
+      if (i === 2) ex.wasm_set_cam(app, 4);
+    };
+    document.getElementById('e' + i).onclick = () => ex.wasm_set_expr(app, i);
+    document.getElementById('c' + (i + 1)).onclick = () => ex.wasm_set_cam(app, i + 1);
+  });
+  document.getElementById('btnToon').onclick  = () => ex.wasm_toggle_toon(app);
+  document.getElementById('btnSwarm').onclick = () => ex.wasm_cycle_swarm(app);
+  document.getElementById('btnSpin').onclick  = () => ex.wasm_toggle_turntable(app);
+  document.getElementById('btnWire').onclick  = () => { ex.wasm_key(app, 71, 1); setTimeout(() => ex.wasm_key(app, 71, 0), 30); };
+
+  let last = performance.now(), fps = 60, cpuAcc = 0, frames = 0;
+  function tick(now) {
+    const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
+    last = now;
+    fps = fps * 0.9 + (1 / dt) * 0.1;
+    const t0 = performance.now();
+    const cmdPtr = ex.wasm_frame(app, dt);
+    cpuAcc += (performance.now() - t0);
+    frames++;
+    player.execute(cmdPtr);
+    if (frames >= 10) {
+      const a = Number(ex.wasm_anim_state(app));
+      const e = Number(ex.wasm_expr_mode(app));
+      for (let i = 0; i < 4; i++) {
+        document.getElementById('a' + i).classList.toggle('active', a === i);
+        document.getElementById('e' + i).classList.toggle('active', e === i);
+      }
+      document.getElementById('shBadge').textContent = Number(ex.wasm_toon_on(app)) ? 'ANIME TOON' : 'STUDIO PBR';
+      document.getElementById('st').textContent =
+        `FPS: ${Math.round(fps)} | WASM: ${(cpuAcc / frames).toFixed(2)} ms | Size: ${wasmKB} KB\n` +
+        `Vis: ${ex.wasm_visible(app)} | Draws: ${ex.wasm_draws(app)} | Mana: ${ex.wasm_swarm_count(app)} | Heap: ${(Number(ex.wasm_heap()) / 1024).toFixed(0)} KB`;
+      cpuAcc = 0; frames = 0;
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

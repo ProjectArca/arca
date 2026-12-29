@@ -1,0 +1,1073 @@
+/// Pure-Arca (`caps = []`) anatomical anime character mesh builders for Frieren 3D.
+/// Generates smooth interleaved `f32[8]` (`pos.xyz, normal.xyz, uv.xy`, 32 bytes/vert)
+/// + `u32` indexed `MeshDesc` assets with outward CCW winding and area-weighted smooth normals.
+
+import { mem_alloc, store_f32_at, load_f32_at, store_u32_at, load_u32_at } from "arca3d"
+import { MeshDesc, pi } from "arca3d"
+
+fn w_vert(vp: i64, vi: i64, px: f64, py: f64, pz: f64, nx: f64, ny: f64, nz: f64, u: f64, v: f64) {
+    let b = vi * 8
+    store_f32_at(vp, b + 0, px)
+    store_f32_at(vp, b + 1, py)
+    store_f32_at(vp, b + 2, pz)
+    store_f32_at(vp, b + 3, nx)
+    store_f32_at(vp, b + 4, ny)
+    store_f32_at(vp, b + 5, nz)
+    store_f32_at(vp, b + 6, u)
+    store_f32_at(vp, b + 7, v)
+}
+
+fn w_tri(ip: i64, ii: i64, a: i64, b: i64, c: i64) {
+    store_u32_at(ip, ii + 0, a)
+    store_u32_at(ip, ii + 1, b)
+    store_u32_at(ip, ii + 2, c)
+}
+
+fn gauss(x: f64, center: f64, width: f64) -> f64 {
+    let d = (x - center) / width
+    return f_exp(-d * d)
+}
+
+/// Recompute smooth area-weighted vertex normals from triangle indices.
+fn recompute_smooth_normals(vp: i64, vcount: i64, ip: i64, icount: i64) {
+    let mut i = 0
+    while i < vcount {
+        let b = i * 8
+        store_f32_at(vp, b + 3, 0.0)
+        store_f32_at(vp, b + 4, 0.0)
+        store_f32_at(vp, b + 5, 0.0)
+        i = i + 1
+    }
+    let mut t = 0
+    while t + 2 < icount {
+        let ia = load_u32_at(ip, t + 0)
+        let ib = load_u32_at(ip, t + 1)
+        let ic = load_u32_at(ip, t + 2)
+        let ba = ia * 8
+        let bb = ib * 8
+        let bc = ic * 8
+        let ax = load_f32_at(vp, ba + 0); let ay = load_f32_at(vp, ba + 1); let az = load_f32_at(vp, ba + 2)
+        let bx = load_f32_at(vp, bb + 0); let by = load_f32_at(vp, bb + 1); let bz = load_f32_at(vp, bb + 2)
+        let cx = load_f32_at(vp, bc + 0); let cy = load_f32_at(vp, bc + 1); let cz = load_f32_at(vp, bc + 2)
+        let e1x = bx - ax; let e1y = by - ay; let e1z = bz - az
+        let e2x = cx - ax; let e2y = cy - ay; let e2z = cz - az
+        let nx = e1y * e2z - e1z * e2y
+        let ny = e1z * e2x - e1x * e2z
+        let nz = e1x * e2y - e1y * e2x
+        store_f32_at(vp, ba + 3, load_f32_at(vp, ba + 3) + nx)
+        store_f32_at(vp, ba + 4, load_f32_at(vp, ba + 4) + ny)
+        store_f32_at(vp, ba + 5, load_f32_at(vp, ba + 5) + nz)
+        store_f32_at(vp, bb + 3, load_f32_at(vp, bb + 3) + nx)
+        store_f32_at(vp, bb + 4, load_f32_at(vp, bb + 4) + ny)
+        store_f32_at(vp, bb + 5, load_f32_at(vp, bb + 5) + nz)
+        store_f32_at(vp, bc + 3, load_f32_at(vp, bc + 3) + nx)
+        store_f32_at(vp, bc + 4, load_f32_at(vp, bc + 4) + ny)
+        store_f32_at(vp, bc + 5, load_f32_at(vp, bc + 5) + nz)
+        t = t + 3
+    }
+    i = 0
+    while i < vcount {
+        let b = i * 8
+        let nx = load_f32_at(vp, b + 3)
+        let ny = load_f32_at(vp, b + 4)
+        let nz = load_f32_at(vp, b + 5)
+        let l = f_sqrt(nx * nx + ny * ny + nz * nz)
+        if l > 0.000001 {
+            let inv = 1.0 / l
+            store_f32_at(vp, b + 3, nx * inv)
+            store_f32_at(vp, b + 4, ny * inv)
+            store_f32_at(vp, b + 5, nz * inv)
+        } else {
+            store_f32_at(vp, b + 4, 1.0)
+        }
+        i = i + 1
+    }
+}
+
+/// Sculpted anatomical anime head (32x40): planar cheeks, tapered V-jawline & delicate chin,
+/// recessed eye sockets, integrated 3D nose bridge + petite tip, subtle lip plane, seamless face!
+/// Facing `+Z`; origin at head center (`y in [-0.132, +0.132]`).
+export fn mesh_anime_head(id: i64) -> MeshDesc {
+    let rs = 32
+    let ss = 40
+    let vcount = (rs + 1) * (ss + 1)
+    let icount = rs * ss * 6
+    let vp = mem_alloc(vcount * 32)
+    let ip = mem_alloc(icount * 4)
+    let tau = pi() * 2.0
+
+    let mut vi = 0
+    let mut r = 0
+    while r <= rs {
+        let v = to_f64(r) / to_f64(rs) // 0=crown, 0.50=eyeline, 0.72=jaw corner, 1.0=chin tip
+        let phi = v * pi()
+        let sp = f_sin(phi)
+        let cp = f_cos(phi)
+
+        // Vertical contour: full cranium, slender temples, soft cheeks, sharp anime V-jaw taper to chin
+        let lower = f_clamp((v - 0.52) / 0.48, 0.0, 1.0)
+        let jaw_pinch = 1.0 - 0.46 * f_pow(lower, 1.65)
+        let cheek_soft = 1.0 + 0.055 * gauss(v, 0.62, 0.11)
+        let temple_slim = 1.0 - 0.045 * gauss(v, 0.40, 0.12)
+        let rx = 0.104 * jaw_pinch * cheek_soft * temple_slim
+        let py = cp * 0.132 - 0.010 * lower * lower
+
+        let mut s = 0
+        while s <= ss {
+            let u = to_f64(s) / to_f64(ss)
+            // UV seam sits on `-Z` (back of head, hidden under hair) -> 100% seamless face!
+            let theta = u * tau + pi()
+            let st = f_sin(theta)
+            let ct = f_cos(theta)
+            let ast = f_abs(st)
+
+            let front = f_clamp(ct, 0.0, 1.0)
+            let back  = f_clamp(-ct, 0.0, 1.0)
+
+            // Front vs back skull depth (full occiput at back, graceful anime face plane at front)
+            let rz_front = 0.102 * (1.0 - 0.24 * f_pow(lower, 1.7))
+            let rz_back  = 0.116 * (1.0 - 0.36 * f_pow(lower, 1.4))
+            let rz = rz_front * front + rz_back * back + 0.105 * (1.0 - front - back)
+
+            let mut px = sp * st * rx
+            let mut pz = sp * ct * rz
+
+            // Narrow chin tip slightly in X for genuine anime V-jawline (not a bowling ball!)
+            if front > 0.25 && v > 0.68 {
+                let chin_k = f_clamp((v - 0.68) / 0.32, 0.0, 1.0)
+                px = px * (1.0 - 0.22 * chin_k * front)
+            }
+
+            if front > 0.15 {
+                // 1. Planar front-face flattening (gives crisp anime face planes & cheekbones)
+                let face_mask = front * front * f_sin(phi)
+                pz = pz - 0.011 * face_mask * gauss(v, 0.56, 0.22)
+
+                // 2. Gentle brow ridge above eyes (`v ~ 0.44`)
+                let brow_g = gauss(v, 0.44, 0.055) * gauss(ast, 0.30, 0.28) * front
+                pz = pz + 0.0055 * brow_g
+
+                // 3. Recessed eye sockets (`v ~ 0.54`, `|st| ~ 0.36`) so eyes sit naturally inside orbit!
+                let sock_g = gauss(v, 0.545, 0.062) * gauss(ast, 0.38, 0.19) * front * front
+                pz = pz - 0.0095 * sock_g
+
+                // 4. Sculpted cheekbones (`v ~ 0.63`, `|st| ~ 0.52`)
+                let cheek_g = gauss(v, 0.64, 0.075) * gauss(ast, 0.52, 0.22) * front
+                pz = pz + 0.0045 * cheek_g
+
+                // 5. Integrated 3D anime nose bridge + petite pointed tip (`v ~ 0.625`, center `st = 0`)
+                let nose_bridge = gauss(v, 0.58, 0.065) * gauss(ast, 0.0, 0.095) * front * front
+                let nose_tip    = gauss(v, 0.645, 0.036) * gauss(ast, 0.0, 0.082) * front * front
+                pz = pz + 0.0055 * nose_bridge + 0.0135 * nose_tip
+
+                // 6. Subtle upper/lower lip contour (`v ~ 0.755`) & delicate forward chin tip (`v ~ 0.87`)
+                let lip_g = gauss(v, 0.755, 0.038) * gauss(ast, 0.0, 0.18) * front * front
+                let chin_fwd = gauss(v, 0.865, 0.065) * gauss(ast, 0.0, 0.28) * front * front
+                pz = pz + 0.0038 * lip_g + 0.0085 * chin_fwd
+            }
+
+            w_vert(vp, vi, px, py, pz, sp * st, cp, sp * ct, u, v)
+            vi = vi + 1
+            s = s + 1
+        }
+        r = r + 1
+    }
+
+    let stride = ss + 1
+    let mut ii = 0
+    r = 0
+    while r < rs {
+        let mut s = 0
+        while s < ss {
+            let a = r * stride + s
+            let b = a + 1
+            let c = a + stride
+            let e = c + 1
+            w_tri(ip, ii + 0, a, c, b)
+            w_tri(ip, ii + 3, b, c, e)
+            ii = ii + 6
+            s = s + 1
+        }
+        r = r + 1
+    }
+    recompute_smooth_normals(vp, vcount, ip, icount)
+    return MeshDesc { id: id, vert_ptr: vp, vert_count: vcount, idx_ptr: ip, idx_count: icount, bound_radius: 0.16 }
+}
+
+/// Slightly curved flat anime eye/iris/highlight plane conforming flush to the facial contour
+/// (eliminates "marble ball sticking out of face" look!). Facing `+Z`.
+export fn mesh_anime_eye_disc(id: i64, rx: f64, ry: f64, curve_r: f64) -> MeshDesc {
+    let segs = 20
+    let vcount = segs + 2
+    let icount = segs * 3
+    let vp = mem_alloc(vcount * 32)
+    let ip = mem_alloc(icount * 4)
+    let tau = pi() * 2.0
+
+    w_vert(vp, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.5, 0.5)
+    let mut s = 0
+    while s <= segs {
+        let u = to_f64(s) / to_f64(segs)
+        let ang = u * tau
+        let px = f_cos(ang) * rx
+        let py = f_sin(ang) * ry
+        let pz = -(px * px + py * py * 0.7) / (2.0 * curve_r)
+        w_vert(vp, s + 1, px, py, pz, px / curve_r, py / curve_r, 1.0, 0.5 + 0.5 * f_cos(ang), 0.5 + 0.5 * f_sin(ang))
+        s = s + 1
+    }
+    let mut ii = 0
+    s = 0
+    while s < segs {
+        w_tri(ip, ii, 0, s + 1, s + 2)
+        ii = ii + 3
+        s = s + 1
+    }
+    recompute_smooth_normals(vp, vcount, ip, icount)
+    return MeshDesc { id: id, vert_ptr: vp, vert_count: vcount, idx_ptr: ip, idx_count: icount, bound_radius: f_max(rx, ry) }
+}
+
+/// Voluminous anime hair dome wrapping crown, temples, and full back head cleanly down to nape
+/// with Frieren's inverted-V center forehead part and soft hair-strand grooves.
+export fn mesh_hair_cap(id: i64) -> MeshDesc {
+    let rs = 22
+    let ss = 36
+    let vcount = (rs + 1) * (ss + 1)
+    let icount = rs * ss * 6
+    let vp = mem_alloc(vcount * 32)
+    let ip = mem_alloc(icount * 4)
+    let tau = pi() * 2.0
+
+    let mut vi = 0
+    let mut r = 0
+    while r <= rs {
+        let v = to_f64(r) / to_f64(rs)
+        let mut s = 0
+        while s <= ss {
+            let u = to_f64(s) / to_f64(ss)
+            let theta = u * tau + pi()
+            let st = f_sin(theta)
+            let ct = f_cos(theta)
+            let back_k = f_clamp((1.0 - ct) * 0.5, 0.0, 1.0)
+            // Center forehead opens higher (`0.30*pi`), sweeps down over temples (`0.54*pi`), full nape (`0.84*pi`)
+            let temple_k = f_abs(st) * f_clamp(ct + 0.3, 0.0, 1.0)
+            let max_phi = (0.30 + 0.54 * back_k + 0.14 * temple_k) * pi()
+            let phi = v * max_phi
+            let sp = f_sin(phi)
+            let cp = f_cos(phi)
+
+            // Soft sculpted hair strand flutes around crown & nape
+            let ridge = 1.0 + 0.022 * f_sin(theta * 16.0) * sp * (0.4 + 0.6 * v)
+            let vol_y = 0.143 + 0.008 * back_k
+            let rad_x = 0.126 * ridge * (1.0 + 0.04 * back_k)
+            let rad_z = 0.125 * ridge + 0.018 * back_k * sp
+
+            let px = sp * st * rad_x
+            let py = cp * vol_y + 0.011
+            let pz = sp * ct * rad_z - 0.009
+            w_vert(vp, vi, px, py, pz, sp * st, cp, sp * ct, u, v)
+            vi = vi + 1
+            s = s + 1
+        }
+        r = r + 1
+    }
+
+    let stride = ss + 1
+    let mut ii = 0
+    r = 0
+    while r < rs {
+        let mut s = 0
+        while s < ss {
+            let a = r * stride + s
+            let b = a + 1
+            let c = a + stride
+            let e = c + 1
+            w_tri(ip, ii + 0, a, c, b)
+            w_tri(ip, ii + 3, b, c, e)
+            ii = ii + 6
+            s = s + 1
+        }
+        r = r + 1
+    }
+    recompute_smooth_normals(vp, vcount, ip, icount)
+    return MeshDesc { id: id, vert_ptr: vp, vert_count: vcount, idx_ptr: ip, idx_count: icount, bound_radius: 0.19 }
+}
+
+/// Sculpted anime hair RIBBON (almond/lens cross-section, NOT a round sausage tube!)
+/// descending along `-Y` with graceful S-curve arch, width taper, and delicate inward tip curl.
+/// (7 params for 100% Native Cranelift/C99 + WASM ABI parity.)
+export fn mesh_hair_ribbon(
+    id: i64,
+    length: f64,
+    width: f64,
+    thick: f64,
+    arch_x: f64,
+    sweep_x: f64,
+    sweep_z: f64
+) -> MeshDesc {
+    let rings = 18
+    let segs = 12
+    let vcount = (rings + 1) * (segs + 1)
+    let icount = rings * segs * 6
+    let vp = mem_alloc(vcount * 32)
+    let ip = mem_alloc(icount * 4)
+    let tau = pi() * 2.0
+    let curl_x = -arch_x * 0.45
+
+    let mut vi = 0
+    let mut r = 0
+    while r <= rings {
+        let t = to_f64(r) / to_f64(rings)
+        // Broad anime ribbon volume near upper-mid, crisp feather point at tip
+        let swell = f_sin(f_clamp(t * 1.02 + 0.16, 0.0, 1.0) * pi())
+        let profile = f_max(0.025, (1.0 - t * 0.94) * (0.62 + 0.56 * swell))
+        let cw = width * profile
+        let ct = thick * profile
+
+        let cx = arch_x * f_sin(t * pi() * 0.78) + sweep_x * t * t + curl_x * t * t * t
+        let cy = -t * length + f_abs(arch_x) * 0.24 * f_sin(t * pi()) * (1.0 - t)
+        let cz = sweep_z * f_sin(t * pi() * 0.85) + sweep_z * 0.28 * t
+
+        let mut s = 0
+        while s <= segs {
+            let u = to_f64(s) / to_f64(segs)
+            let ang = u * tau
+            let ca = f_cos(ang)
+            let sa = f_sin(ang)
+            let edge_pinch = 1.0 - 0.18 * ca * ca
+            let lx = ca * cw
+            let lz = sa * ct * edge_pinch
+            w_vert(vp, vi, cx + lx, cy, cz + lz, ca, 0.0, sa, u, t)
+            vi = vi + 1
+            s = s + 1
+        }
+        r = r + 1
+    }
+
+    let stride = segs + 1
+    let mut ii = 0
+    r = 0
+    while r < rings {
+        let mut s = 0
+        while s < segs {
+            let a = r * stride + s
+            let b = a + 1
+            let c = a + stride
+            let e = c + 1
+            w_tri(ip, ii + 0, a, b, c)
+            w_tri(ip, ii + 3, b, e, c)
+            ii = ii + 6
+            s = s + 1
+        }
+        r = r + 1
+    }
+    recompute_smooth_normals(vp, vcount, ip, icount)
+    return MeshDesc { id: id, vert_ptr: vp, vert_count: vcount, idx_ptr: ip, idx_count: icount, bound_radius: length }
+}
+
+/// Seamless articulated twin-tail hair segment (`tip_scale > 0.35` keeps upper tail lush & full
+/// into the mid-joint with ZERO bowtie kink; `tip_scale <= 0.35` feathers lower tail to a silky tip!).
+export fn mesh_hair_tail_seg(
+    id: i64,
+    length: f64,
+    width: f64,
+    thick: f64,
+    arch_x: f64,
+    sweep_x: f64,
+    tip_scale: f64
+) -> MeshDesc {
+    let rings = 18
+    let segs = 12
+    let vcount = (rings + 1) * (segs + 1)
+    let icount = rings * segs * 6
+    let vp = mem_alloc(vcount * 32)
+    let ip = mem_alloc(icount * 4)
+    let tau = pi() * 2.0
+
+    let is_upper = tip_scale > 0.35
+    let mut vi = 0
+    let mut r = 0
+    while r <= rings {
+        let t = to_f64(r) / to_f64(rings)
+        let mut profile = 0.03
+        let mut cy = -t * length
+        if is_upper {
+            // Upper tail: snug at tie (0.58) -> lush swell (0.98) -> full at bottom joint (tip_scale=0.82)
+            profile = 0.58 + (tip_scale - 0.58) * t + 0.28 * f_sin(t * pi())
+            cy = -t * length + f_abs(arch_x) * 0.24 * f_sin(t * pi()) * (1.0 - t)
+        } else {
+            // Lower tail: starts at full matching width (1.00) -> silky anime feather taper to tip (0.03)
+            profile = f_max(0.03, (1.0 - t * 0.96) * (0.98 + 0.14 * f_sin(t * pi())))
+        }
+        let cw = width * profile
+        let ct = thick * profile
+
+        let cx = arch_x * f_sin(t * pi() * 0.72) + sweep_x * t * t
+        let cz = -0.022 * t - 0.010 * f_sin(t * pi())
+
+        let mut s = 0
+        while s <= segs {
+            let u = to_f64(s) / to_f64(segs)
+            let ang = u * tau
+            let ca = f_cos(ang)
+            let sa = f_sin(ang)
+            let edge_pinch = 1.0 - 0.16 * ca * ca
+            w_vert(vp, vi, cx + ca * cw, cy, cz + sa * ct * edge_pinch, ca, 0.0, sa, u, t)
+            vi = vi + 1
+            s = s + 1
+        }
+        r = r + 1
+    }
+
+    let stride = segs + 1
+    let mut ii = 0
+    r = 0
+    while r < rings {
+        let mut s = 0
+        while s < segs {
+            let a = r * stride + s
+            let b = a + 1
+            let c = a + stride
+            let e = c + 1
+            w_tri(ip, ii + 0, a, b, c)
+            w_tri(ip, ii + 3, b, e, c)
+            ii = ii + 6
+            s = s + 1
+        }
+        r = r + 1
+    }
+    recompute_smooth_normals(vp, vcount, ip, icount)
+    return MeshDesc { id: id, vert_ptr: vp, vert_count: vcount, idx_ptr: ip, idx_count: icount, bound_radius: length }
+}
+
+/// Iconic pointed Frieren elf ear (`side = +1.0` right `+X`, `-1.0` left `-X`, outward CCW).
+export fn mesh_elf_ear(id: i64, length: f64, side: f64) -> MeshDesc {
+    let rings = 12
+    let segs = 12
+    let vcount = (rings + 1) * (segs + 1)
+    let icount = rings * segs * 6
+    let vp = mem_alloc(vcount * 32)
+    let ip = mem_alloc(icount * 4)
+    let tau = pi() * 2.0
+
+    let mut vi = 0
+    let mut r = 0
+    while r <= rings {
+        let t = to_f64(r) / to_f64(rings)
+        let taper = (1.0 - t) * (1.0 - 0.28 * t)
+        let ry = f_max(0.002, 0.032 * taper)
+        let rz = f_max(0.002, 0.015 * taper)
+        let cx = t * length * side
+        let cy = 0.022 * t * t + 0.007 * f_sin(t * pi())
+        let cz = -0.018 * t
+
+        let mut s = 0
+        while s <= segs {
+            let u = to_f64(s) / to_f64(segs)
+            let ang = u * tau
+            let ca = f_cos(ang)
+            let sa = f_sin(ang)
+            let hollow = if sa > 0.0 { 0.62 } else { 1.0 }
+            w_vert(vp, vi, cx, cy + ca * ry, cz + sa * rz * hollow, 0.2 * side, ca, sa, u, t)
+            vi = vi + 1
+            s = s + 1
+        }
+        r = r + 1
+    }
+
+    let stride = segs + 1
+    let mut ii = 0
+    r = 0
+    while r < rings {
+        let mut s = 0
+        while s < segs {
+            let a = r * stride + s
+            let b = a + 1
+            let c = a + stride
+            let e = c + 1
+            if side >= 0.0 {
+                w_tri(ip, ii + 0, a, b, c)
+                w_tri(ip, ii + 3, b, e, c)
+            } else {
+                w_tri(ip, ii + 0, a, c, b)
+                w_tri(ip, ii + 3, b, c, e)
+            }
+            ii = ii + 6
+            s = s + 1
+        }
+        r = r + 1
+    }
+    recompute_smooth_normals(vp, vcount, ip, icount)
+    return MeshDesc { id: id, vert_ptr: vp, vert_count: vcount, idx_ptr: ip, idx_count: icount, bound_radius: length }
+}
+
+/// Contoured anime torso (sloped collarbone/shoulders -> slender ribcage -> slim waist) for inner tunic!
+/// Spans `y in [0.0, 0.34]`, waist at `y = 0`, collar base at `y = 0.34`.
+export fn mesh_anime_torso(id: i64) -> MeshDesc {
+    let rings = 14
+    let segs = 24
+    let vcount = (rings + 1) * (segs + 1) + 2
+    let icount = rings * segs * 6 + segs * 6
+    let vp = mem_alloc(vcount * 32)
+    let ip = mem_alloc(icount * 4)
+    let tau = pi() * 2.0
+
+    let mut vi = 0
+    let mut r = 0
+    while r <= rings {
+        let t = to_f64(r) / to_f64(rings) // 0=top neck base, 1=bottom waist
+        let py = 0.34 * (1.0 - t)
+        // Human torso silhouette: neck base -> sloped shoulders -> bust/ribcage -> slim waist!
+        let sh_blend = f_clamp(t / 0.22, 0.0, 1.0)
+        let waist_pinch = 1.0 - 0.22 * gauss(t, 0.82, 0.24)
+        let rx = (0.062 + 0.062 * f_sin(sh_blend * pi() * 0.5)) * waist_pinch
+        let rz_base = (0.056 + 0.028 * f_sin(sh_blend * pi() * 0.5)) * waist_pinch
+        let chest_fwd = 0.018 * gauss(t, 0.44, 0.20)
+
+        let mut s = 0
+        while s <= segs {
+            let u = to_f64(s) / to_f64(segs)
+            let ang = u * tau
+            let sa = f_sin(ang)
+            let ca = f_cos(ang)
+            let front = f_clamp(ca, 0.0, 1.0)
+            let px = sa * rx
+            let pz = ca * rz_base + front * front * chest_fwd
+            w_vert(vp, vi, px, py, pz, sa, 0.0, ca, u, t)
+            vi = vi + 1
+            s = s + 1
+        }
+        r = r + 1
+    }
+
+    let top_c = vi
+    w_vert(vp, top_c, 0.0, 0.34, 0.0, 0.0, 1.0, 0.0, 0.5, 0.5)
+    let bot_c = vi + 1
+    w_vert(vp, bot_c, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.5, 0.5)
+
+    let stride = segs + 1
+    let mut ii = 0
+    r = 0
+    while r < rings {
+        let mut s = 0
+        while s < segs {
+            let a = r * stride + s
+            let b = a + 1
+            let c = a + stride
+            let e = c + 1
+            w_tri(ip, ii + 0, a, c, b)
+            w_tri(ip, ii + 3, b, c, e)
+            ii = ii + 6
+            s = s + 1
+        }
+        r = r + 1
+    }
+    let bot_row = rings * stride
+    let mut s = 0
+    while s < segs {
+        w_tri(ip, ii, top_c, s, s + 1); ii = ii + 3
+        w_tri(ip, ii, bot_c, bot_row + s + 1, bot_row + s); ii = ii + 3
+        s = s + 1
+    }
+    recompute_smooth_normals(vp, vcount, ip, icount)
+    return MeshDesc { id: id, vert_ptr: vp, vert_count: vcount, idx_ptr: ip, idx_count: icount, bound_radius: 0.24 }
+}
+
+/// Tailored split-front white capelet with SLOPED HUMAN SHOULDER YOKE (no boxy flat shoulder shelf!).
+/// Single-pass outer + inset inner shell generation (7 params for 100% Native + WASM parity).
+export fn mesh_split_capelet(
+    id: i64,
+    r_neck: f64,
+    r_sh: f64,
+    r_bot: f64,
+    h: f64,
+    squash_z: f64,
+    open_half_rad: f64
+) -> MeshDesc {
+    let rings = 12
+    let segs = 28
+    let tau = pi() * 2.0
+    let start_a = open_half_rad
+    let span_a = tau - open_half_rad * 2.0
+    let hh = h * 0.5
+    let thick = 0.013
+
+    let shell_v = (rings + 1) * (segs + 1)
+    let vcount = shell_v * 2
+    let icount = rings * segs * 12 + rings * 12
+    let vp = mem_alloc(vcount * 32)
+    let ip = mem_alloc(icount * 4)
+
+    let mut vi = 0
+    let mut r = 0
+    while r <= rings {
+        let t = to_f64(r) / to_f64(rings) // 0=collar neck, 0.24=sloped shoulders, 1.0=bottom hem
+        let mut rad_out = 0.0
+        if t < 0.24 {
+            let k = t / 0.24
+            rad_out = r_neck + (r_sh - r_neck) * f_sin(k * pi() * 0.5)
+        } else {
+            let k = (t - 0.24) / 0.76
+            rad_out = r_sh + (r_bot - r_sh) * (k * (0.76 + 0.24 * k))
+        }
+        let rad_in = f_max(0.02, rad_out - thick)
+        let py = hh - t * h
+        let mut s = 0
+        while s <= segs {
+            let u = to_f64(s) / to_f64(segs)
+            let ang = start_a + u * span_a
+            let drape = 1.0 + 0.022 * t * f_cos(ang * 6.0)
+            let sa = f_sin(ang)
+            let ca = f_cos(ang)
+            w_vert(vp, vi,           sa * rad_out * drape, py, ca * rad_out * squash_z * drape,  sa, 0.1,  ca, u, t)
+            w_vert(vp, shell_v + vi, sa * rad_in  * drape, py, ca * rad_in  * squash_z * drape, -sa, -0.1, -ca, u, t)
+            vi = vi + 1
+            s = s + 1
+        }
+        r = r + 1
+    }
+
+    let stride = segs + 1
+    let mut ii = 0
+    r = 0
+    while r < rings {
+        let mut s = 0
+        while s < segs {
+            let a = r * stride + s
+            let b = a + 1
+            let c = a + stride
+            let e = c + 1
+            w_tri(ip, ii + 0, a, c, b)
+            w_tri(ip, ii + 3, b, c, e)
+            let ia = shell_v + a; let ib = shell_v + b; let ic = shell_v + c; let ie = shell_v + e
+            w_tri(ip, ii + 6, ia, ib, ic)
+            w_tri(ip, ii + 9, ib, ie, ic)
+            ii = ii + 12
+            s = s + 1
+        }
+        let l0 = r * stride; let l1 = (r + 1) * stride
+        w_tri(ip, ii + 0, l0, shell_v + l0, l1); w_tri(ip, ii + 3, l1, shell_v + l0, shell_v + l1)
+        let r0 = r * stride + segs; let r1 = (r + 1) * stride + segs
+        w_tri(ip, ii + 6, r0, r1, shell_v + r0); w_tri(ip, ii + 9, r1, shell_v + r1, shell_v + r0)
+        ii = ii + 12
+        r = r + 1
+    }
+    recompute_smooth_normals(vp, vcount, ip, icount)
+    return MeshDesc { id: id, vert_ptr: vp, vert_count: vcount, idx_ptr: ip, idx_count: icount, bound_radius: f_sqrt(r_bot * r_bot + hh * hh) }
+}
+
+/// Flared open-bottom oval garment shell (pleated skirt, hem trim, open bell sleeves, cuffs).
+export fn mesh_flared_garment(
+    id: i64,
+    r_top: f64,
+    r_bot: f64,
+    h: f64,
+    squash_z: f64,
+    segs: i64,
+    pleat_count: i64,
+    pleat_amp: f64
+) -> MeshDesc {
+    let rings = 10
+    let ss = if segs < 12 { 12 } else { segs }
+    let side_v = (rings + 1) * (ss + 1)
+    let vcount = side_v + 1
+    let icount = rings * ss * 6 + ss * 3
+    let vp = mem_alloc(vcount * 32)
+    let ip = mem_alloc(icount * 4)
+    let tau = pi() * 2.0
+    let hh = h * 0.5
+
+    let mut vi = 0
+    let mut r = 0
+    while r <= rings {
+        let t = to_f64(r) / to_f64(rings)
+        let flare = r_top + (r_bot - r_top) * (t * (0.72 + 0.28 * t))
+        let py = hh - t * h
+        let mut s = 0
+        while s <= ss {
+            let u = to_f64(s) / to_f64(ss)
+            let ang = u * tau
+            let pleat = 1.0 + pleat_amp * t * f_sin(ang * to_f64(pleat_count))
+            let rad = flare * pleat
+            w_vert(vp, vi, f_sin(ang) * rad, py, f_cos(ang) * rad * squash_z, f_sin(ang), 0.15, f_cos(ang), u, t)
+            vi = vi + 1
+            s = s + 1
+        }
+        r = r + 1
+    }
+    let top_c = vi
+    w_vert(vp, top_c, 0.0, hh, 0.0, 0.0, 1.0, 0.0, 0.5, 0.5)
+
+    let stride = ss + 1
+    let mut ii = 0
+    r = 0
+    while r < rings {
+        let mut s = 0
+        while s < ss {
+            let a = r * stride + s; let b = a + 1; let c = a + stride; let e = c + 1
+            w_tri(ip, ii + 0, a, c, b); w_tri(ip, ii + 3, b, c, e)
+            ii = ii + 6
+            s = s + 1
+        }
+        r = r + 1
+    }
+    let mut s = 0
+    while s < ss {
+        w_tri(ip, ii, top_c, s, s + 1)
+        ii = ii + 3
+        s = s + 1
+    }
+    recompute_smooth_normals(vp, vcount, ip, icount)
+    return MeshDesc { id: id, vert_ptr: vp, vert_count: vcount, idx_ptr: ip, idx_count: icount, bound_radius: f_sqrt(r_bot * r_bot + hh * hh) }
+}
+
+/// Anatomical contoured limb segment (thigh / calf / arm) with smooth calf/muscle curve & rounded joint caps.
+export fn mesh_limb_segment(id: i64, length: f64, r_top: f64, r_bot: f64, calf_curve: f64) -> MeshDesc {
+    let cap_r = 5
+    let body_r = 10
+    let rings = cap_r + body_r + cap_r
+    let segs = 18
+    let vcount = (rings + 1) * (segs + 1)
+    let icount = rings * segs * 6
+    let vp = mem_alloc(vcount * 32)
+    let ip = mem_alloc(icount * 4)
+    let tau = pi() * 2.0
+    let half_pi = pi() * 0.5
+
+    let mut vi = 0
+    let mut r = 0
+    while r <= rings {
+        let mut py = 0.0
+        let mut rad = r_top
+        let mut z_off = 0.0
+        if r <= cap_r {
+            let a = (to_f64(r) / to_f64(cap_r)) * half_pi
+            py = f_cos(a) * r_top
+            rad = f_max(0.001, f_sin(a) * r_top)
+        } else if r <= cap_r + body_r {
+            let t = to_f64(r - cap_r) / to_f64(body_r)
+            py = -t * length
+            // Subtle natural muscle/calf swell around upper-mid (`t ~ 0.34`)
+            let swell = 1.0 + calf_curve * gauss(t, 0.34, 0.24)
+            rad = (r_top + (r_bot - r_top) * t) * swell
+            z_off = -calf_curve * 0.04 * gauss(t, 0.34, 0.24)
+        } else {
+            let a = (to_f64(r - cap_r - body_r) / to_f64(cap_r)) * half_pi
+            py = -length - f_sin(a) * r_bot
+            rad = f_max(0.001, f_cos(a) * r_bot)
+        }
+        let mut s = 0
+        while s <= segs {
+            let u = to_f64(s) / to_f64(segs)
+            let ang = u * tau
+            w_vert(vp, vi, f_sin(ang) * rad, py, f_cos(ang) * rad + z_off, f_sin(ang), 0.0, f_cos(ang), u, to_f64(r) / to_f64(rings))
+            vi = vi + 1
+            s = s + 1
+        }
+        r = r + 1
+    }
+
+    let stride = segs + 1
+    let mut ii = 0
+    r = 0
+    while r < rings {
+        let mut s = 0
+        while s < segs {
+            let a = r * stride + s; let b = a + 1; let c = a + stride; let e = c + 1
+            w_tri(ip, ii + 0, a, c, b); w_tri(ip, ii + 3, b, c, e)
+            ii = ii + 6
+            s = s + 1
+        }
+        r = r + 1
+    }
+    recompute_smooth_normals(vp, vcount, ip, icount)
+    return MeshDesc { id: id, vert_ptr: vp, vert_count: vcount, idx_ptr: ip, idx_count: icount, bound_radius: length + r_top + r_bot }
+}
+
+/// Sculpted anime leather boot foot with distinct heel, arch contour, and sleek rounded toe box (`y = 0` sole).
+export fn mesh_boot_foot(id: i64) -> MeshDesc {
+    let rings = 14
+    let segs = 16
+    let vcount = (rings + 1) * (segs + 1)
+    let icount = rings * segs * 6
+    let vp = mem_alloc(vcount * 32)
+    let ip = mem_alloc(icount * 4)
+    let tau = pi() * 2.0
+
+    let mut vi = 0
+    let mut r = 0
+    while r <= rings {
+        let t = to_f64(r) / to_f64(rings) // 0=heel back, 1=toe tip
+        let z = -0.056 + t * 0.222
+        let env = f_sin(f_clamp(t, 0.005, 0.995) * pi())
+        // Narrow ankle/arch, slightly wider forefoot ball, sleek rounded toe
+        let w = 0.052 * f_pow(env, 0.50) * (0.88 + 0.20 * gauss(t, 0.66, 0.22))
+        let top_h = 0.088 * (1.0 - 0.56 * t * t) * f_pow(env, 0.34)
+        // Subtle arch lift under midfoot (`t ~ 0.38`) with flat heel & forefoot contact!
+        let arch_lift = 0.011 * gauss(t, 0.36, 0.13)
+        let mut s = 0
+        while s <= segs {
+            let u = to_f64(s) / to_f64(segs)
+            let ang = u * tau
+            let ca = f_cos(ang)
+            let sa = f_sin(ang)
+            let px = ca * w
+            let py = if sa >= 0.0 { 0.018 + arch_lift + sa * top_h } else { 0.018 + arch_lift + sa * 0.018 }
+            w_vert(vp, vi, px, py, z, ca, sa, 0.0, u, t)
+            vi = vi + 1
+            s = s + 1
+        }
+        r = r + 1
+    }
+
+    let stride = segs + 1
+    let mut ii = 0
+    r = 0
+    while r < rings {
+        let mut s = 0
+        while s < segs {
+            let a = r * stride + s; let b = a + 1; let c = a + stride; let e = c + 1
+            w_tri(ip, ii + 0, a, b, c); w_tri(ip, ii + 3, b, e, c)
+            ii = ii + 6
+            s = s + 1
+        }
+        r = r + 1
+    }
+    recompute_smooth_normals(vp, vcount, ip, icount)
+    return MeshDesc { id: id, vert_ptr: vp, vert_count: vcount, idx_ptr: ip, idx_count: icount, bound_radius: 0.18 }
+}
+
+/// Sculpted anime hand palm: wrist at `y = 0`, knuckle ridge at `y = -0.058`.
+export fn mesh_hand_palm(id: i64, side: f64) -> MeshDesc {
+    let rings = 8
+    let segs = 14
+    let vcount = (rings + 1) * (segs + 1)
+    let icount = rings * segs * 6
+    let vp = mem_alloc(vcount * 32)
+    let ip = mem_alloc(icount * 4)
+    let tau = pi() * 2.0
+
+    let mut vi = 0
+    let mut r = 0
+    while r <= rings {
+        let t = to_f64(r) / to_f64(rings)
+        let env = f_sin(f_clamp(t, 0.03, 0.97) * pi())
+        let py = -t * 0.056
+        let rx = (0.016 + 0.015 * f_sin(t * pi() * 0.72)) * f_pow(env, 0.28)
+        let rz = (0.011 - 0.002 * t) * f_pow(env, 0.28)
+        let cx = -side * 0.003 * f_sin(t * pi())
+        let mut s = 0
+        while s <= segs {
+            let u = to_f64(s) / to_f64(segs)
+            let ang = u * tau
+            w_vert(vp, vi, cx + f_sin(ang) * rx, py, f_cos(ang) * rz, f_sin(ang), 0.0, f_cos(ang), u, t)
+            vi = vi + 1
+            s = s + 1
+        }
+        r = r + 1
+    }
+    let stride = segs + 1
+    let mut ii = 0
+    r = 0
+    while r < rings {
+        let mut s = 0
+        while s < segs {
+            let a = r * stride + s; let b = a + 1; let c = a + stride; let e = c + 1
+            w_tri(ip, ii + 0, a, c, b); w_tri(ip, ii + 3, b, c, e)
+            ii = ii + 6
+            s = s + 1
+        }
+        r = r + 1
+    }
+    recompute_smooth_normals(vp, vcount, ip, icount)
+    return MeshDesc { id: id, vert_ptr: vp, vert_count: vcount, idx_ptr: ip, idx_count: icount, bound_radius: 0.07 }
+}
+
+export fn mesh_finger_seg(id: i64, length: f64, r_base: f64, r_tip: f64) -> MeshDesc {
+    return mesh_limb_segment(id, length, r_base, r_tip, 0.0)
+}
+
+/// Curved thin 3D arc in XY plane for winged eyelashes, double eyelids, brows, smiles & `=w=` mouth!
+export fn mesh_curved_arc(id: i64, radius: f64, thick: f64, start_ang: f64, end_ang: f64) -> MeshDesc {
+    let ma = 16
+    let mi = 8
+    let vcount = (ma + 1) * (mi + 1)
+    let icount = ma * mi * 6
+    let vp = mem_alloc(vcount * 32)
+    let ip = mem_alloc(icount * 4)
+    let tau = pi() * 2.0
+
+    let mut vi = 0
+    let mut i = 0
+    while i <= ma {
+        let u = to_f64(i) / to_f64(ma)
+        let theta = start_ang + u * (end_ang - start_ang)
+        let ct = f_cos(theta)
+        let st = f_sin(theta)
+        let tip = f_sin(f_clamp(u, 0.02, 0.98) * pi())
+        let tr = thick * (0.35 + 0.72 * f_pow(tip, 0.42))
+        let mut j = 0
+        while j <= mi {
+            let v = to_f64(j) / to_f64(mi)
+            let phi = v * tau
+            let cp = f_cos(phi)
+            let sp = f_sin(phi)
+            let rr = radius + tr * cp
+            w_vert(vp, vi, rr * ct, rr * st, tr * sp * 0.6, cp * ct, cp * st, sp, u, v)
+            vi = vi + 1
+            j = j + 1
+        }
+        i = i + 1
+    }
+    let stride = mi + 1
+    let mut ii = 0
+    i = 0
+    while i < ma {
+        let mut j = 0
+        while j < mi {
+            let a = i * stride + j; let b = a + 1; let c = a + stride; let e = c + 1
+            w_tri(ip, ii + 0, a, c, b); w_tri(ip, ii + 3, b, c, e)
+            ii = ii + 6
+            j = j + 1
+        }
+        i = i + 1
+    }
+    recompute_smooth_normals(vp, vcount, ip, icount)
+    return MeshDesc { id: id, vert_ptr: vp, vert_count: vcount, idx_ptr: ip, idx_count: icount, bound_radius: radius + thick }
+}
+
+/// Golden Crescent Moon Arc for Frieren's iconic staff head!
+export fn mesh_crescent_arc(id: i64, major_r: f64, minor_r: f64, start_ang: f64, end_ang: f64, segs: i64, tube_segs: i64) -> MeshDesc {
+    let ma = if segs < 12 { 12 } else { segs }
+    let mi = if tube_segs < 8 { 8 } else { tube_segs }
+    let vcount = (ma + 1) * (mi + 1)
+    let icount = ma * mi * 6
+    let vp = mem_alloc(vcount * 32)
+    let ip = mem_alloc(icount * 4)
+    let tau = pi() * 2.0
+
+    let mut vi = 0
+    let mut i = 0
+    while i <= ma {
+        let u = to_f64(i) / to_f64(ma)
+        let theta = start_ang + u * (end_ang - start_ang)
+        let ct = f_cos(theta)
+        let st = f_sin(theta)
+        let tip = f_sin(f_clamp(u, 0.01, 0.99) * pi())
+        let rad_tube = minor_r * (0.28 + 0.85 * f_pow(tip, 0.45))
+        let mut j = 0
+        while j <= mi {
+            let v = to_f64(j) / to_f64(mi)
+            let phi = v * tau
+            let cp = f_cos(phi)
+            let sp = f_sin(phi)
+            let rr = major_r + rad_tube * cp
+            w_vert(vp, vi, rr * ct, rr * st, rad_tube * sp * 0.78, cp * ct, cp * st, sp, u, v)
+            vi = vi + 1
+            j = j + 1
+        }
+        i = i + 1
+    }
+    let stride = mi + 1
+    let mut ii = 0
+    i = 0
+    while i < ma {
+        let mut j = 0
+        while j < mi {
+            let a = i * stride + j; let b = a + 1; let c = a + stride; let e = c + 1
+            w_tri(ip, ii + 0, a, c, b); w_tri(ip, ii + 3, b, c, e)
+            ii = ii + 6
+            j = j + 1
+        }
+        i = i + 1
+    }
+    recompute_smooth_normals(vp, vcount, ip, icount)
+    return MeshDesc { id: id, vert_ptr: vp, vert_count: vcount, idx_ptr: ip, idx_count: icount, bound_radius: major_r + minor_r }
+}
+
+/// 6-point Zoltraak Hexagram star mesh in XY plane.
+export fn mesh_magic_circle(id: i64, radius: f64) -> MeshDesc {
+    let vcount = 8 * 6
+    let icount = 36 * 6
+    let vp = mem_alloc(vcount * 32)
+    let ip = mem_alloc(icount * 4)
+    let tau = pi() * 2.0
+    let mut vi = 0
+    let mut ii = 0
+    let mut bi = 0
+    while bi < 6 {
+        let tri_set = bi / 3
+        let k = bi % 3
+        let off = if tri_set == 0 { 0.0 } else { pi() / 3.0 }
+        let a0 = off + to_f64(k) * (tau / 3.0)
+        let a1 = off + to_f64((k + 1) % 3) * (tau / 3.0)
+        let x0 = f_cos(a0) * radius * 0.96; let y0 = f_sin(a0) * radius * 0.96
+        let x1 = f_cos(a1) * radius * 0.96; let y1 = f_sin(a1) * radius * 0.96
+        let dx = x1 - x0; let dy = y1 - y0
+        let dl = f_max(0.0001, f_sqrt(dx * dx + dy * dy))
+        let px = -dy / dl * (radius * 0.018); let py = dx / dl * (radius * 0.018)
+        let dz = radius * 0.012
+        let bv = vi
+        w_vert(vp, bv + 0, x0 - px, y0 - py,  dz, 0.0, 0.0,  1.0, 0.0, 0.0)
+        w_vert(vp, bv + 1, x1 - px, y1 - py,  dz, 0.0, 0.0,  1.0, 1.0, 0.0)
+        w_vert(vp, bv + 2, x1 + px, y1 + py,  dz, 0.0, 0.0,  1.0, 1.0, 1.0)
+        w_vert(vp, bv + 3, x0 + px, y0 + py,  dz, 0.0, 0.0,  1.0, 0.0, 1.0)
+        w_vert(vp, bv + 4, x0 - px, y0 - py, -dz, 0.0, 0.0, -1.0, 0.0, 0.0)
+        w_vert(vp, bv + 5, x1 - px, y1 - py, -dz, 0.0, 0.0, -1.0, 1.0, 0.0)
+        w_vert(vp, bv + 6, x1 + px, y1 + py, -dz, 0.0, 0.0, -1.0, 1.0, 1.0)
+        w_vert(vp, bv + 7, x0 + px, y0 + py, -dz, 0.0, 0.0, -1.0, 0.0, 1.0)
+        vi = vi + 8
+        w_tri(ip, ii + 0,  bv + 0, bv + 1, bv + 2); w_tri(ip, ii + 3,  bv + 0, bv + 2, bv + 3)
+        w_tri(ip, ii + 6,  bv + 4, bv + 6, bv + 5); w_tri(ip, ii + 9,  bv + 4, bv + 7, bv + 6)
+        w_tri(ip, ii + 12, bv + 0, bv + 4, bv + 5); w_tri(ip, ii + 15, bv + 0, bv + 5, bv + 1)
+        w_tri(ip, ii + 18, bv + 2, bv + 6, bv + 7); w_tri(ip, ii + 21, bv + 2, bv + 7, bv + 3)
+        w_tri(ip, ii + 24, bv + 1, bv + 5, bv + 6); w_tri(ip, ii + 27, bv + 1, bv + 6, bv + 2)
+        w_tri(ip, ii + 30, bv + 3, bv + 7, bv + 4); w_tri(ip, ii + 33, bv + 3, bv + 4, bv + 0)
+        ii = ii + 36
+        bi = bi + 1
+    }
+    recompute_smooth_normals(vp, vcount, ip, icount)
+    return MeshDesc { id: id, vert_ptr: vp, vert_count: vcount, idx_ptr: ip, idx_count: icount, bound_radius: radius * 1.1 }
+}
+
+/// Glowing tapered Zoltraak energy beam extending along `+Z`.
+export fn mesh_energy_beam(id: i64, length: f64, r_start: f64, r_end: f64) -> MeshDesc {
+    let rings = 8
+    let segs = 16
+    let vcount = (rings + 1) * (segs + 1)
+    let icount = rings * segs * 6
+    let vp = mem_alloc(vcount * 32)
+    let ip = mem_alloc(icount * 4)
+    let tau = pi() * 2.0
+    let mut vi = 0
+    let mut r = 0
+    while r <= rings {
+        let t = to_f64(r) / to_f64(rings)
+        let z = t * length
+        let env = f_sin(f_clamp(t, 0.02, 0.98) * pi())
+        let rad = (r_start + (r_end - r_start) * t) * f_pow(env, 0.22)
+        let mut s = 0
+        while s <= segs {
+            let u = to_f64(s) / to_f64(segs)
+            let ang = u * tau
+            w_vert(vp, vi, f_cos(ang) * rad, f_sin(ang) * rad, z, f_cos(ang), f_sin(ang), 0.0, u, t)
+            vi = vi + 1
+            s = s + 1
+        }
+        r = r + 1
+    }
+    let stride = segs + 1
+    let mut ii = 0
+    r = 0
+    while r < rings {
+        let mut s = 0
+        while s < segs {
+            let a = r * stride + s; let b = a + 1; let c = a + stride; let e = c + 1
+            w_tri(ip, ii + 0, a, b, c); w_tri(ip, ii + 3, b, e, c)
+            ii = ii + 6
+            s = s + 1
+        }
+        r = r + 1
+    }
+    recompute_smooth_normals(vp, vcount, ip, icount)
+    return MeshDesc { id: id, vert_ptr: vp, vert_count: vcount, idx_ptr: ip, idx_count: icount, bound_radius: length }
+}
