@@ -6,6 +6,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
+Major syntax and performance milestone: **TypeScript-native canonical syntax** across the compiler, stdlib, all 96 first-party packages, and examples, paired with **C99 inline linear-memory optimizations** and a **cross-language benchmark suite** (Arca vs Rust vs Blood vs Go).
+
+### Added
+- **TypeScript-Native Canonical Syntax (with full legacy compatibility):**
+  - Lexer & parser support for `function name(x: i32): i32`, `class` / `interface` / `implements` / `readonly` / `this` (with implicit receiver on bare class methods), `===` / `!==`, `++` / `--`, `for (let i = 0; i < n; i++)`, `for (const x of xs)`, `switch` / `case` / `default`, `null` & `T | null`, `T[]` array shorthand, `boolean` / `number` type aliases, `console.log(...)`, and `@needs(...)` capability decorators.
+  - TypeScript-native mutability: `const` is immutable (`E0213` on reassignment) and `let` is mutable by default (`let mut` remains accepted as a backwards-compatible alias).
+  - Automated syntax migrator `arca fmt --migrate-ts <path>` converting legacy `fn ... ->`, `let mut`, immutable `let`, and `none` to TS-native syntax while preserving comments, layout, and `.arcax` JSX.
+  - Updated `arca init`, `arca guide language`, `arca map` / `arca show`, `README.md`, `docs/spec.md`, `skills/arca/SKILL.md`, and `AGENTS.md`.
+- **Migrated Ecosystem (`219` files, `9,387` lines):**
+  - Migrated `library/` (`46` files), `pkg/` (`135` files incl. `pkg/ui/src/components.arcax`), and `examples/` (`38` files incl. `arca-three-native`, `arca3d-frieren`, `arca3d-warrior`, `arca3d-demo`) to TS-native syntax with zero regressions (`96/96` `arca pkg audit` pass).
+- **Cross-Language Benchmark Suite (`benchmarks/cross_lang/`):**
+  - Unified C ABI 50-round Latin-balanced harness comparing **Arca (C99 `-O3` & Cranelift)** vs **Rust (`-O3`)**, **Blood (`--opt 3`)**, and **Go (`1.27`)** across 6 seeded workloads (`sieve`, `heapsort`, `queens`, `collatz`, `matrix`, `mandel`) with bit-exact Python oracle and Mach-O binary size verification.
+  - End-to-end integration test suite `crates/arca-cli/tests/ts_syntax_test.rs` covering Cranelift & C99 backends, `const`/`let` `E0213`, `ConstFloat`, inline memory ops, and `arca fmt --migrate-ts`.
+
+### Performance
+- **Inlined `arca_mem_load_*` / `arca_mem_store_*` / `arca_mem_zero` / `arca_mem_copy`** directly into C99 codegen (`calls.rs`, `calls_std.rs`) and registered `arca_lin_*` / `arca_mem_*` as built-in primitives, eliminating external call overhead and unlocking Clang `-O3` loop optimizations.
+- On Apple M3 (arm64), Arca C99 `-O3` jumped from `0.426×` to **`0.746×` Rust** (**`1.38×` Go**) geomean across the 6 workloads — finishing **#1 fastest on `heapsort` (`2.06×` Rust)** and **`mandel`**, tying Rust/Blood on **`collatz`** & **`queens`**, with **~33.6–33.8 KB** stripped standalone Mach-O binaries.
+
+### Fixed
+- **C99 `ConstFloat` whole-number emission bug (`c_codegen/types.rs`):** whole-number floats such as `3.0` now emit `"3.0"` instead of `"3"`, preventing expressions like `3.0 / 256.0` from being evaluated as integer division (`0`) in C.
+- Added `arca_lin_mark` / `arca_lin_alloc` / `arca_lin_reset` void/value dispatch parity in both C99 and Cranelift backends.
+
 ## [0.2.0] - 2026-12-27
 
 Major milestone release bringing **Arca v2 language ergonomics**, **ArcaX (`.arcax`) React-parity UI with AOT Tailwind CSS**, a **self-contained zero-C/Zig Cranelift + `arca-linker` cross-platform toolchain**, **90 real first-party packages**, **pure-Arca cryptography**, a **direct zero-dependency `.wasm`/WASI binary compiler**, and a **fast zero-`node_modules` JS/TS/JSX bundler & HMR dev server**.

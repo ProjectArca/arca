@@ -9,7 +9,7 @@ set -e
 
 INSTALL_DIR="${HOME}/.arca"
 BIN_DIR="${INSTALL_DIR}/bin"
-ARCA_VERSION="0.2.0"
+ARCA_VERSION="0.3.0"
 GITHUB_REPO="ProjectArca/arca"
 FORCE_UPDATE=false
 LOCAL_ONLY=false
