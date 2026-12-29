@@ -1,0 +1,309 @@
+/// High-level Unified 3D & Game Engine Facade (`caps = []`).
+/// Orchestrates `World` (ECS), `Camera3D`, `PhysicsWorld`, `MaterialTable`, `LightRig`,
+/// `InputState`, `LineBatch`, registered `MeshDesc` assets, frustum culling, instanced batching,
+/// and zero-copy `ACD3 v2` command buffer emission for both Native Metal & WebGL2.
+
+import {
+    mem_alloc, mem_zero, arena_mark, arena_reset,
+    store_i32_at, load_i32_at, store_u32_at, load_u32_at,
+    store_f32_at, load_f32_at, store_f64_at, load_f64_at,
+    store_ptr_at, load_ptr_at
+} from "./mem"
+import { frustum_sphere_visible } from "./math3d"
+import { MeshDesc } from "./geometry"
+import {
+    World, world_create, world_high_water, world_alive_count, world_update_transforms,
+    entity_spawn, entity_alive, entity_world_pos, entity_world_radius,
+    ent_flag_visible, ent_flag_cast_shadow, ent_flag_wireframe
+} from "./ecs"
+import { Camera3D, camera_create, camera_update, camera_pos, camera_near, camera_far, camera_depth_zo } from "./camera"
+import { MaterialTable, material_table_create, material_count, LightRig, light_rig_create, light_update_shadow_matrix } from "./material"
+import { PhysicsWorld, physics_create, physics_step, physics_body_count, physics_body_shape, physics_get_pos, physics_body_extents, shape_sphere } from "./physics"
+import { InputState, input_create } from "./input"
+import { LineBatch, lines_create, lines_clear, lines_vert_count, lines_push_gizmo, lines_push_aabb, lines_push_sphere } from "./debug_draw"
+import {
+    cmd2_begin, cmd2_clear, cmd2_set_camera, cmd2_set_lights,
+    cmd2_upload_mesh, cmd2_upload_materials, cmd2_draw_instanced_pbr,
+    cmd2_draw_lines, cmd2_finish, draw_flag_cast_shadow, draw_flag_wireframe
+} from "./cmdbuf_v2"
+
+// Mesh registry entry (48 bytes = 12 words):
+//   0: id, 1: vert_count, 2: idx_count, 3: uploaded (0/1)
+//   4..5: vert_ptr64, 6..7: idx_ptr64, 8: bound_radius (f32)
+// Meta layout (i32[8] at meta_ptr):
+//   0: mesh_count, 1: max_meshes, 2: culling, 3: wireframe_all,
+//   4: show_physics_debug, 5: selected_entity, 6: last_draw_calls, 7: last_visible
+// Clear color f32[4] at clear_ptr
+export struct Engine3D {
+    meta_ptr: i64,
+    clear_ptr: i64,
+    meshes_ptr: i64,
+    cmd_ptr: i64,
+    batch_mats_ptr: i64,
+    batch_cols_ptr: i64,
+    world: World,
+    camera: Camera3D,
+    physics: PhysicsWorld,
+    materials: MaterialTable,
+    lights: LightRig,
+    input: InputState,
+    lines: LineBatch,
+    max_entities: i64
+}
+
+export fn engine3d_create(max_entities: i64, max_bodies: i64, width: f64, height: f64, depth_zo: i64) -> Engine3D {
+    let cap = if max_entities < 64 { 64 } else { max_entities }
+    let max_m = 64
+    let meta = mem_alloc(32)
+    mem_zero(meta, 32)
+    store_i32_at(meta, 0, 0)      // mesh_count
+    store_i32_at(meta, 1, max_m)  // max_meshes
+    store_i32_at(meta, 2, 1)      // culling ON
+    store_i32_at(meta, 3, 0)      // wireframe_all OFF
+    store_i32_at(meta, 4, 0)      // show_physics_debug OFF
+    store_i32_at(meta, 5, -1)     // selected_entity = none
+    store_i32_at(meta, 6, 0)      // last_draw_calls
+    store_i32_at(meta, 7, 0)      // last_visible
+
+    let clr = mem_alloc(16)
+    store_f32_at(clr, 0, 0.042)
+    store_f32_at(clr, 1, 0.056)
+    store_f32_at(clr, 2, 0.092)
+    store_f32_at(clr, 3, 1.0)
+
+    let meshes = mem_alloc(max_m * 48)
+    mem_zero(meshes, max_m * 48)
+
+    return Engine3D {
+        meta_ptr: meta,
+        clear_ptr: clr,
+        meshes_ptr: meshes,
+        cmd_ptr: mem_alloc(32768),
+        batch_mats_ptr: mem_alloc(cap * 64),
+        batch_cols_ptr: mem_alloc(cap * 16),
+        world: world_create(cap),
+        camera: camera_create(width, height, depth_zo),
+        physics: physics_create(max_bodies),
+        materials: material_table_create(64),
+        lights: light_rig_create(),
+        input: input_create(),
+        lines: lines_create(4096),
+        max_entities: cap
+    }
+}
+
+export fn engine3d_register_mesh(eng: Engine3D, m: MeshDesc) -> i64 {
+    let cnt = load_i32_at(eng.meta_ptr, 0)
+    let max_m = load_i32_at(eng.meta_ptr, 1)
+    if cnt >= max_m { return m.id }
+    let base = eng.meshes_ptr + cnt * 48
+    store_i32_at(base, 0, m.id)
+    store_i32_at(base, 1, m.vert_count)
+    store_i32_at(base, 2, m.idx_count)
+    store_i32_at(base, 3, 0) // not yet uploaded
+    store_ptr_at(base, 4, m.vert_ptr)
+    store_ptr_at(base, 6, m.idx_ptr)
+    store_f32_at(base, 8, m.bound_radius)
+    store_i32_at(eng.meta_ptr, 0, cnt + 1)
+    return m.id
+}
+
+export fn engine3d_find_mesh_desc(eng: Engine3D, mesh_id: i64) -> MeshDesc {
+    let cnt = load_i32_at(eng.meta_ptr, 0)
+    let mut i = 0
+    while i < cnt {
+        let base = eng.meshes_ptr + i * 48
+        if load_i32_at(base, 0) == mesh_id {
+            return MeshDesc {
+                id: mesh_id,
+                vert_ptr: load_ptr_at(base, 4),
+                vert_count: load_i32_at(base, 1),
+                idx_ptr: load_ptr_at(base, 6),
+                idx_count: load_i32_at(base, 2),
+                bound_radius: load_f32_at(base, 8)
+            }
+        }
+        i = i + 1
+    }
+    return MeshDesc { id: 0, vert_ptr: 0, vert_count: 0, idx_ptr: 0, idx_count: 0, bound_radius: 1.0 }
+}
+
+export fn engine3d_set_clear(eng: Engine3D, r: f64, g: f64, b: f64, a: f64) {
+    store_f32_at(eng.clear_ptr, 0, r)
+    store_f32_at(eng.clear_ptr, 1, g)
+    store_f32_at(eng.clear_ptr, 2, b)
+    store_f32_at(eng.clear_ptr, 3, a)
+}
+
+export fn engine3d_set_wireframe(eng: Engine3D, on: i64) { store_i32_at(eng.meta_ptr, 3, if on != 0 { 1 } else { 0 }) }
+export fn engine3d_wireframe(eng: Engine3D) -> i64 { return load_i32_at(eng.meta_ptr, 3) }
+export fn engine3d_set_physics_debug(eng: Engine3D, on: i64) { store_i32_at(eng.meta_ptr, 4, if on != 0 { 1 } else { 0 }) }
+export fn engine3d_physics_debug(eng: Engine3D) -> i64 { return load_i32_at(eng.meta_ptr, 4) }
+export fn engine3d_set_selected(eng: Engine3D, ent: i64) { store_i32_at(eng.meta_ptr, 5, ent) }
+export fn engine3d_selected(eng: Engine3D) -> i64 { return load_i32_at(eng.meta_ptr, 5) }
+export fn engine3d_last_draw_calls(eng: Engine3D) -> i64 { return load_i32_at(eng.meta_ptr, 6) }
+export fn engine3d_last_visible(eng: Engine3D) -> i64 { return load_i32_at(eng.meta_ptr, 7) }
+
+/// Step physics, update scene graph & camera, build debug gizmos, batch visible instances
+/// by `(mesh_id, mat_id, draw_flags)`, and emit a zero-copy `ACD3 v2` command buffer.
+export fn engine3d_step_and_emit(eng: Engine3D, dt: f64) -> i64 {
+    let frame_mark = arena_mark()
+
+    // 1. Physics -> ECS -> Transforms -> Camera -> Shadow Light VP
+    physics_step(eng.physics, eng.world, dt)
+    world_update_transforms(eng.world)
+    camera_update(eng.camera)
+    let zo = camera_depth_zo(eng.camera)
+    light_update_shadow_matrix(eng.lights, 0.0, 1.0, 0.0, 18.0, zo)
+
+    // 2. Build 3D debug lines (world origin axes, selection gizmo + AABB, physics colliders)
+    lines_clear(eng.lines)
+    lines_push_gizmo(eng.lines, 0.0, 0.02, 0.0, 1.6)
+    let sel = engine3d_selected(eng)
+    if sel >= 0 && entity_alive(eng.world, sel) {
+        let sp = entity_world_pos(eng.world, sel)
+        let sr = entity_world_radius(eng.world, sel)
+        let r_box = f_max(sr * 0.82, 0.35)
+        lines_push_aabb(eng.lines, sp.x, sp.y, sp.z, r_box, r_box, r_box, 0x38D4FFFF)
+        lines_push_gizmo(eng.lines, sp.x, sp.y, sp.z, f_max(r_box * 1.35, 0.9))
+    }
+    if engine3d_physics_debug(eng) != 0 {
+        let nb = physics_body_count(eng.physics)
+        let mut bi = 0
+        while bi < nb {
+            let bp = physics_get_pos(eng.physics, bi)
+            let ext = physics_body_extents(eng.physics, bi)
+            if physics_body_shape(eng.physics, bi) == shape_sphere() {
+                lines_push_sphere(eng.lines, bp.x, bp.y, bp.z, ext.x, 16, 0x45FF99EE)
+            } else {
+                lines_push_aabb(eng.lines, bp.x, bp.y, bp.z, ext.x, ext.y, ext.z, 0xFFCC45EE)
+            }
+            bi = bi + 1
+        }
+    }
+
+    // 3. Emit ACD3 v2 command buffer
+    let mut cw = cmd2_begin(eng.cmd_ptr)
+
+    // Upload any new meshes
+    let mcnt = load_i32_at(eng.meta_ptr, 0)
+    let mut mi = 0
+    while mi < mcnt {
+        let base = eng.meshes_ptr + mi * 48
+        if load_i32_at(base, 3) == 0 {
+            cw = cmd2_upload_mesh(
+                cw,
+                load_i32_at(base, 0),
+                load_ptr_at(base, 4),
+                load_i32_at(base, 1),
+                load_ptr_at(base, 6),
+                load_i32_at(base, 2)
+            )
+            store_i32_at(base, 3, 1)
+        }
+        mi = mi + 1
+    }
+
+    // Upload PBR material table, clear, camera, light rig
+    cw = cmd2_upload_materials(cw, material_count(eng.materials), eng.materials.ptr)
+    cw = cmd2_clear(
+        cw,
+        load_f32_at(eng.clear_ptr, 0),
+        load_f32_at(eng.clear_ptr, 1),
+        load_f32_at(eng.clear_ptr, 2),
+        load_f32_at(eng.clear_ptr, 3)
+    )
+    let cp = camera_pos(eng.camera)
+    cw = cmd2_set_camera(cw, eng.camera.vp_ptr, cp.x, cp.y, cp.z, camera_near(eng.camera), camera_far(eng.camera))
+    cw = cmd2_set_lights(cw, eng.lights.ptr)
+
+    // Group & frustum-cull visible entities by (mesh_id, mat_id) into compact contiguous runs
+    let hw = world_high_water(eng.world)
+    let do_cull = load_i32_at(eng.meta_ptr, 2) != 0
+    let wf_all = engine3d_wireframe(eng) != 0
+    let vis_done = mem_alloc(hw * 4)
+    mem_zero(vis_done, hw * 4)
+
+    let mut total_vis = 0
+    let mut draw_calls = 0
+    let mut cursor_inst = 0
+
+    let mut i = 0
+    while i < hw {
+        if load_i32_at(eng.world.alive_ptr, i) != 0 && load_i32_at(vis_done, i) == 0 {
+            let fl = load_u32_at(eng.world.flags_ptr, i)
+            if (fl & ent_flag_visible()) != 0 {
+                let target_mesh = load_i32_at(eng.world.mesh_id_ptr, i)
+                let target_mat = load_i32_at(eng.world.mat_id_ptr, i)
+                let cast_sh = if (fl & ent_flag_cast_shadow()) != 0 { draw_flag_cast_shadow() } else { 0 }
+                let wf = if wf_all || ((fl & ent_flag_wireframe()) != 0) { draw_flag_wireframe() } else { 0 }
+                let dflags = cast_sh | wf
+
+                let run_start = cursor_inst
+                let mut j = i
+                while j < hw {
+                    if load_i32_at(eng.world.alive_ptr, j) != 0 && load_i32_at(vis_done, j) == 0 {
+                        let jfl = load_u32_at(eng.world.flags_ptr, j)
+                        let j_cast = if (jfl & ent_flag_cast_shadow()) != 0 { draw_flag_cast_shadow() } else { 0 }
+                        let j_wf = if wf_all || ((jfl & ent_flag_wireframe()) != 0) { draw_flag_wireframe() } else { 0 }
+                        if (jfl & ent_flag_visible()) != 0
+                            && load_i32_at(eng.world.mesh_id_ptr, j) == target_mesh
+                            && load_i32_at(eng.world.mat_id_ptr, j) == target_mat
+                            && (j_cast | j_wf) == dflags
+                        {
+                            store_i32_at(vis_done, j, 1)
+                            let wb = j * 4
+                            let wx = load_f32_at(eng.world.world_pos_ptr, wb + 0)
+                            let wy = load_f32_at(eng.world.world_pos_ptr, wb + 1)
+                            let wz = load_f32_at(eng.world.world_pos_ptr, wb + 2)
+                            let wr = load_f32_at(eng.world.world_pos_ptr, wb + 3)
+                            let ok_vis = if do_cull { frustum_sphere_visible(eng.camera.frustum_ptr, wx, wy, wz, wr) } else { true }
+                            if ok_vis && cursor_inst < eng.max_entities {
+                                let dst_m = eng.batch_mats_ptr + cursor_inst * 64
+                                let src_m = eng.world.world_mat_ptr + j * 64
+                                let mut k = 0
+                                while k < 16 {
+                                    store_f32_at(dst_m, k, load_f32_at(src_m, k))
+                                    k = k + 1
+                                }
+                                let dst_c = eng.batch_cols_ptr + cursor_inst * 16
+                                let src_c = eng.world.col_ptr + j * 16
+                                store_f32_at(dst_c, 0, load_f32_at(src_c, 0))
+                                store_f32_at(dst_c, 1, load_f32_at(src_c, 1))
+                                store_f32_at(dst_c, 2, load_f32_at(src_c, 2))
+                                store_f32_at(dst_c, 3, load_f32_at(src_c, 3))
+                                cursor_inst = cursor_inst + 1
+                            }
+                        }
+                    }
+                    j = j + 1
+                }
+                let run_cnt = cursor_inst - run_start
+                if run_cnt > 0 {
+                    cw = cmd2_draw_instanced_pbr(
+                        cw, target_mesh, target_mat, run_cnt, dflags,
+                        eng.batch_mats_ptr + run_start * 64,
+                        eng.batch_cols_ptr + run_start * 16
+                    )
+                    total_vis = total_vis + run_cnt
+                    draw_calls = draw_calls + 1
+                }
+            }
+        }
+        i = i + 1
+    }
+
+    // Emit 3D gizmos / debug lines
+    let lverts = lines_vert_count(eng.lines)
+    if lverts > 0 {
+        cw = cmd2_draw_lines(cw, lverts, eng.lines.ptr)
+        draw_calls = draw_calls + 1
+    }
+
+    store_i32_at(eng.meta_ptr, 6, draw_calls)
+    store_i32_at(eng.meta_ptr, 7, total_vis)
+
+    let out_ptr = cmd2_finish(cw, world_alive_count(eng.world), total_vis, true, zo)
+    arena_reset(frame_mark)
+    return out_ptr
+}

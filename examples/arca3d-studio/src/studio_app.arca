@@ -1,0 +1,255 @@
+/// Shared pure-Arca (`caps = []`) Dual-Mode 3D Studio + Physics Game Sandbox.
+/// Runs identically on Native Apple Metal (`main_native.arca`) and WebAssembly WebGL2 (`main_wasm.arca`).
+
+import {
+    Engine3D, engine3d_create, engine3d_register_mesh, engine3d_find_mesh_desc,
+    engine3d_set_clear, engine3d_step_and_emit, engine3d_set_wireframe, engine3d_wireframe,
+    engine3d_set_physics_debug, engine3d_physics_debug, engine3d_set_selected, engine3d_selected,
+    MeshDesc, mesh_plane, mesh_sphere, mesh_beveled_box, mesh_torus, mesh_capsule, mesh_precision_housing,
+    material_add, mat_flag_receive_shadow, mat_flag_ground_grid, mat_flag_double_sided,
+    light_set_sun, light_set_hemisphere, light_set_fog, light_set_point,
+    entity_spawn, entity_set_pos, entity_set_euler, entity_set_scale, entity_set_flags,
+    entity_alive, entity_mesh_id, ent_flag_visible, ent_flag_cast_shadow, ent_flag_pickable,
+    world_raycast_pick,
+    camera_mode, camera_set_mode, camera_set_orbit, camera_orbit_drag, camera_pan_drag,
+    camera_zoom, camera_fps_look, camera_fps_move, camera_pos, camera_forward, camera_screen_ray,
+    cam_mode_orbit, cam_mode_fps,
+    physics_add_sphere, physics_add_box, physics_set_velocity, body_dynamic,
+    input_key_down, input_key_pressed, input_mouse_down, input_mouse_pressed,
+    input_mouse_x, input_mouse_y, input_mouse_dx, input_mouse_dy, input_wheel_y,
+    key_w, key_a, key_s, key_d, key_q, key_e, key_f, key_g, key_p, key_space, key_tab,
+    key_1, key_2, key_3,
+    mem_alloc, store_f64_at, load_f64_at, store_i32_at, load_i32_at,
+    ByteSlice, export_mesh_obj_bytes, export_mesh_stl_binary, export_mesh_glb
+} from "arca3d"
+
+export struct StudioApp {
+    eng: Engine3D,
+    state_ptr: i64 // i32[8]: [hero_ent, hero_mesh_id, box_mesh_id, sphere_mesh_id, torus_mesh_id, mat_titanium, mat_gold, spawn_seq]
+}
+
+export fn studio_create(width: f64, height: f64, depth_zo: i64) -> StudioApp {
+    let eng = engine3d_create(512, 128, width, height, depth_zo)
+    engine3d_set_clear(eng, 0.038, 0.050, 0.084, 1.0)
+    light_set_sun(eng.lights, 0.52, 0.85, 0.44, 1.0, 0.96, 0.90, 3.1)
+    light_set_hemisphere(eng.lights, 0.24, 0.34, 0.52, 0.08, 0.08, 0.11)
+    light_set_fog(eng.lights, 0.0085, 0.038, 0.050, 0.084)
+
+    // PBR Materials
+    let sh = mat_flag_receive_shadow()
+    let mat_ground   = material_add(eng.materials, 0.075, 0.095, 0.145, 1.0, 0.05, 0.78, 1.0, 0.0, 0.0, 0.0, 0.0, sh | mat_flag_ground_grid())
+    let mat_titanium = material_add(eng.materials, 0.82, 0.86, 0.92, 1.0, 0.92, 0.22, 1.0, 0.0, 0.0, 0.0, 0.0, sh)
+    let mat_gold     = material_add(eng.materials, 0.98, 0.78, 0.34, 1.0, 0.96, 0.18, 1.0, 0.0, 0.0, 0.0, 0.0, sh)
+    let mat_cobalt   = material_add(eng.materials, 0.16, 0.56, 0.96, 1.0, 0.75, 0.26, 1.0, 0.02, 0.08, 0.16, 0.35, sh)
+    let mat_crimson  = material_add(eng.materials, 0.92, 0.22, 0.30, 1.0, 0.15, 0.32, 1.0, 0.0, 0.0, 0.0, 0.0, sh)
+    let mat_emerald  = material_add(eng.materials, 0.18, 0.82, 0.52, 1.0, 0.30, 0.45, 1.0, 0.0, 0.0, 0.0, 0.0, sh)
+    let mat_slate    = material_add(eng.materials, 0.22, 0.26, 0.34, 1.0, 0.45, 0.52, 1.0, 0.0, 0.0, 0.0, 0.0, sh)
+    let mat_amber    = material_add(eng.materials, 0.96, 0.54, 0.18, 1.0, 0.25, 0.40, 1.0, 0.0, 0.0, 0.0, 0.0, sh)
+
+    // Register procedural & precision CSG/SDF meshes
+    let m_ground  = engine3d_register_mesh(eng, mesh_plane(1, 140.0, 140.0, 1, 1))
+    let m_housing = engine3d_register_mesh(eng, mesh_precision_housing(2, 30))
+    let m_bevel   = engine3d_register_mesh(eng, mesh_beveled_box(3, 1.0, 1.0, 1.0, 0.12, 4))
+    let m_sphere  = engine3d_register_mesh(eng, mesh_sphere(4, 0.55, 22, 32))
+    let m_torus   = engine3d_register_mesh(eng, mesh_torus(5, 0.85, 0.24, 36, 18))
+    let m_capsule = engine3d_register_mesh(eng, mesh_capsule(6, 0.38, 0.95, 10, 22))
+
+    // 1. Infinite anti-aliased CAD ground plane (non-pickable, no self-shadow cast)
+    let e_ground = entity_spawn(eng.world, m_ground, mat_ground, 90.0)
+    entity_set_pos(eng.world, e_ground, 0.0, 0.0, 0.0)
+    entity_set_flags(eng.world, e_ground, ent_flag_visible())
+
+    // 2. Pedestal + Precision f64 CSG/SDF Mechanical Housing Hero Solid
+    let e_ped = entity_spawn(eng.world, m_bevel, mat_slate, 2.5)
+    entity_set_pos(eng.world, e_ped, 0.0, 0.25, 0.0)
+    entity_set_scale(eng.world, e_ped, 4.2, 0.5, 3.0)
+
+    let e_hero = entity_spawn(eng.world, m_housing, mat_titanium, 2.0)
+    entity_set_pos(eng.world, e_hero, 0.0, 1.55, 0.0)
+    engine3d_set_selected(eng, e_hero)
+
+    // 3. PBR Metallic/Roughness Gallery Row (back arc)
+    let g_mats_0 = mat_titanium
+    let g_mats_1 = mat_gold
+    let g_mats_2 = mat_cobalt
+    let g_mats_3 = mat_crimson
+    let g_mats_4 = mat_emerald
+    let e_s0 = entity_spawn(eng.world, m_sphere, g_mats_0, 0.55); entity_set_pos(eng.world, e_s0, -3.6, 0.60, -3.2)
+    let e_s1 = entity_spawn(eng.world, m_sphere, g_mats_1, 0.55); entity_set_pos(eng.world, e_s1, -1.8, 0.60, -3.8)
+    let e_s2 = entity_spawn(eng.world, m_torus,  g_mats_2, 1.10); entity_set_pos(eng.world, e_s2,  0.0, 1.15, -4.0)
+    let e_s3 = entity_spawn(eng.world, m_capsule, g_mats_3, 0.90); entity_set_pos(eng.world, e_s3, 1.8, 0.88, -3.8)
+    let e_s4 = entity_spawn(eng.world, m_sphere, g_mats_4, 0.55); entity_set_pos(eng.world, e_s4,  3.6, 0.60, -3.2)
+
+    // 4. Interactive Rigid-Body Physics Stack (right side)
+    let mut row = 0
+    while row < 3 {
+        let mut col = 0
+        let count = 3 - row
+        while col < count {
+            let bx = 4.4 + (to_f64(col) - to_f64(count - 1) * 0.5) * 1.12
+            let by = 0.52 + to_f64(row) * 1.05
+            let bz = 1.4
+            let mat_c = if (row + col) % 2 == 0 { mat_amber } else { mat_cobalt }
+            let eb = entity_spawn(eng.world, m_bevel, mat_c, 0.85)
+            entity_set_pos(eng.world, eb, bx, by, bz)
+            let _pb = physics_add_box(eng.physics, eb, body_dynamic(), bx, by, bz, 0.5, 0.5, 0.5, 1.2, 0.35, 0.55)
+            col = col + 1
+        }
+        row = row + 1
+    }
+
+    // Drop 2 metallic spheres on the left side for instant motion
+    let es_a = entity_spawn(eng.world, m_sphere, mat_gold, 0.55)
+    entity_set_pos(eng.world, es_a, -3.8, 4.2, 1.6)
+    let pb_a = physics_add_sphere(eng.physics, es_a, body_dynamic(), -3.8, 4.2, 1.6, 0.55, 1.5, 0.72, 0.25)
+    physics_set_velocity(eng.physics, pb_a, 1.2, 0.0, -0.4)
+
+    let es_b = entity_spawn(eng.world, m_sphere, mat_crimson, 0.55)
+    entity_set_pos(eng.world, es_b, -2.5, 5.8, 2.1)
+    let pb_b = physics_add_sphere(eng.physics, es_b, body_dynamic(), -2.5, 5.8, 2.1, 0.55, 1.5, 0.78, 0.25)
+    physics_set_velocity(eng.physics, pb_b, 0.6, 0.0, -0.5)
+
+    // Camera framing the hero housing, PBR gallery, and physics crates
+    camera_set_orbit(eng.camera, 0.4, 1.35, 0.0, 0.78, 0.38, 11.8)
+
+    let st = mem_alloc(64)
+    store_i32_at(st, 0, e_hero)
+    store_i32_at(st, 1, m_housing)
+    store_i32_at(st, 2, m_bevel)
+    store_i32_at(st, 3, m_sphere)
+    store_i32_at(st, 4, m_torus)
+    store_i32_at(st, 5, mat_titanium)
+    store_i32_at(st, 6, mat_gold)
+    store_i32_at(st, 7, 0)
+    store_f64_at(st + 32, 0, 0.0) // time accumulator
+    store_i32_at(st, 8, e_s2)     // spinning torus entity
+
+    return StudioApp { eng: eng, state_ptr: st }
+}
+
+/// Launch a dynamic metallic physics sphere from the camera along its view direction.
+export fn studio_launch_ball(app: StudioApp) {
+    let cp = camera_pos(app.eng.camera)
+    let cf = camera_forward(app.eng.camera)
+    let sx = cp.x + cf.x * 1.4
+    let sy = cp.y + cf.y * 1.4
+    let sz = cp.z + cf.z * 1.4
+    let seq = load_i32_at(app.state_ptr, 7)
+    store_i32_at(app.state_ptr, 7, seq + 1)
+    let mat_id = 2 + (seq % 5) // cycle gold/cobalt/crimson/emerald/slate
+    let m_sp = load_i32_at(app.state_ptr, 3)
+    let ent = entity_spawn(app.eng.world, m_sp, mat_id, 0.55)
+    if ent < 0 { return }
+    entity_set_pos(app.eng.world, ent, sx, sy, sz)
+    let pb = physics_add_sphere(app.eng.physics, ent, body_dynamic(), sx, sy, sz, 0.55, 1.8, 0.72, 0.25)
+    physics_set_velocity(app.eng.physics, pb, cf.x * 15.5, cf.y * 15.5 + 2.2, cf.z * 15.5)
+}
+
+/// Spawn a new parametric solid (1=beveled block, 2=precision housing, 3=torus) in front of camera.
+export fn studio_spawn_shape(app: StudioApp, kind: i64) {
+    let seq = load_i32_at(app.state_ptr, 7)
+    store_i32_at(app.state_ptr, 7, seq + 1)
+    let ox = -2.2 + to_f64(seq % 5) * 1.15
+    let oz = 2.6 + to_f64((seq / 5) % 3) * 1.25
+    let mut mid = load_i32_at(app.state_ptr, 2)
+    let mut rad = 0.85
+    if kind == 2 { mid = load_i32_at(app.state_ptr, 1); rad = 1.8 }
+    else if kind == 3 { mid = load_i32_at(app.state_ptr, 4); rad = 1.1 }
+    let ent = entity_spawn(app.eng.world, mid, 1 + (seq % 5), rad)
+    if ent < 0 { return }
+    entity_set_pos(app.eng.world, ent, ox, 1.2, oz)
+    engine3d_set_selected(app.eng, ent)
+}
+
+/// Step controls, animations, physics, lights, and emit `ACD3 v2` frame command buffer.
+export fn studio_step(app: StudioApp, dt: f64) -> i64 {
+    let inp = app.eng.input
+    let t = load_f64_at(app.state_ptr + 32, 0) + dt
+    store_f64_at(app.state_ptr + 32, 0, t)
+
+    // Mode toggle (Tab): Studio Orbit <-> FPS Game
+    if input_key_pressed(inp, key_tab()) {
+        let next_mode = if camera_mode(app.eng.camera) == cam_mode_orbit() { cam_mode_fps() } else { cam_mode_orbit() }
+        camera_set_mode(app.eng.camera, next_mode)
+    }
+
+    // Wireframe (G) & Physics Collider Debug (P)
+    if input_key_pressed(inp, key_g()) {
+        engine3d_set_wireframe(app.eng, if engine3d_wireframe(app.eng) == 0 { 1 } else { 0 })
+    }
+    if input_key_pressed(inp, key_p()) {
+        engine3d_set_physics_debug(app.eng, if engine3d_physics_debug(app.eng) == 0 { 1 } else { 0 })
+    }
+
+    // Launch physics sphere (Space or F) & spawn parametric solids (1/2/3)
+    if input_key_pressed(inp, key_space()) || input_key_pressed(inp, key_f()) {
+        studio_launch_ball(app)
+    }
+    if input_key_pressed(inp, key_1()) { studio_spawn_shape(app, 1) }
+    if input_key_pressed(inp, key_2()) { studio_spawn_shape(app, 2) }
+    if input_key_pressed(inp, key_3()) { studio_spawn_shape(app, 3) }
+
+    // Camera Controls
+    let mdx = input_mouse_dx(inp)
+    let mdy = input_mouse_dy(inp)
+    let wy = input_wheel_y(inp)
+    if camera_mode(app.eng.camera) == cam_mode_orbit() {
+        if input_mouse_down(inp, 0) {
+            camera_orbit_drag(app.eng.camera, mdx, mdy)
+        }
+        if input_mouse_down(inp, 1) {
+            camera_pan_drag(app.eng.camera, mdx, mdy)
+        }
+        if f_abs(wy) > 0.0001 {
+            camera_zoom(app.eng.camera, wy)
+        }
+        // Raycast pick on fresh left click
+        if input_mouse_pressed(inp, 0) {
+            let ray = camera_screen_ray(app.eng.camera, input_mouse_x(inp), input_mouse_y(inp))
+            let hit = world_raycast_pick(app.eng.world, ray)
+            if hit.hit {
+                engine3d_set_selected(app.eng, hit.entity)
+            }
+        }
+    } else {
+        // FPS / Fly Game Camera
+        if input_mouse_down(inp, 0) || input_mouse_down(inp, 1) {
+            camera_fps_look(app.eng.camera, mdx, mdy)
+        }
+        let fwd = (if input_key_down(inp, key_w()) { 1.0 } else { 0.0 }) - (if input_key_down(inp, key_s()) { 1.0 } else { 0.0 })
+        let rgt = (if input_key_down(inp, key_d()) { 1.0 } else { 0.0 }) - (if input_key_down(inp, key_a()) { 1.0 } else { 0.0 })
+        let up  = (if input_key_down(inp, key_e()) { 1.0 } else { 0.0 }) - (if input_key_down(inp, key_q()) { 1.0 } else { 0.0 })
+        if fwd != 0.0 || rgt != 0.0 || up != 0.0 {
+            camera_fps_move(app.eng.camera, fwd, rgt, up, dt)
+        }
+    }
+
+    // Gentle showcase animation on hero CSG housing & gallery torus + orbiting point lights
+    let e_hero = load_i32_at(app.state_ptr, 0)
+    if entity_alive(app.eng.world, e_hero) {
+        entity_set_euler(app.eng.world, e_hero, 0.0, t * 0.38, 0.0)
+    }
+    let e_torus = load_i32_at(app.state_ptr, 8)
+    if entity_alive(app.eng.world, e_torus) {
+        entity_set_euler(app.eng.world, e_torus, t * 0.75, t * 0.55, 0.0)
+    }
+
+    light_set_point(app.eng.lights, 0, f_cos(t * 0.8) * 5.2, 3.2, f_sin(t * 0.8) * 5.2, 14.0, 0.25, 0.75, 1.0, 4.2)
+    light_set_point(app.eng.lights, 1, f_cos(-t * 0.65 + 2.2) * 5.5, 2.8, f_sin(-t * 0.65 + 2.2) * 5.5, 14.0, 1.0, 0.52, 0.22, 3.6)
+
+    return engine3d_step_and_emit(app.eng, dt)
+}
+
+/// Export selected entity's mesh (or hero precision housing) in format: 0=OBJ, 1=STL, 2=GLB.
+export fn studio_export_selected(app: StudioApp, fmt: i64) -> ByteSlice {
+    let sel = engine3d_selected(app.eng)
+    let mut mid = load_i32_at(app.state_ptr, 1) // default: hero precision housing
+    if sel >= 0 && entity_alive(app.eng.world, sel) {
+        let sm = entity_mesh_id(app.eng.world, sel)
+        if sm > 1 { mid = sm }
+    }
+    let desc = engine3d_find_mesh_desc(app.eng, mid)
+    if fmt == 0 { return export_mesh_obj_bytes(desc) }
+    if fmt == 1 { return export_mesh_stl_binary(desc) }
+    return export_mesh_glb(desc, 0.82, 0.86, 0.92, 0.92, 0.22)
+}

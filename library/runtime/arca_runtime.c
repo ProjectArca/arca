@@ -7,6 +7,12 @@
 #include <ctype.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#ifndef _WIN32
+#include <sys/mman.h>
+#ifndef MAP_ANONYMOUS
+#define MAP_ANONYMOUS MAP_ANON
+#endif
+#endif
 
 ArcaClosure* arca_closure_new(void* fn_ptr, const void* env_data, int64_t env_size) {
     size_t esz = env_size > 0 ? (size_t)env_size : 0;
@@ -524,4 +530,127 @@ int64_t arca_rt_slot_get(int64_t idx) {
 }
 void arca_rt_slot_set(int64_t idx, int64_t val) {
     if (idx >= 0 && idx < 256) g_arca_rt_slots[idx] = val;
+}
+
+/* Contiguous virtual-reserved linear bump arena (256 MiB virtual, demand-paged physical RAM).
+ * Provides identical zero-GC bump + O(1) mark/reset semantics as the WASM linear memory backend. */
+#define ARCA_LINEAR_ARENA_CAP ((size_t)256 * 1024 * 1024)
+static uint8_t* g_arca_lin_base = NULL;
+static size_t g_arca_lin_cap = 0;
+static size_t g_arca_lin_off = 0;
+
+static void arca_lin_ensure_init(void) {
+    if (g_arca_lin_base) return;
+#ifndef _WIN32
+    void* mem = mmap(NULL, ARCA_LINEAR_ARENA_CAP, PROT_READ | PROT_WRITE,
+                     MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (mem && mem != MAP_FAILED) {
+        g_arca_lin_base = (uint8_t*)mem;
+        g_arca_lin_cap = ARCA_LINEAR_ARENA_CAP;
+        g_arca_lin_off = 16; /* reserve offset 0 as sentinel */
+        return;
+    }
+#endif
+    size_t fallback_cap = (size_t)64 * 1024 * 1024;
+    g_arca_lin_base = (uint8_t*)calloc(1, fallback_cap);
+    g_arca_lin_cap = g_arca_lin_base ? fallback_cap : 0;
+    g_arca_lin_off = 16;
+}
+
+int64_t arca_lin_alloc(int64_t bytes) {
+    arca_lin_ensure_init();
+    size_t sz = bytes > 0 ? (size_t)bytes : 8;
+    size_t aligned = (sz + 7u) & ~(size_t)7u;
+    if (!g_arca_lin_base || g_arca_lin_off + aligned > g_arca_lin_cap) {
+        void* p = calloc(1, aligned);
+        return (int64_t)(uintptr_t)p;
+    }
+    uint8_t* ptr = g_arca_lin_base + g_arca_lin_off;
+    g_arca_lin_off += aligned;
+    return (int64_t)(uintptr_t)ptr;
+}
+
+int64_t arca_lin_mark(void) {
+    arca_lin_ensure_init();
+    return (int64_t)g_arca_lin_off;
+}
+
+void arca_lin_reset(int64_t mark) {
+    arca_lin_ensure_init();
+    if (mark < 16) mark = 16;
+    if ((size_t)mark <= g_arca_lin_cap) {
+        g_arca_lin_off = (size_t)mark;
+    }
+}
+
+int64_t arca_lin_heap_ptr(void) {
+    arca_lin_ensure_init();
+    return (int64_t)g_arca_lin_off;
+}
+
+void arca_mem_zero(int64_t ptr, int64_t bytes) {
+    if (ptr && bytes > 0) memset((void*)(uintptr_t)ptr, 0, (size_t)bytes);
+}
+
+void arca_mem_copy(int64_t dst, int64_t src, int64_t bytes) {
+    if (dst && src && bytes > 0) memmove((void*)(uintptr_t)dst, (const void*)(uintptr_t)src, (size_t)bytes);
+}
+
+void arca_mem_store_f32(int64_t ptr, double val) {
+    float f = (float)val;
+    memcpy((void*)(uintptr_t)ptr, &f, sizeof(float));
+}
+
+double arca_mem_load_f32(int64_t ptr) {
+    float f = 0.0f;
+    memcpy(&f, (const void*)(uintptr_t)ptr, sizeof(float));
+    return (double)f;
+}
+
+void arca_mem_store_f64(int64_t ptr, double val) {
+    memcpy((void*)(uintptr_t)ptr, &val, sizeof(double));
+}
+
+double arca_mem_load_f64(int64_t ptr) {
+    double d = 0.0;
+    memcpy(&d, (const void*)(uintptr_t)ptr, sizeof(double));
+    return d;
+}
+
+void arca_mem_store_i32(int64_t ptr, int64_t val) {
+    int32_t v = (int32_t)val;
+    memcpy((void*)(uintptr_t)ptr, &v, sizeof(int32_t));
+}
+
+int64_t arca_mem_load_i32(int64_t ptr) {
+    int32_t v = 0;
+    memcpy(&v, (const void*)(uintptr_t)ptr, sizeof(int32_t));
+    return (int64_t)v;
+}
+
+void arca_mem_store_u32(int64_t ptr, int64_t val) {
+    uint32_t v = (uint32_t)val;
+    memcpy((void*)(uintptr_t)ptr, &v, sizeof(uint32_t));
+}
+
+int64_t arca_mem_load_u32(int64_t ptr) {
+    uint32_t v = 0;
+    memcpy(&v, (const void*)(uintptr_t)ptr, sizeof(uint32_t));
+    return (int64_t)v;
+}
+
+void arca_mem_store_u8(int64_t ptr, int64_t val) {
+    uint8_t v = (uint8_t)(val & 0xFF);
+    *((uint8_t*)(uintptr_t)ptr) = v;
+}
+
+int64_t arca_mem_load_u8(int64_t ptr) {
+    return (int64_t)(*((const uint8_t*)(uintptr_t)ptr));
+}
+
+int64_t arca_f32_bits(double val) {
+    float f = (float)val;
+    uint32_t bits = 0;
+    memcpy(&bits, &f, sizeof(uint32_t));
+    return (int64_t)bits;
 }

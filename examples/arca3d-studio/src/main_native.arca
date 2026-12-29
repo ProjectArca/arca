@@ -1,0 +1,114 @@
+/// Native Apple Metal Entry Point for Arca3D Studio & Physics Sandbox.
+/// Interactive mode: `arca run examples/arca3d-studio/src/main_native.arca`
+/// Automated headless GPU verify: `./arca3d-studio --headless`
+
+import { arg_count, args } from "std/env"
+import { eq, to_string } from "std/string"
+import {
+    camera_resize, camera_mode, cam_mode_orbit,
+    input_end_frame, input_key_pressed, key_e, key_esc,
+    engine3d_last_visible, engine3d_last_draw_calls, engine3d_selected,
+    engine3d_wireframe, engine3d_physics_debug,
+    physics_body_count, heap_bytes
+} from "arca3d"
+import {
+    native_metal_available, viewport_open, viewport_is_open, viewport_width, viewport_height,
+    viewport_poll_input, viewport_hud_clear, viewport_hud_rect, viewport_hud_text,
+    viewport_render_cmdbuf, viewport_save_png, viewport_write_bytes, viewport_close, viewport_time_sec
+} from "arca3d_native"
+import { StudioApp, studio_create, studio_step, studio_export_selected } from "./studio_app"
+
+fn draw_studio_hud(vp_h: i64, app: StudioApp, fps: i64, exported_count: i64) {
+    // Pass viewport via wrapper in main
+    let _u = vp_h
+}
+
+fn main() -> i32 {
+    if !native_metal_available() {
+        println("[arca3d-studio] Metal GPU not available on this host.")
+        return 1
+    }
+
+    let mut headless = false
+    let ac = arg_count()
+    let mut ai = 1
+    while ai < ac {
+        if eq(args(ai), "--headless") {
+            headless = true
+        }
+        ai = ai + 1
+    }
+
+    let vp = viewport_open("Arca3D Studio — Native Metal PBR + CSG/SDF + Physics", 1280, 720, headless)
+    if vp.handle <= 0 {
+        println("[arca3d-studio] Failed to open Metal viewport.")
+        return 1
+    }
+
+    let app = studio_create(viewport_width(vp), viewport_height(vp), 1)
+    let mut last_t = viewport_time_sec()
+    let mut fps_smooth = 60.0
+    let mut frames = 0
+    let mut export_n = 0
+
+    let mut running = true
+    while running {
+        if !headless {
+            running = viewport_poll_input(vp, app.eng.input)
+            if input_key_pressed(app.eng.input, key_esc()) {
+                running = false
+            }
+        }
+
+        let now_t = viewport_time_sec()
+        let raw_dt = if headless { 1.0 / 60.0 } else { now_t - last_t }
+        last_t = now_t
+        let dt = f_clamp(raw_dt, 0.001, 0.05)
+        if dt > 0.0001 {
+            fps_smooth = fps_smooth * 0.90 + (1.0 / dt) * 0.10
+        }
+
+        camera_resize(app.eng.camera, viewport_width(vp), viewport_height(vp))
+        let cmd_ptr = studio_step(app, dt)
+
+        // Export selected solid to OBJ + STL + GLB on key 'E' (or on frame 10 in headless mode)
+        let do_export = (!headless && input_key_pressed(app.eng.input, key_e())) || (headless && frames == 9)
+        if do_export {
+            let obj = studio_export_selected(app, 0)
+            let stl = studio_export_selected(app, 1)
+            let glb = studio_export_selected(app, 2)
+            let ok1 = viewport_write_bytes("/tmp/arca3d_hero.obj", obj)
+            let ok2 = viewport_write_bytes("/tmp/arca3d_hero.stl", stl)
+            let ok3 = viewport_write_bytes("/tmp/arca3d_hero.glb", glb)
+            export_n = export_n + 1
+            if ok1 && ok2 && ok3 {
+                println("[arca3d-studio] Exported /tmp/arca3d_hero.{obj,stl,glb} (glb=" + to_string(glb.len) + " bytes)")
+            }
+        }
+
+        // Native Metal 2D HUD overlay
+        viewport_hud_clear(vp)
+        viewport_hud_rect(vp, 16.0, 16.0, 318.0, 168.0, 12.0, 0x0B101CD8, 0x38BDF866)
+        let mode_lbl = if camera_mode(app.eng.camera) == cam_mode_orbit() { "MODE: STUDIO ORBIT (CAD)" } else { "MODE: GAME FPS (PHYSICS)" }
+        viewport_hud_text(vp, "Arca3D Engine v0.2 — Apple Metal PBR", 28.0, 26.0, 13.5, 0xEEF4FFFF)
+        viewport_hud_text(vp, mode_lbl, 28.0, 48.0, 11.5, 0x38BDF8FF)
+        viewport_hud_text(vp, "FPS: " + to_string(to_i64(fps_smooth + 0.5)) + "  |  Visible: " + to_string(engine3d_last_visible(app.eng)) + "  |  Draws: " + to_string(engine3d_last_draw_calls(app.eng)), 28.0, 68.0, 11.0, 0xCBD5E1FF)
+        viewport_hud_text(vp, "Bodies: " + to_string(physics_body_count(app.eng.physics)) + "  |  Selected: #" + to_string(engine3d_selected(app.eng)) + "  |  Exports: " + to_string(export_n), 28.0, 86.0, 11.0, 0xCBD5E1FF)
+        viewport_hud_text(vp, "[Tab] Mode  [Drag/Wheel] Cam  [Click] Pick", 28.0, 112.0, 10.5, 0x94A3B8FF)
+        viewport_hud_text(vp, "[Space/F] Launch Ball  [1/2/3] Spawn Solid", 28.0, 129.0, 10.5, 0x94A3B8FF)
+        viewport_hud_text(vp, "[G] Wireframe  [P] Physics  [E] Export GLB/STL", 28.0, 146.0, 10.5, 0x94A3B8FF)
+
+        let _rendered = viewport_render_cmdbuf(vp, cmd_ptr)
+        input_end_frame(app.eng.input)
+        frames = frames + 1
+
+        if headless && frames >= 12 {
+            let saved = viewport_save_png(vp, "/tmp/arca3d_studio_verify.png")
+            println("[arca3d-studio] Headless Metal render complete: frames=" + to_string(frames) + ", png_saved=" + (if saved { "true" } else { "false" }) + ", heap_bytes=" + to_string(heap_bytes()))
+            running = false
+        }
+    }
+
+    viewport_close(vp)
+    return 0
+}

@@ -1,0 +1,495 @@
+/// Precision `f64` Parametric CSG / SDF Solid Modeling Engine + Surface Nets Mesher (`caps = []`).
+/// Evaluates analytical `f64` primitives, exact Booleans (Union/Subtract/Intersect),
+/// continuous `C1` smooth fillets (SmoothUnion/SmoothSubtract/SmoothIntersect), and hollow shells,
+/// then extracts watertight, exact-normal indexed `MeshDesc` geometry with O(1) temporary arena cleanup.
+
+import {
+    mem_alloc, arena_mark, arena_reset, mem_zero,
+    store_f64_at, load_f64_at,
+    store_f32_at, load_f32_at,
+    store_i32_at, load_i32_at,
+    store_u32_at
+} from "./mem"
+import { Vec3, v3, v3_norm } from "./math3d"
+import { MeshDesc } from "./geometry"
+
+// SDF Node opcodes
+export fn sdf_op_sphere() -> i64 { return 1 }
+export fn sdf_op_box() -> i64 { return 2 }
+export fn sdf_op_round_box() -> i64 { return 3 }
+export fn sdf_op_cylinder_y() -> i64 { return 4 }
+export fn sdf_op_cylinder_x() -> i64 { return 5 }
+export fn sdf_op_cylinder_z() -> i64 { return 6 }
+export fn sdf_op_torus_y() -> i64 { return 7 }
+export fn sdf_op_capsule_y() -> i64 { return 8 }
+export fn sdf_op_union() -> i64 { return 20 }
+export fn sdf_op_subtract() -> i64 { return 21 }
+export fn sdf_op_intersect() -> i64 { return 22 }
+export fn sdf_op_smooth_union() -> i64 { return 23 }
+export fn sdf_op_smooth_subtract() -> i64 { return 24 }
+export fn sdf_op_smooth_intersect() -> i64 { return 25 }
+export fn sdf_op_shell() -> i64 { return 26 }
+
+// Each SdfNode occupies 128 bytes:
+//   i32[4] at byte 0:  [op, child_a, child_b, _pad]
+//   f64[14] at byte 16:
+//     0..2: offset (cx, cy, cz)
+//     3..6: params (p0, p1, p2, p3) — e.g. half-extents + bevel radius, or r + h, or smooth k
+export struct SdfTree {
+    ptr: i64,
+    meta_ptr: i64, // i32[2]: [count, cap]
+    max_nodes: i64
+}
+
+export fn sdf_tree_create(max_nodes: i64) -> SdfTree {
+    let cap = if max_nodes < 32 { 32 } else { max_nodes }
+    let p = mem_alloc(cap * 128)
+    mem_zero(p, cap * 128)
+    let meta = mem_alloc(16)
+    store_i32_at(meta, 0, 0)
+    store_i32_at(meta, 1, cap)
+    return SdfTree { ptr: p, meta_ptr: meta, max_nodes: cap }
+}
+
+fn sdf_push_node(
+    t: SdfTree, op: i64, a: i64, b: i64,
+    cx: f64, cy: f64, cz: f64,
+    p0: f64, p1: f64, p2: f64, p3: f64
+) -> i64 {
+    let idx = load_i32_at(t.meta_ptr, 0)
+    if idx >= t.max_nodes { return idx - 1 }
+    store_i32_at(t.meta_ptr, 0, idx + 1)
+    let base = t.ptr + idx * 128
+    store_i32_at(base, 0, op)
+    store_i32_at(base, 1, a)
+    store_i32_at(base, 2, b)
+    store_i32_at(base, 3, 0)
+    let fp = base + 16
+    store_f64_at(fp, 0, cx)
+    store_f64_at(fp, 1, cy)
+    store_f64_at(fp, 2, cz)
+    store_f64_at(fp, 3, p0)
+    store_f64_at(fp, 4, p1)
+    store_f64_at(fp, 5, p2)
+    store_f64_at(fp, 6, p3)
+    return idx
+}
+
+export fn sdf_sphere(t: SdfTree, cx: f64, cy: f64, cz: f64, r: f64) -> i64 {
+    return sdf_push_node(t, sdf_op_sphere(), -1, -1, cx, cy, cz, r, 0.0, 0.0, 0.0)
+}
+
+export fn sdf_box(t: SdfTree, cx: f64, cy: f64, cz: f64, hx: f64, hy: f64, hz: f64) -> i64 {
+    return sdf_push_node(t, sdf_op_box(), -1, -1, cx, cy, cz, hx, hy, hz, 0.0)
+}
+
+export fn sdf_round_box(t: SdfTree, cx: f64, cy: f64, cz: f64, hx: f64, hy: f64, hz: f64, r: f64) -> i64 {
+    return sdf_push_node(t, sdf_op_round_box(), -1, -1, cx, cy, cz, hx, hy, hz, r)
+}
+
+export fn sdf_cylinder_y(t: SdfTree, cx: f64, cy: f64, cz: f64, radius: f64, half_h: f64) -> i64 {
+    return sdf_push_node(t, sdf_op_cylinder_y(), -1, -1, cx, cy, cz, radius, half_h, 0.0, 0.0)
+}
+
+export fn sdf_cylinder_x(t: SdfTree, cx: f64, cy: f64, cz: f64, radius: f64, half_h: f64) -> i64 {
+    return sdf_push_node(t, sdf_op_cylinder_x(), -1, -1, cx, cy, cz, radius, half_h, 0.0, 0.0)
+}
+
+export fn sdf_cylinder_z(t: SdfTree, cx: f64, cy: f64, cz: f64, radius: f64, half_h: f64) -> i64 {
+    return sdf_push_node(t, sdf_op_cylinder_z(), -1, -1, cx, cy, cz, radius, half_h, 0.0, 0.0)
+}
+
+export fn sdf_torus_y(t: SdfTree, cx: f64, cy: f64, cz: f64, major_r: f64, minor_r: f64) -> i64 {
+    return sdf_push_node(t, sdf_op_torus_y(), -1, -1, cx, cy, cz, major_r, minor_r, 0.0, 0.0)
+}
+
+export fn sdf_capsule_y(t: SdfTree, cx: f64, cy: f64, cz: f64, radius: f64, half_h: f64) -> i64 {
+    return sdf_push_node(t, sdf_op_capsule_y(), -1, -1, cx, cy, cz, radius, half_h, 0.0, 0.0)
+}
+
+export fn sdf_union(t: SdfTree, a: i64, b: i64) -> i64 {
+    return sdf_push_node(t, sdf_op_union(), a, b, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+}
+
+export fn sdf_subtract(t: SdfTree, base_node: i64, cutter: i64) -> i64 {
+    return sdf_push_node(t, sdf_op_subtract(), base_node, cutter, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+}
+
+export fn sdf_intersect(t: SdfTree, a: i64, b: i64) -> i64 {
+    return sdf_push_node(t, sdf_op_intersect(), a, b, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+}
+
+export fn sdf_smooth_union(t: SdfTree, a: i64, b: i64, k: f64) -> i64 {
+    return sdf_push_node(t, sdf_op_smooth_union(), a, b, 0.0, 0.0, 0.0, k, 0.0, 0.0, 0.0)
+}
+
+export fn sdf_smooth_subtract(t: SdfTree, base_node: i64, cutter: i64, k: f64) -> i64 {
+    return sdf_push_node(t, sdf_op_smooth_subtract(), base_node, cutter, 0.0, 0.0, 0.0, k, 0.0, 0.0, 0.0)
+}
+
+export fn sdf_smooth_intersect(t: SdfTree, a: i64, b: i64, k: f64) -> i64 {
+    return sdf_push_node(t, sdf_op_smooth_intersect(), a, b, 0.0, 0.0, 0.0, k, 0.0, 0.0, 0.0)
+}
+
+export fn sdf_shell(t: SdfTree, a: i64, thickness: f64) -> i64 {
+    return sdf_push_node(t, sdf_op_shell(), a, -1, 0.0, 0.0, 0.0, thickness, 0.0, 0.0, 0.0)
+}
+
+fn eval_cyl_axis(rx: f64, ry: f64, ax_pos: f64, radius: f64, half_h: f64) -> f64 {
+    let dx = f_sqrt(rx * rx + ry * ry) - radius
+    let dy = f_abs(ax_pos) - half_h
+    let ox = f_max(dx, 0.0)
+    let oy = f_max(dy, 0.0)
+    return f_min(f_max(dx, dy), 0.0) + f_sqrt(ox * ox + oy * oy)
+}
+
+/// Evaluate exact `f64` signed distance at `(x, y, z)`. Negative = inside solid, 0 = surface, Positive = outside.
+export fn sdf_eval(t: SdfTree, node: i64, x: f64, y: f64, z: f64) -> f64 {
+    if node < 0 || node >= t.max_nodes { return 1000000.0 }
+    let base = t.ptr + node * 128
+    let op = load_i32_at(base, 0)
+    let fp = base + 16
+
+    if op < 20 {
+        let px = x - load_f64_at(fp, 0)
+        let py = y - load_f64_at(fp, 1)
+        let pz = z - load_f64_at(fp, 2)
+        let p0 = load_f64_at(fp, 3)
+        let p1 = load_f64_at(fp, 4)
+        let p2 = load_f64_at(fp, 5)
+        let p3 = load_f64_at(fp, 6)
+
+        if op == sdf_op_sphere() {
+            return f_sqrt(px * px + py * py + pz * pz) - p0
+        }
+        if op == sdf_op_box() {
+            let qx = f_abs(px) - p0
+            let qy = f_abs(py) - p1
+            let qz = f_abs(pz) - p2
+            let ox = f_max(qx, 0.0)
+            let oy = f_max(qy, 0.0)
+            let oz = f_max(qz, 0.0)
+            return f_sqrt(ox * ox + oy * oy + oz * oz) + f_min(f_max(qx, f_max(qy, qz)), 0.0)
+        }
+        if op == sdf_op_round_box() {
+            let qx = f_abs(px) - (p0 - p3)
+            let qy = f_abs(py) - (p1 - p3)
+            let qz = f_abs(pz) - (p2 - p3)
+            let ox = f_max(qx, 0.0)
+            let oy = f_max(qy, 0.0)
+            let oz = f_max(qz, 0.0)
+            return f_sqrt(ox * ox + oy * oy + oz * oz) + f_min(f_max(qx, f_max(qy, qz)), 0.0) - p3
+        }
+        if op == sdf_op_cylinder_y() {
+            return eval_cyl_axis(px, pz, py, p0, p1)
+        }
+        if op == sdf_op_cylinder_x() {
+            return eval_cyl_axis(py, pz, px, p0, p1)
+        }
+        if op == sdf_op_cylinder_z() {
+            return eval_cyl_axis(px, py, pz, p0, p1)
+        }
+        if op == sdf_op_torus_y() {
+            let qx = f_sqrt(px * px + pz * pz) - p0
+            return f_sqrt(qx * qx + py * py) - p1
+        }
+        if op == sdf_op_capsule_y() {
+            let cy = py - f_clamp(py, -p1, p1)
+            return f_sqrt(px * px + cy * cy + pz * pz) - p0
+        }
+        return 1000000.0
+    }
+
+    let ca = load_i32_at(base, 1)
+    let cb = load_i32_at(base, 2)
+    let k = load_f64_at(fp, 3)
+
+    if op == sdf_op_shell() {
+        return f_abs(sdf_eval(t, ca, x, y, z)) - k
+    }
+    let da = sdf_eval(t, ca, x, y, z)
+    let db = sdf_eval(t, cb, x, y, z)
+
+    if op == sdf_op_union() { return f_min(da, db) }
+    if op == sdf_op_subtract() { return f_max(da, -db) }
+    if op == sdf_op_intersect() { return f_max(da, db) }
+    if op == sdf_op_smooth_union() {
+        let sk = f_max(k, 0.00001)
+        let h = f_clamp(0.5 + 0.5 * (db - da) / sk, 0.0, 1.0)
+        return db * (1.0 - h) + da * h - sk * h * (1.0 - h)
+    }
+    if op == sdf_op_smooth_subtract() {
+        let sk = f_max(k, 0.00001)
+        let h = f_clamp(0.5 - 0.5 * (da + db) / sk, 0.0, 1.0)
+        return da * (1.0 - h) + (-db) * h + sk * h * (1.0 - h)
+    }
+    if op == sdf_op_smooth_intersect() {
+        let sk = f_max(k, 0.00001)
+        let h = f_clamp(0.5 - 0.5 * (db - da) / sk, 0.0, 1.0)
+        return db * (1.0 - h) + da * h + sk * h * (1.0 - h)
+    }
+    return da
+}
+
+/// Analytical 4-tap tetrahedron gradient normal in `f64` (high accuracy, smooth across fillets).
+export fn sdf_normal(t: SdfTree, root: i64, x: f64, y: f64, z: f64) -> Vec3 {
+    let e = 0.00015
+    let d1 = sdf_eval(t, root, x + e, y - e, z - e)
+    let d2 = sdf_eval(t, root, x - e, y - e, z + e)
+    let d3 = sdf_eval(t, root, x - e, y + e, z - e)
+    let d4 = sdf_eval(t, root, x + e, y + e, z + e)
+    return v3_norm(v3(d1 - d2 - d3 + d4, -d1 - d2 + d3 + d4, -d1 + d2 - d3 + d4))
+}
+
+fn sn_write_vert(vp: i64, vi: i64, px: f64, py: f64, pz: f64, nx: f64, ny: f64, nz: f64, u: f64, v: f64) {
+    let b = vi * 8
+    store_f32_at(vp, b + 0, px)
+    store_f32_at(vp, b + 1, py)
+    store_f32_at(vp, b + 2, pz)
+    store_f32_at(vp, b + 3, nx)
+    store_f32_at(vp, b + 4, ny)
+    store_f32_at(vp, b + 5, nz)
+    store_f32_at(vp, b + 6, u)
+    store_f32_at(vp, b + 7, v)
+}
+
+fn sn_emit_quad(ip: i64, ii: i64, a: i64, b: i64, c: i64, d: i64, flip: bool) -> i64 {
+    if flip {
+        store_u32_at(ip, ii + 0, a)
+        store_u32_at(ip, ii + 1, d)
+        store_u32_at(ip, ii + 2, c)
+        store_u32_at(ip, ii + 3, a)
+        store_u32_at(ip, ii + 4, c)
+        store_u32_at(ip, ii + 5, b)
+    } else {
+        store_u32_at(ip, ii + 0, a)
+        store_u32_at(ip, ii + 1, b)
+        store_u32_at(ip, ii + 2, c)
+        store_u32_at(ip, ii + 3, a)
+        store_u32_at(ip, ii + 4, c)
+        store_u32_at(ip, ii + 5, d)
+    }
+    return ii + 6
+}
+
+/// Extract a watertight, smooth-normal indexed `MeshDesc` from an `f64` SDF/CSG solid
+/// using Surface Nets with 2-step Newton isosurface projection.
+/// Temporary voxel grids are freed immediately via `arena_reset` (zero scratch leak).
+export fn sdf_to_mesh(
+    id: i64,
+    tree: SdfTree,
+    root: i64,
+    min_x: f64, min_y: f64, min_z: f64,
+    max_x: f64, max_y: f64, max_z: f64,
+    res: i64
+) -> MeshDesc {
+    let n = if res < 8 { 8 } else { if res > 72 { 72 } else { res } }
+    let n1 = n + 1
+    let dx = (max_x - min_x) / to_f64(n)
+    let dy = (max_y - min_y) / to_f64(n)
+    let dz = (max_z - min_z) / to_f64(n)
+
+    // Pre-allocate output vertex & index buffers before temp scratch mark
+    let max_verts = n * n * 10
+    let max_idx = max_verts * 12
+    let vp = mem_alloc(max_verts * 32)
+    let ip = mem_alloc(max_idx * 4)
+
+    // Temporary voxel field & cell->vertex map reclaimed via O(1) arena_reset
+    let scratch = arena_mark()
+    let grid_n = n1 * n1 * n1
+    let grid = mem_alloc(grid_n * 4)
+    let cell_n = n * n * n
+    let cell_vid = mem_alloc(cell_n * 4)
+
+    // 1. Sample scalar field at all (n+1)^3 corners
+    let mut iz = 0
+    while iz <= n {
+        let wz = min_z + to_f64(iz) * dz
+        let mut iy = 0
+        while iy <= n {
+            let wy = min_y + to_f64(iy) * dy
+            let row_off = (iz * n1 + iy) * n1
+            let mut ix = 0
+            while ix <= n {
+                let wx = min_x + to_f64(ix) * dx
+                store_f32_at(grid, row_off + ix, sdf_eval(tree, root, wx, wy, wz))
+                ix = ix + 1
+            }
+            iy = iy + 1
+        }
+        iz = iz + 1
+    }
+
+    // 2. For each active cell (sign change among 8 corners), place vertex on exact f64 isosurface
+    let mut vcount = 0
+    let mut max_r2 = 0.0
+    iz = 0
+    while iz < n {
+        let mut iy = 0
+        while iy < n {
+            let mut ix = 0
+            while ix < n {
+                let cidx = (iz * n + iy) * n + ix
+                let g000 = load_f32_at(grid, ((iz + 0) * n1 + (iy + 0)) * n1 + (ix + 0))
+                let g100 = load_f32_at(grid, ((iz + 0) * n1 + (iy + 0)) * n1 + (ix + 1))
+                let g010 = load_f32_at(grid, ((iz + 0) * n1 + (iy + 1)) * n1 + (ix + 0))
+                let g110 = load_f32_at(grid, ((iz + 0) * n1 + (iy + 1)) * n1 + (ix + 1))
+                let g001 = load_f32_at(grid, ((iz + 1) * n1 + (iy + 0)) * n1 + (ix + 0))
+                let g101 = load_f32_at(grid, ((iz + 1) * n1 + (iy + 0)) * n1 + (ix + 1))
+                let g011 = load_f32_at(grid, ((iz + 1) * n1 + (iy + 1)) * n1 + (ix + 0))
+                let g111 = load_f32_at(grid, ((iz + 1) * n1 + (iy + 1)) * n1 + (ix + 1))
+
+                let mut mask = 0
+                if g000 < 0.0 { mask = mask | 1 }
+                if g100 < 0.0 { mask = mask | 2 }
+                if g010 < 0.0 { mask = mask | 4 }
+                if g110 < 0.0 { mask = mask | 8 }
+                if g001 < 0.0 { mask = mask | 16 }
+                if g101 < 0.0 { mask = mask | 32 }
+                if g011 < 0.0 { mask = mask | 64 }
+                if g111 < 0.0 { mask = mask | 128 }
+
+                if mask == 0 || mask == 255 || vcount >= max_verts {
+                    store_i32_at(cell_vid, cidx, -1)
+                } else {
+                    // Average all sign-changing cell edges
+                    let mut sx = 0.0
+                    let mut sy = 0.0
+                    let mut sz = 0.0
+                    let mut ec = 0.0
+                    // 4 X-edges
+                    if (g000 < 0.0) != (g100 < 0.0) { let t = g000 / (g000 - g100); sx = sx + t; ec = ec + 1.0 }
+                    if (g010 < 0.0) != (g110 < 0.0) { let t = g010 / (g010 - g110); sx = sx + t; sy = sy + 1.0; ec = ec + 1.0 }
+                    if (g001 < 0.0) != (g101 < 0.0) { let t = g001 / (g001 - g101); sx = sx + t; sz = sz + 1.0; ec = ec + 1.0 }
+                    if (g011 < 0.0) != (g111 < 0.0) { let t = g011 / (g011 - g111); sx = sx + t; sy = sy + 1.0; sz = sz + 1.0; ec = ec + 1.0 }
+                    // 4 Y-edges
+                    if (g000 < 0.0) != (g010 < 0.0) { let t = g000 / (g000 - g010); sy = sy + t; ec = ec + 1.0 }
+                    if (g100 < 0.0) != (g110 < 0.0) { let t = g100 / (g100 - g110); sx = sx + 1.0; sy = sy + t; ec = ec + 1.0 }
+                    if (g001 < 0.0) != (g011 < 0.0) { let t = g001 / (g001 - g011); sy = sy + t; sz = sz + 1.0; ec = ec + 1.0 }
+                    if (g101 < 0.0) != (g111 < 0.0) { let t = g101 / (g101 - g111); sx = sx + 1.0; sy = sy + t; sz = sz + 1.0; ec = ec + 1.0 }
+                    // 4 Z-edges
+                    if (g000 < 0.0) != (g001 < 0.0) { let t = g000 / (g000 - g001); sz = sz + t; ec = ec + 1.0 }
+                    if (g100 < 0.0) != (g101 < 0.0) { let t = g100 / (g100 - g101); sx = sx + 1.0; sz = sz + t; ec = ec + 1.0 }
+                    if (g010 < 0.0) != (g011 < 0.0) { let t = g010 / (g010 - g011); sy = sy + 1.0; sz = sz + t; ec = ec + 1.0 }
+                    if (g110 < 0.0) != (g111 < 0.0) { let t = g110 / (g110 - g111); sx = sx + 1.0; sy = sy + 1.0; sz = sz + t; ec = ec + 1.0 }
+
+                    let inv_ec = if ec > 0.0 { 1.0 / ec } else { 0.5 }
+                    let mut px = min_x + (to_f64(ix) + sx * inv_ec) * dx
+                    let mut py = min_y + (to_f64(iy) + sy * inv_ec) * dy
+                    let mut pz = min_z + (to_f64(iz) + sz * inv_ec) * dz
+
+                    // 2-step Newton projection onto exact f64 isosurface (clamped inside cell)
+                    let mut step = 0
+                    while step < 2 {
+                        let dval = sdf_eval(tree, root, px, py, pz)
+                        let nrm = sdf_normal(tree, root, px, py, pz)
+                        px = f_clamp(px - nrm.x * dval, min_x + to_f64(ix) * dx, min_x + to_f64(ix + 1) * dx)
+                        py = f_clamp(py - nrm.y * dval, min_y + to_f64(iy) * dy, min_y + to_f64(iy + 1) * dy)
+                        pz = f_clamp(pz - nrm.z * dval, min_z + to_f64(iz) * dz, min_z + to_f64(iz + 1) * dz)
+                        step = step + 1
+                    }
+                    let fnrm = sdf_normal(tree, root, px, py, pz)
+                    let u = (px - min_x) / (max_x - min_x)
+                    let v = (pz - min_z) / (max_z - min_z)
+                    sn_write_vert(vp, vcount, px, py, pz, fnrm.x, fnrm.y, fnrm.z, u, v)
+                    let r2 = px * px + py * py + pz * pz
+                    if r2 > max_r2 { max_r2 = r2 }
+                    store_i32_at(cell_vid, cidx, vcount)
+                    vcount = vcount + 1
+                }
+                ix = ix + 1
+            }
+            iy = iy + 1
+        }
+        iz = iz + 1
+    }
+
+    // 3. Emit properly oriented quads for every interior sign-changing grid edge
+    let mut icount = 0
+    iz = 1
+    while iz < n {
+        let mut iy = 1
+        while iy < n {
+            let mut ix = 1
+            while ix < n {
+                let d0 = load_f32_at(grid, (iz * n1 + iy) * n1 + ix)
+                let in0 = d0 < 0.0
+
+                // X-axis edge (ix, iy, iz) -> (ix+1, iy, iz)
+                if ix < n {
+                    let dx1 = load_f32_at(grid, (iz * n1 + iy) * n1 + (ix + 1))
+                    if in0 != (dx1 < 0.0) && icount + 6 <= max_idx {
+                        let v0 = load_i32_at(cell_vid, ((iz - 1) * n + (iy - 1)) * n + ix)
+                        let v1 = load_i32_at(cell_vid, ((iz - 1) * n + iy) * n + ix)
+                        let v2 = load_i32_at(cell_vid, (iz * n + iy) * n + ix)
+                        let v3 = load_i32_at(cell_vid, (iz * n + (iy - 1)) * n + ix)
+                        if v0 >= 0 && v1 >= 0 && v2 >= 0 && v3 >= 0 {
+                            icount = sn_emit_quad(ip, icount, v0, v1, v2, v3, !in0)
+                        }
+                    }
+                }
+
+                // Y-axis edge (ix, iy, iz) -> (ix, iy+1, iz)
+                if iy < n {
+                    let dy1 = load_f32_at(grid, (iz * n1 + (iy + 1)) * n1 + ix)
+                    if in0 != (dy1 < 0.0) && icount + 6 <= max_idx {
+                        let v0 = load_i32_at(cell_vid, ((iz - 1) * n + iy) * n + (ix - 1))
+                        let v1 = load_i32_at(cell_vid, (iz * n + iy) * n + (ix - 1))
+                        let v2 = load_i32_at(cell_vid, (iz * n + iy) * n + ix)
+                        let v3 = load_i32_at(cell_vid, ((iz - 1) * n + iy) * n + ix)
+                        if v0 >= 0 && v1 >= 0 && v2 >= 0 && v3 >= 0 {
+                            icount = sn_emit_quad(ip, icount, v0, v1, v2, v3, !in0)
+                        }
+                    }
+                }
+
+                // Z-axis edge (ix, iy, iz) -> (ix, iy, iz+1)
+                if iz < n {
+                    let dz1 = load_f32_at(grid, ((iz + 1) * n1 + iy) * n1 + ix)
+                    if in0 != (dz1 < 0.0) && icount + 6 <= max_idx {
+                        let v0 = load_i32_at(cell_vid, (iz * n + (iy - 1)) * n + (ix - 1))
+                        let v1 = load_i32_at(cell_vid, (iz * n + (iy - 1)) * n + ix)
+                        let v2 = load_i32_at(cell_vid, (iz * n + iy) * n + ix)
+                        let v3 = load_i32_at(cell_vid, (iz * n + iy) * n + (ix - 1))
+                        if v0 >= 0 && v1 >= 0 && v2 >= 0 && v3 >= 0 {
+                            icount = sn_emit_quad(ip, icount, v0, v1, v2, v3, !in0)
+                        }
+                    }
+                }
+
+                ix = ix + 1
+            }
+            iy = iy + 1
+        }
+        iz = iz + 1
+    }
+
+    arena_reset(scratch)
+    return MeshDesc {
+        id: id,
+        vert_ptr: vp,
+        vert_count: vcount,
+        idx_ptr: ip,
+        idx_count: icount,
+        bound_radius: f_sqrt(max_r2)
+    }
+}
+
+/// Convenience preset: precision beveled mechanical housing with orthogonal through-bores
+/// and smooth-filleted mounting flange (`f64` CSG/SDF -> watertight Surface Nets mesh).
+export fn mesh_precision_housing(id: i64, res: i64) -> MeshDesc {
+    let t = sdf_tree_create(32)
+    let body = sdf_round_box(t, 0.0, 0.0, 0.0, 1.05, 0.72, 0.85, 0.16)
+    let flange = sdf_round_box(t, 0.0, -0.52, 0.0, 1.48, 0.18, 0.62, 0.07)
+    let merged = sdf_smooth_union(t, body, flange, 0.14)
+    let bore_z = sdf_cylinder_z(t, 0.0, 0.08, 0.0, 0.44, 1.4)
+    let bore_y = sdf_cylinder_y(t, 0.0, 0.15, 0.0, 0.30, 1.2)
+    let bolt_l = sdf_cylinder_y(t, -1.26, -0.52, 0.0, 0.12, 0.6)
+    let bolt_r = sdf_cylinder_y(t, 1.26, -0.52, 0.0, 0.12, 0.6)
+    let c1 = sdf_smooth_subtract(t, merged, bore_z, 0.06)
+    let c2 = sdf_smooth_subtract(t, c1, bore_y, 0.05)
+    let c3 = sdf_subtract(t, c2, bolt_l)
+    let root = sdf_subtract(t, c3, bolt_r)
+    return sdf_to_mesh(id, t, root, -1.75, -0.95, -1.15, 1.75, 1.05, 1.15, res)
+}

@@ -1,0 +1,126 @@
+/// Pure sans-I/O unified keyboard & mouse input state (`caps = []`).
+/// Decoupled from OS/DOM so identical game/editor controls run on Native Metal & WebAssembly.
+
+import { mem_alloc, mem_zero, store_u8_at, load_u8_at, store_f64_at, load_f64_at, store_i32_at, load_i32_at } from "./mem"
+
+// Canonical cross-platform key codes
+export fn key_w() -> i64 { return 87 }
+export fn key_a() -> i64 { return 65 }
+export fn key_s() -> i64 { return 83 }
+export fn key_d() -> i64 { return 68 }
+export fn key_q() -> i64 { return 81 }
+export fn key_e() -> i64 { return 69 }
+export fn key_f() -> i64 { return 70 }
+export fn key_p() -> i64 { return 80 }
+export fn key_r() -> i64 { return 82 }
+export fn key_g() -> i64 { return 71 }
+export fn key_c() -> i64 { return 67 }
+export fn key_space() -> i64 { return 32 }
+export fn key_tab() -> i64 { return 9 }
+export fn key_esc() -> i64 { return 27 }
+export fn key_shift() -> i64 { return 16 }
+export fn key_1() -> i64 { return 49 }
+export fn key_2() -> i64 { return 50 }
+export fn key_3() -> i64 { return 51 }
+export fn key_4() -> i64 { return 52 }
+
+// Memory layout inside InputState buffer:
+// [0..255]   keys_down (u8[256])
+// [256..511] keys_prev (u8[256])
+// [512..527] mouse_down (u8[8]) + mouse_prev (u8[8])
+// [528..591] f64[8]: mx, my, dx, dy, wheel_x, wheel_y, win_w, win_h
+export struct InputState {
+    ptr: i64
+}
+
+export fn input_create() -> InputState {
+    let p = mem_alloc(640)
+    mem_zero(p, 640)
+    store_f64_at(p + 528, 6, 1280.0)
+    store_f64_at(p + 528, 7, 720.0)
+    return InputState { ptr: p }
+}
+
+/// Advance frame: snapshot previous key/button states and zero per-frame mouse deltas.
+export fn input_end_frame(inp: InputState) {
+    let mut i = 0
+    while i < 256 {
+        store_u8_at(inp.ptr, 256 + i, load_u8_at(inp.ptr, i))
+        i = i + 1
+    }
+    i = 0
+    while i < 8 {
+        store_u8_at(inp.ptr, 520 + i, load_u8_at(inp.ptr, 512 + i))
+        i = i + 1
+    }
+    store_f64_at(inp.ptr + 528, 2, 0.0) // dx
+    store_f64_at(inp.ptr + 528, 3, 0.0) // dy
+    store_f64_at(inp.ptr + 528, 4, 0.0) // wheel_x
+    store_f64_at(inp.ptr + 528, 5, 0.0) // wheel_y
+}
+
+export fn input_set_key(inp: InputState, code: i64, down: i64) {
+    if code >= 0 && code < 256 {
+        store_u8_at(inp.ptr, code, if down != 0 { 1 } else { 0 })
+    }
+}
+
+export fn input_set_mouse_btn(inp: InputState, btn: i64, down: i64) {
+    if btn >= 0 && btn < 8 {
+        store_u8_at(inp.ptr, 512 + btn, if down != 0 { 1 } else { 0 })
+    }
+}
+
+export fn input_set_mouse_pos(inp: InputState, x: f64, y: f64) {
+    let prev_x = load_f64_at(inp.ptr + 528, 0)
+    let prev_y = load_f64_at(inp.ptr + 528, 1)
+    let dx = load_f64_at(inp.ptr + 528, 2)
+    let dy = load_f64_at(inp.ptr + 528, 3)
+    store_f64_at(inp.ptr + 528, 0, x)
+    store_f64_at(inp.ptr + 528, 1, y)
+    store_f64_at(inp.ptr + 528, 2, dx + (x - prev_x))
+    store_f64_at(inp.ptr + 528, 3, dy + (y - prev_y))
+}
+
+export fn input_add_mouse_delta(inp: InputState, ddx: f64, ddy: f64) {
+    store_f64_at(inp.ptr + 528, 2, load_f64_at(inp.ptr + 528, 2) + ddx)
+    store_f64_at(inp.ptr + 528, 3, load_f64_at(inp.ptr + 528, 3) + ddy)
+}
+
+export fn input_add_wheel(inp: InputState, wx: f64, wy: f64) {
+    store_f64_at(inp.ptr + 528, 4, load_f64_at(inp.ptr + 528, 4) + wx)
+    store_f64_at(inp.ptr + 528, 5, load_f64_at(inp.ptr + 528, 5) + wy)
+}
+
+export fn input_set_viewport(inp: InputState, w: f64, h: f64) {
+    store_f64_at(inp.ptr + 528, 6, if w > 1.0 { w } else { 1.0 })
+    store_f64_at(inp.ptr + 528, 7, if h > 1.0 { h } else { 1.0 })
+}
+
+export fn input_key_down(inp: InputState, code: i64) -> bool {
+    if code < 0 || code >= 256 { return false }
+    return load_u8_at(inp.ptr, code) != 0
+}
+
+export fn input_key_pressed(inp: InputState, code: i64) -> bool {
+    if code < 0 || code >= 256 { return false }
+    return load_u8_at(inp.ptr, code) != 0 && load_u8_at(inp.ptr, 256 + code) == 0
+}
+
+export fn input_mouse_down(inp: InputState, btn: i64) -> bool {
+    if btn < 0 || btn >= 8 { return false }
+    return load_u8_at(inp.ptr, 512 + btn) != 0
+}
+
+export fn input_mouse_pressed(inp: InputState, btn: i64) -> bool {
+    if btn < 0 || btn >= 8 { return false }
+    return load_u8_at(inp.ptr, 512 + btn) != 0 && load_u8_at(inp.ptr, 520 + btn) == 0
+}
+
+export fn input_mouse_x(inp: InputState) -> f64 { return load_f64_at(inp.ptr + 528, 0) }
+export fn input_mouse_y(inp: InputState) -> f64 { return load_f64_at(inp.ptr + 528, 1) }
+export fn input_mouse_dx(inp: InputState) -> f64 { return load_f64_at(inp.ptr + 528, 2) }
+export fn input_mouse_dy(inp: InputState) -> f64 { return load_f64_at(inp.ptr + 528, 3) }
+export fn input_wheel_y(inp: InputState) -> f64 { return load_f64_at(inp.ptr + 528, 5) }
+export fn input_viewport_w(inp: InputState) -> f64 { return load_f64_at(inp.ptr + 528, 6) }
+export fn input_viewport_h(inp: InputState) -> f64 { return load_f64_at(inp.ptr + 528, 7) }

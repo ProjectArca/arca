@@ -1,0 +1,56 @@
+/// Arca3D WASM Demo — compiles to a tiny zero-GC `.wasm` driving either
+/// the thin WebGL2 player (`arca3d-player.js`) or Three.js (`arca3d-three-bridge.js`).
+
+import {
+    Scene,
+    scene_create,
+    scene_resize,
+    scene_orbit,
+    scene_zoom,
+    scene_set_active_count,
+    scene_set_culling,
+    scene_set_paused,
+    scene_request_mesh_upload,
+    scene_step,
+    heap_bytes
+} from "arca3d"
+
+export fn engine_init(max_instances: i32, active_count: i32, width: i32, height: i32) -> Scene {
+    return scene_create(max_instances, active_count, width, height)
+}
+
+export fn engine_resize(s: Scene, width: i32, height: i32) {
+    scene_resize(s, width, height)
+}
+
+export fn engine_orbit(s: Scene, dx: f64, dy: f64) {
+    scene_orbit(s, dx, dy)
+}
+
+export fn engine_zoom(s: Scene, delta: f64) {
+    scene_zoom(s, delta)
+}
+
+export fn engine_set_count(s: Scene, count: i32) {
+    scene_set_active_count(s, count)
+}
+
+export fn engine_set_culling(s: Scene, enabled: i32) {
+    scene_set_culling(s, enabled)
+}
+
+export fn engine_set_paused(s: Scene, paused: i32) {
+    scene_set_paused(s, paused)
+}
+
+export fn engine_reupload_meshes(s: Scene) {
+    scene_request_mesh_upload(s)
+}
+
+export fn engine_frame(s: Scene, dt: f64, time: f64) -> i64 {
+    return scene_step(s, dt, time)
+}
+
+export fn engine_heap_bytes() -> i64 {
+    return heap_bytes()
+}

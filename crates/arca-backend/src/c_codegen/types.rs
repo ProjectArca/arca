@@ -297,9 +297,10 @@ fn is_float_builtin(fn_name: &str) -> bool {
     matches!(
         fn_name,
         "__arca_i64_to_f64" | "to_f64" | "parse_f64"
-            | "f_sin" | "f_cos" | "f_tan" | "f_atan2" | "f_sqrt" | "f_pow"
+            | "f_sin" | "f_cos" | "f_tan" | "f_asin" | "f_acos" | "f_atan2" | "f_sqrt" | "f_pow"
             | "f_floor" | "f_ceil" | "f_round" | "f_abs" | "f_exp" | "f_log"
             | "f_min" | "f_max" | "f_clamp"
+            | "arca_mem_load_f32" | "arca_mem_load_f64"
     )
 }
 
@@ -312,6 +313,9 @@ fn is_int_builtin(fn_name: &str) -> bool {
                 | "arca_starts_with" | "arca_str_rfind"
                 | "__arca_parse_int" | "__arca_starts_with" | "__arca_str_rfind"
                 | "__arca_str_contains" | "__arca_ends_with"
+                | "arca_alloc" | "arca_arena_mark" | "arca_mem_heap_ptr"
+                | "arca_mem_load_i32" | "arca_mem_load_u32" | "arca_mem_load_u8"
+                | "arca_f32_bits"
         )
 }
 
@@ -366,7 +370,7 @@ pub(crate) fn legacy_needs_prototype(name: &str) -> bool {
                 | "file_remove" | "file_mkdir" | "file_exists" | "hex_encode" | "urlencode" | "urldecode"
                 | "tcp_listen" | "tcp_accept" | "tcp_recv"
                 | "to_i64" | "to_f64" | "parse_f64" | "f64_to_str"
-                | "f_sin" | "f_cos" | "f_tan" | "f_atan2" | "f_sqrt" | "f_pow"
+                | "f_sin" | "f_cos" | "f_tan" | "f_asin" | "f_acos" | "f_atan2" | "f_sqrt" | "f_pow"
                 | "f_floor" | "f_ceil" | "f_round" | "f_abs" | "f_exp" | "f_log"
                 | "f_min" | "f_max" | "f_clamp"
         )

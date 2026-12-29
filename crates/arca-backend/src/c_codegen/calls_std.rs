@@ -70,13 +70,56 @@ impl CodeGenerator {
                 let s = self.arg_or(args, 0, "\"0\"");
                 self.emit_ln(&format!("{} = strtod((const char*)({} ? {} : \"0\"), NULL);", tn, s, s));
             }
-            "f_sin" | "f_cos" | "f_tan" | "f_sqrt" | "f_floor" | "f_ceil" | "f_round" | "f_abs" | "f_exp" | "f_log" => {
+            "f_sin" | "f_cos" | "f_tan" | "f_asin" | "f_acos" | "f_sqrt" | "f_floor" | "f_ceil" | "f_round" | "f_abs" | "f_exp" | "f_log" => {
                 let x = self.arg_or(args, 0, "0.0");
                 let math_fn = match fn_name {
                     "f_abs" => "fabs",
                     other => &other[2..],
                 };
                 self.emit_ln(&format!("{} = {}((double)({}));", tn, math_fn, x));
+            }
+            "arca_alloc" => {
+                let n = self.arg_or(args, 0, "0");
+                if target.is_some() { self.emit_ln(&format!("{} = arca_lin_alloc((int64_t)({}));", tn, n)); }
+                else { self.emit_ln(&format!("(void)arca_lin_alloc((int64_t)({}));", n)); }
+            }
+            "arca_arena_mark" => {
+                if target.is_some() { self.emit_ln(&format!("{} = arca_lin_mark();", tn)); }
+            }
+            "arca_arena_reset" => {
+                let m = self.arg_or(args, 0, "0");
+                self.emit_ln(&format!("arca_lin_reset((int64_t)({}));", m));
+            }
+            "arca_mem_heap_ptr" => {
+                if target.is_some() { self.emit_ln(&format!("{} = arca_lin_heap_ptr();", tn)); }
+            }
+            "arca_mem_zero" => {
+                let (p, n) = (self.arg_or(args, 0, "0"), self.arg_or(args, 1, "0"));
+                self.emit_ln(&format!("arca_mem_zero((int64_t)({}), (int64_t)({}));", p, n));
+            }
+            "arca_mem_copy" => {
+                let (d, s, n) = (self.arg_or(args, 0, "0"), self.arg_or(args, 1, "0"), self.arg_or(args, 2, "0"));
+                self.emit_ln(&format!("arca_mem_copy((int64_t)({}), (int64_t)({}), (int64_t)({}));", d, s, n));
+            }
+            "arca_mem_store_f32" | "arca_mem_store_f64" => {
+                let (p, v) = (self.arg_or(args, 0, "0"), self.arg_or(args, 1, "0.0"));
+                self.emit_ln(&format!("{}((int64_t)({}), (double)({}));", fn_name, p, v));
+            }
+            "arca_mem_load_f32" | "arca_mem_load_f64" => {
+                let p = self.arg_or(args, 0, "0");
+                if target.is_some() { self.emit_ln(&format!("{} = {}((int64_t)({}));", tn, fn_name, p)); }
+            }
+            "arca_mem_store_i32" | "arca_mem_store_u32" | "arca_mem_store_u8" => {
+                let (p, v) = (self.arg_or(args, 0, "0"), self.arg_or(args, 1, "0"));
+                self.emit_ln(&format!("{}((int64_t)({}), (int64_t)({}));", fn_name, p, v));
+            }
+            "arca_mem_load_i32" | "arca_mem_load_u32" | "arca_mem_load_u8" => {
+                let p = self.arg_or(args, 0, "0");
+                if target.is_some() { self.emit_ln(&format!("{} = {}((int64_t)({}));", tn, fn_name, p)); }
+            }
+            "arca_f32_bits" => {
+                let v = self.arg_or(args, 0, "0.0");
+                if target.is_some() { self.emit_ln(&format!("{} = arca_f32_bits((double)({}));", tn, v)); }
             }
             "f_atan2" | "f_pow" => {
                 let (x, y) = (self.arg_or(args, 0, "0.0"), self.arg_or(args, 1, "0.0"));

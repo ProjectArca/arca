@@ -1,0 +1,240 @@
+/// Multi-mode 3D Camera (Orbit/CAD, FPS/Fly Game, Follow) supporting both
+/// Metal `[0, 1]` and OpenGL/WebGL2 `[-1, 1]` clip depth (`caps = []`).
+
+import { mem_alloc, mem_zero, store_f64_at, load_f64_at, store_i32_at, load_i32_at } from "./mem"
+import { Vec3, Ray, v3, v3_add, v3_sub, v3_scale, v3_cross, v3_norm, mat4_perspective, mat4_perspective_zo, mat4_look_at, mat4_mul, mat4_invert, frustum_extract, ray_from_ndc } from "./math3d"
+
+export fn cam_mode_orbit() -> i64 { return 0 }
+export fn cam_mode_fps() -> i64 { return 1 }
+export fn cam_mode_follow() -> i64 { return 2 }
+
+// Memory layout in Camera3D.ptr:
+// f64[24] at offset 0 (192 bytes):
+//   0..2: pos (x,y,z)
+//   3..5: target (x,y,z)
+//   6: yaw, 7: pitch, 8: dist
+//   9: fov_rad, 10: near, 11: far
+//   12: width, 13: height
+//   14: move_speed, 15: sensitivity
+// i32[4] at offset 192 (16 bytes):
+//   0: mode, 1: depth_zo (1 = Metal [0,1], 0 = OpenGL [-1,1])
+// Matrix buffers allocated separately:
+//   view_ptr (64B), proj_ptr (64B), vp_ptr (64B), inv_vp_ptr (64B), frustum_ptr (192B)
+export struct Camera3D {
+    ptr: i64,
+    view_ptr: i64,
+    proj_ptr: i64,
+    vp_ptr: i64,
+    inv_vp_ptr: i64,
+    frustum_ptr: i64
+}
+
+export fn camera_create(width: f64, height: f64, depth_zo: i64) -> Camera3D {
+    let p = mem_alloc(256)
+    mem_zero(p, 256)
+    // Default studio orbit camera
+    store_f64_at(p, 3, 0.0)   // target x
+    store_f64_at(p, 4, 1.4)   // target y
+    store_f64_at(p, 5, 0.0)   // target z
+    store_f64_at(p, 6, 0.72)  // yaw
+    store_f64_at(p, 7, 0.42)  // pitch
+    store_f64_at(p, 8, 12.5)  // dist
+    store_f64_at(p, 9, 0.85)  // fov_rad (~49 deg)
+    store_f64_at(p, 10, 0.1)  // near
+    store_f64_at(p, 11, 250.0)// far
+    store_f64_at(p, 12, if width > 1.0 { width } else { 1280.0 })
+    store_f64_at(p, 13, if height > 1.0 { height } else { 720.0 })
+    store_f64_at(p, 14, 9.0)  // move_speed
+    store_f64_at(p, 15, 0.0055) // sensitivity
+    store_i32_at(p + 192, 0, cam_mode_orbit())
+    store_i32_at(p + 192, 1, if depth_zo != 0 { 1 } else { 0 })
+
+    let cam = Camera3D {
+        ptr: p,
+        view_ptr: mem_alloc(64),
+        proj_ptr: mem_alloc(64),
+        vp_ptr: mem_alloc(64),
+        inv_vp_ptr: mem_alloc(64),
+        frustum_ptr: mem_alloc(192)
+    }
+    camera_update(cam)
+    return cam
+}
+
+export fn camera_mode(cam: Camera3D) -> i64 { return load_i32_at(cam.ptr + 192, 0) }
+export fn camera_depth_zo(cam: Camera3D) -> i64 { return load_i32_at(cam.ptr + 192, 1) }
+
+export fn camera_set_mode(cam: Camera3D, mode: i64) {
+    let cur = camera_mode(cam)
+    if cur == mode { return }
+    if mode == cam_mode_fps() {
+        // Compute yaw/pitch looking from current pos toward target
+        let px = load_f64_at(cam.ptr, 0)
+        let py = load_f64_at(cam.ptr, 1)
+        let pz = load_f64_at(cam.ptr, 2)
+        let tx = load_f64_at(cam.ptr, 3)
+        let ty = load_f64_at(cam.ptr, 4)
+        let tz = load_f64_at(cam.ptr, 5)
+        let dir = v3_norm(v3(tx - px, ty - py, tz - pz))
+        store_f64_at(cam.ptr, 6, f_atan2(dir.z, dir.x))
+        store_f64_at(cam.ptr, 7, f_asin(f_clamp(dir.y, -0.99, 0.99)))
+    } else if mode == cam_mode_orbit() {
+        // Place orbit target 8m in front of FPS position
+        let f = camera_forward(cam)
+        let p = camera_pos(cam)
+        store_f64_at(cam.ptr, 3, p.x + f.x * 8.0)
+        store_f64_at(cam.ptr, 4, f_max(0.5, p.y + f.y * 8.0))
+        store_f64_at(cam.ptr, 5, p.z + f.z * 8.0)
+        let dx = p.x - load_f64_at(cam.ptr, 3)
+        let dy = p.y - load_f64_at(cam.ptr, 4)
+        let dz = p.z - load_f64_at(cam.ptr, 5)
+        let d = f_max(2.0, f_sqrt(dx * dx + dy * dy + dz * dz))
+        store_f64_at(cam.ptr, 8, d)
+        store_f64_at(cam.ptr, 6, f_atan2(dz, dx))
+        store_f64_at(cam.ptr, 7, f_asin(f_clamp(dy / d, -0.95, 0.95)))
+    }
+    store_i32_at(cam.ptr + 192, 0, mode)
+    camera_update(cam)
+}
+
+export fn camera_resize(cam: Camera3D, w: f64, h: f64) {
+    store_f64_at(cam.ptr, 12, if w > 1.0 { w } else { 1.0 })
+    store_f64_at(cam.ptr, 13, if h > 1.0 { h } else { 1.0 })
+}
+
+export fn camera_set_orbit(cam: Camera3D, tx: f64, ty: f64, tz: f64, yaw: f64, pitch: f64, dist: f64) {
+    store_f64_at(cam.ptr, 3, tx)
+    store_f64_at(cam.ptr, 4, ty)
+    store_f64_at(cam.ptr, 5, tz)
+    store_f64_at(cam.ptr, 6, yaw)
+    store_f64_at(cam.ptr, 7, f_clamp(pitch, -1.45, 1.48))
+    store_f64_at(cam.ptr, 8, f_clamp(dist, 1.5, 180.0))
+    store_i32_at(cam.ptr + 192, 0, cam_mode_orbit())
+}
+
+export fn camera_orbit_drag(cam: Camera3D, dx: f64, dy: f64) {
+    let sens = load_f64_at(cam.ptr, 15)
+    store_f64_at(cam.ptr, 6, load_f64_at(cam.ptr, 6) + dx * sens)
+    store_f64_at(cam.ptr, 7, f_clamp(load_f64_at(cam.ptr, 7) + dy * sens, 0.04, 1.48))
+}
+
+export fn camera_pan_drag(cam: Camera3D, dx: f64, dy: f64) {
+    let dist = load_f64_at(cam.ptr, 8)
+    let scale = dist * 0.0016
+    let right = camera_right(cam)
+    let up = v3_cross(right, camera_forward(cam))
+    let tx = load_f64_at(cam.ptr, 3) - right.x * dx * scale + up.x * dy * scale
+    let ty = load_f64_at(cam.ptr, 4) - right.y * dx * scale + up.y * dy * scale
+    let tz = load_f64_at(cam.ptr, 5) - right.z * dx * scale + up.z * dy * scale
+    store_f64_at(cam.ptr, 3, tx)
+    store_f64_at(cam.ptr, 4, ty)
+    store_f64_at(cam.ptr, 5, tz)
+}
+
+export fn camera_zoom(cam: Camera3D, wheel: f64) {
+    let dist = load_f64_at(cam.ptr, 8)
+    let next = f_clamp(dist * (1.0 - wheel * 0.08), 1.8, 160.0)
+    store_f64_at(cam.ptr, 8, next)
+}
+
+export fn camera_fps_look(cam: Camera3D, dx: f64, dy: f64) {
+    let sens = load_f64_at(cam.ptr, 15) * 0.85
+    store_f64_at(cam.ptr, 6, load_f64_at(cam.ptr, 6) + dx * sens)
+    store_f64_at(cam.ptr, 7, f_clamp(load_f64_at(cam.ptr, 7) - dy * sens, -1.42, 1.42))
+}
+
+export fn camera_fps_move(cam: Camera3D, forward_amt: f64, right_amt: f64, up_amt: f64, dt: f64) {
+    let speed = load_f64_at(cam.ptr, 14) * dt
+    let fwd = camera_forward(cam)
+    let right = camera_right(cam)
+    let px = load_f64_at(cam.ptr, 0) + (fwd.x * forward_amt + right.x * right_amt) * speed
+    let py = f_max(0.5, load_f64_at(cam.ptr, 1) + (fwd.y * forward_amt + up_amt) * speed)
+    let pz = load_f64_at(cam.ptr, 2) + (fwd.z * forward_amt + right.z * right_amt) * speed
+    store_f64_at(cam.ptr, 0, px)
+    store_f64_at(cam.ptr, 1, py)
+    store_f64_at(cam.ptr, 2, pz)
+}
+
+export fn camera_pos(cam: Camera3D) -> Vec3 {
+    return v3(load_f64_at(cam.ptr, 0), load_f64_at(cam.ptr, 1), load_f64_at(cam.ptr, 2))
+}
+
+export fn camera_target(cam: Camera3D) -> Vec3 {
+    return v3(load_f64_at(cam.ptr, 3), load_f64_at(cam.ptr, 4), load_f64_at(cam.ptr, 5))
+}
+
+export fn camera_near(cam: Camera3D) -> f64 { return load_f64_at(cam.ptr, 10) }
+export fn camera_far(cam: Camera3D) -> f64 { return load_f64_at(cam.ptr, 11) }
+
+export fn camera_forward(cam: Camera3D) -> Vec3 {
+    if camera_mode(cam) == cam_mode_fps() {
+        let yaw = load_f64_at(cam.ptr, 6)
+        let pitch = load_f64_at(cam.ptr, 7)
+        let cp = f_cos(pitch)
+        return v3_norm(v3(f_cos(yaw) * cp, f_sin(pitch), f_sin(yaw) * cp))
+    }
+    return v3_norm(v3_sub(camera_target(cam), camera_pos(cam)))
+}
+
+export fn camera_right(cam: Camera3D) -> Vec3 {
+    return v3_norm(v3_cross(camera_forward(cam), v3(0.0, 1.0, 0.0)))
+}
+
+/// Recompute camera position, view, projection, view-projection, inverse-VP, and frustum planes.
+export fn camera_update(cam: Camera3D) {
+    let mode = camera_mode(cam)
+    let yaw = load_f64_at(cam.ptr, 6)
+    let pitch = load_f64_at(cam.ptr, 7)
+    let dist = load_f64_at(cam.ptr, 8)
+    let fov = load_f64_at(cam.ptr, 9)
+    let near = load_f64_at(cam.ptr, 10)
+    let far = load_f64_at(cam.ptr, 11)
+    let w = load_f64_at(cam.ptr, 12)
+    let h = load_f64_at(cam.ptr, 13)
+    let aspect = w / h
+
+    let mut ex = load_f64_at(cam.ptr, 0)
+    let mut ey = load_f64_at(cam.ptr, 1)
+    let mut ez = load_f64_at(cam.ptr, 2)
+    let mut tx = load_f64_at(cam.ptr, 3)
+    let mut ty = load_f64_at(cam.ptr, 4)
+    let mut tz = load_f64_at(cam.ptr, 5)
+
+    if mode == cam_mode_orbit() || mode == cam_mode_follow() {
+        let cp = f_cos(pitch)
+        ex = tx + f_cos(yaw) * cp * dist
+        ey = ty + f_sin(pitch) * dist
+        ez = tz + f_sin(yaw) * cp * dist
+        store_f64_at(cam.ptr, 0, ex)
+        store_f64_at(cam.ptr, 1, ey)
+        store_f64_at(cam.ptr, 2, ez)
+    } else {
+        let cp = f_cos(pitch)
+        tx = ex + f_cos(yaw) * cp
+        ty = ey + f_sin(pitch)
+        tz = ez + f_sin(yaw) * cp
+        store_f64_at(cam.ptr, 3, tx)
+        store_f64_at(cam.ptr, 4, ty)
+        store_f64_at(cam.ptr, 5, tz)
+    }
+
+    if camera_depth_zo(cam) != 0 {
+        mat4_perspective_zo(fov, aspect, near, far, cam.proj_ptr)
+    } else {
+        mat4_perspective(fov, aspect, near, far, cam.proj_ptr)
+    }
+    mat4_look_at(ex, ey, ez, tx, ty, tz, 0.0, 1.0, 0.0, cam.view_ptr)
+    mat4_mul(cam.proj_ptr, cam.view_ptr, cam.vp_ptr)
+    let _ok = mat4_invert(cam.vp_ptr, cam.inv_vp_ptr)
+    frustum_extract(cam.vp_ptr, cam.frustum_ptr)
+}
+
+/// Generate a world-space picking ray from screen pixel coordinates `(sx, sy)` (top-left origin).
+export fn camera_screen_ray(cam: Camera3D, sx: f64, sy: f64) -> Ray {
+    let w = load_f64_at(cam.ptr, 12)
+    let h = load_f64_at(cam.ptr, 13)
+    let ndc_x = (sx / w) * 2.0 - 1.0
+    let ndc_y = 1.0 - (sy / h) * 2.0
+    let z_near = if camera_depth_zo(cam) != 0 { 0.0 } else { -1.0 }
+    return ray_from_ndc(cam.inv_vp_ptr, ndc_x, ndc_y, z_near)
+}

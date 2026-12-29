@@ -118,10 +118,14 @@ impl AirBuilder {
             | "f64_to_str" | "arca_strcat" | "arca_int_to_str" | "arca_str_slice"
             | "__arca_str_slice" | "__arca_str_trim" => Some(Type::Primitive(PrimitiveType::String)),
             "__arca_i64_to_f64" | "to_f64" | "parse_f64"
-            | "f_sin" | "f_cos" | "f_tan" | "f_atan2" | "f_sqrt" | "f_pow"
+            | "f_sin" | "f_cos" | "f_tan" | "f_asin" | "f_acos" | "f_atan2" | "f_sqrt" | "f_pow"
             | "f_floor" | "f_ceil" | "f_round" | "f_abs" | "f_exp" | "f_log"
-            | "f_min" | "f_max" | "f_clamp" => Some(Type::Primitive(PrimitiveType::F64)),
-            "__arca_f64_to_i64" | "to_i64" => Some(Type::Primitive(PrimitiveType::I64)),
+            | "f_min" | "f_max" | "f_clamp"
+            | "arca_mem_load_f32" | "arca_mem_load_f64" => Some(Type::Primitive(PrimitiveType::F64)),
+            "__arca_f64_to_i64" | "to_i64"
+            | "arca_alloc" | "arca_arena_mark" | "arca_mem_heap_ptr"
+            | "arca_mem_load_i32" | "arca_mem_load_u32" | "arca_mem_load_u8"
+            | "arca_f32_bits" => Some(Type::Primitive(PrimitiveType::I64)),
             _ => None,
         }
     }

@@ -1,0 +1,181 @@
+/// PBR Metallic-Roughness Material Table & Multi-Light + Shadow Rig (`caps = []`).
+/// GPU-ready packed `f32` structures consumed zero-copy by Metal & WebGL2 shaders.
+
+import { mem_alloc, mem_zero, store_f32_at, load_f32_at, store_u32_at, load_u32_at, store_i32_at, load_i32_at } from "./mem"
+import { v3, v3_norm, mat4_look_at, mat4_ortho_zo, mat4_ortho_gl, mat4_mul } from "./math3d"
+
+// Material flags
+export fn mat_flag_double_sided() -> i64 { return 1 }
+export fn mat_flag_unlit() -> i64 { return 2 }
+export fn mat_flag_wireframe() -> i64 { return 4 }
+export fn mat_flag_receive_shadow() -> i64 { return 8 }
+export fn mat_flag_ground_grid() -> i64 { return 16 }
+
+// Each PBR Material occupies 48 bytes (12 f32/u32 words, 16-byte aligned for Metal):
+//  0..3: albedo (r, g, b, a)
+//  4..7: metallic, roughness, ao, flags (f32-encoded bitmask or u32)
+//  8..11: emissive (r, g, b, strength)
+export struct MaterialTable {
+    ptr: i64,
+    meta_ptr: i64, // i32[2]: [count, cap]
+    max_mats: i64
+}
+
+export fn material_table_create(max_mats: i64) -> MaterialTable {
+    let cap = if max_mats < 16 { 16 } else { max_mats }
+    let p = mem_alloc(cap * 48)
+    mem_zero(p, cap * 48)
+    let meta = mem_alloc(16)
+    mem_zero(meta, 16)
+    store_i32_at(meta, 0, 0)
+    store_i32_at(meta, 1, cap)
+    let tbl = MaterialTable { ptr: p, meta_ptr: meta, max_mats: cap }
+    // Material 0: default studio matte clay
+    let _m0 = material_add(tbl, 0.82, 0.84, 0.88, 1.0, 0.05, 0.55, 1.0, 0.0, 0.0, 0.0, 0.0, mat_flag_receive_shadow())
+    return tbl
+}
+
+export fn material_count(tbl: MaterialTable) -> i64 {
+    return load_i32_at(tbl.meta_ptr, 0)
+}
+
+export fn material_add(
+    tbl: MaterialTable,
+    r: f64, g: f64, b: f64, a: f64,
+    metallic: f64, roughness: f64, ao: f64,
+    er: f64, eg: f64, eb: f64, e_strength: f64,
+    flags: i64
+) -> i64 {
+    let idx = load_i32_at(tbl.meta_ptr, 0)
+    if idx >= tbl.max_mats { return 0 }
+    material_set(tbl, idx, r, g, b, a, metallic, roughness, ao, er, eg, eb, e_strength, flags)
+    store_i32_at(tbl.meta_ptr, 0, idx + 1)
+    return idx
+}
+
+export fn material_set(
+    tbl: MaterialTable,
+    idx: i64,
+    r: f64, g: f64, b: f64, a: f64,
+    metallic: f64, roughness: f64, ao: f64,
+    er: f64, eg: f64, eb: f64, e_strength: f64,
+    flags: i64
+) {
+    if idx < 0 || idx >= tbl.max_mats { return }
+    let w = idx * 12
+    store_f32_at(tbl.ptr, w + 0, r)
+    store_f32_at(tbl.ptr, w + 1, g)
+    store_f32_at(tbl.ptr, w + 2, b)
+    store_f32_at(tbl.ptr, w + 3, a)
+    store_f32_at(tbl.ptr, w + 4, f_clamp(metallic, 0.0, 1.0))
+    store_f32_at(tbl.ptr, w + 5, f_clamp(roughness, 0.04, 1.0))
+    store_f32_at(tbl.ptr, w + 6, f_clamp(ao, 0.0, 1.0))
+    store_u32_at(tbl.ptr, w + 7, flags)
+    store_f32_at(tbl.ptr, w + 8, er)
+    store_f32_at(tbl.ptr, w + 9, eg)
+    store_f32_at(tbl.ptr, w + 10, eb)
+    store_f32_at(tbl.ptr, w + 11, e_strength)
+}
+
+/// Multi-light + directional shadow-map rig (sun + hemisphere + up to 8 dynamic point lights + fog).
+// Layout in LightRig.ptr (f32 words):
+//   0..2:   sun_dir (normalized pointing toward light)
+//   3:      sun_intensity
+//   4..6:   sun_color
+//   7:      fog_density
+//   8..10:  sky_color
+//   11:     point_light_count (stored as u32)
+//   12..14: ground_color
+//   15:     shadow_bias
+//   16..18: fog_color
+//   19:     reserved
+//   20..35: light_vp[16] (orthographic shadow-map view-projection matrix)
+//   36..99: 8 point lights * 8 floats each: (px, py, pz, radius, cr, cg, cb, intensity)
+export struct LightRig {
+    ptr: i64,
+    tmp_view: i64,
+    tmp_proj: i64
+}
+
+export fn light_rig_create() -> LightRig {
+    let p = mem_alloc(104 * 4)
+    mem_zero(p, 104 * 4)
+    let rig = LightRig {
+        ptr: p,
+        tmp_view: mem_alloc(64),
+        tmp_proj: mem_alloc(64)
+    }
+    light_set_sun(rig, 0.52, 0.84, 0.42, 1.0, 0.96, 0.90, 2.8)
+    light_set_hemisphere(rig, 0.22, 0.30, 0.46, 0.09, 0.08, 0.10)
+    light_set_fog(rig, 0.008, 0.04, 0.055, 0.09)
+    light_update_shadow_matrix(rig, 0.0, 0.0, 0.0, 22.0, 1)
+    return rig
+}
+
+export fn light_set_sun(rig: LightRig, dx: f64, dy: f64, dz: f64, r: f64, g: f64, b: f64, intensity: f64) {
+    let d = v3_norm(v3(dx, dy, dz))
+    store_f32_at(rig.ptr, 0, d.x)
+    store_f32_at(rig.ptr, 1, d.y)
+    store_f32_at(rig.ptr, 2, d.z)
+    store_f32_at(rig.ptr, 3, intensity)
+    store_f32_at(rig.ptr, 4, r)
+    store_f32_at(rig.ptr, 5, g)
+    store_f32_at(rig.ptr, 6, b)
+    store_f32_at(rig.ptr, 15, 0.0018)
+}
+
+export fn light_set_hemisphere(rig: LightRig, sr: f64, sg: f64, sb: f64, gr: f64, gg: f64, gb: f64) {
+    store_f32_at(rig.ptr, 8, sr)
+    store_f32_at(rig.ptr, 9, sg)
+    store_f32_at(rig.ptr, 10, sb)
+    store_f32_at(rig.ptr, 12, gr)
+    store_f32_at(rig.ptr, 13, gg)
+    store_f32_at(rig.ptr, 14, gb)
+}
+
+export fn light_set_fog(rig: LightRig, density: f64, r: f64, g: f64, b: f64) {
+    store_f32_at(rig.ptr, 7, density)
+    store_f32_at(rig.ptr, 16, r)
+    store_f32_at(rig.ptr, 17, g)
+    store_f32_at(rig.ptr, 18, b)
+}
+
+export fn light_clear_points(rig: LightRig) {
+    store_u32_at(rig.ptr, 11, 0)
+}
+
+export fn light_set_point(rig: LightRig, idx: i64, px: f64, py: f64, pz: f64, radius: f64, r: f64, g: f64, b: f64, intensity: f64) {
+    if idx < 0 || idx >= 8 { return }
+    let w = 36 + idx * 8
+    store_f32_at(rig.ptr, w + 0, px)
+    store_f32_at(rig.ptr, w + 1, py)
+    store_f32_at(rig.ptr, w + 2, pz)
+    store_f32_at(rig.ptr, w + 3, radius)
+    store_f32_at(rig.ptr, w + 4, r)
+    store_f32_at(rig.ptr, w + 5, g)
+    store_f32_at(rig.ptr, w + 6, b)
+    store_f32_at(rig.ptr, w + 7, intensity)
+    let cur = load_u32_at(rig.ptr, 11)
+    if idx + 1 > cur {
+        store_u32_at(rig.ptr, 11, idx + 1)
+    }
+}
+
+export fn light_update_shadow_matrix(rig: LightRig, focus_x: f64, focus_y: f64, focus_z: f64, extent: f64, depth_zo: i64) {
+    let dx = load_f32_at(rig.ptr, 0)
+    let dy = load_f32_at(rig.ptr, 1)
+    let dz = load_f32_at(rig.ptr, 2)
+    let dist = extent * 1.8
+    mat4_look_at(
+        focus_x + dx * dist, focus_y + dy * dist, focus_z + dz * dist,
+        focus_x, focus_y, focus_z,
+        0.0, 1.0, 0.0,
+        rig.tmp_view
+    )
+    if depth_zo != 0 {
+        mat4_ortho_zo(-extent, extent, -extent, extent, 0.5, dist * 2.5, rig.tmp_proj)
+    } else {
+        mat4_ortho_gl(-extent, extent, -extent, extent, 0.5, dist * 2.5, rig.tmp_proj)
+    }
+    mat4_mul(rig.tmp_proj, rig.tmp_view, rig.ptr + 20 * 4)
+}

@@ -1,0 +1,110 @@
+/// Native Apple Metal 3D PBR Renderer + Cocoa Viewport + HUD Overlay (`allow_ffi = true`).
+/// Consumes `ACD3 v2` binary command buffers zero-copy from `pkg/arca3d`.
+
+import {
+    InputState, input_set_key, input_set_mouse_btn, input_set_mouse_pos,
+    input_add_wheel, input_set_viewport, ByteSlice
+} from "arca3d"
+
+extern fn arca3d_native_available() -> i64
+extern fn arca3d_native_open(title: string, width: i64, height: i64, headless: i64) -> i64
+extern fn arca3d_native_width(h: i64) -> f64
+extern fn arca3d_native_height(h: i64) -> f64
+extern fn arca3d_native_is_open(h: i64) -> i64
+extern fn arca3d_native_close(h: i64)
+extern fn arca3d_native_poll_event(h: i64) -> i64
+extern fn arca3d_native_ev_code(h: i64) -> i64
+extern fn arca3d_native_ev_x(h: i64) -> f64
+extern fn arca3d_native_ev_y(h: i64) -> f64
+extern fn arca3d_native_hud_clear(h: i64)
+extern fn arca3d_native_hud_rect(h: i64, x: f64, y: f64, w: f64, hh: f64, radius: f64, fill_rgba: i64, border_rgba: i64)
+extern fn arca3d_native_hud_text(h: i64, text: string, x: f64, y: f64, size: f64, rgba: i64)
+extern fn arca3d_native_render_cmdbuf(h: i64, cmd_ptr: i64) -> i64
+extern fn arca3d_native_save_png(h: i64, path: string) -> i64
+extern fn arca3d_native_time_sec() -> f64
+extern fn arca3d_native_write_file_bytes(path: string, ptr: i64, len: i64) -> i64
+
+// Event kinds returned by arca3d_native_poll_event
+export fn ev_none() -> i64 { return 0 }
+export fn ev_close() -> i64 { return 1 }
+export fn ev_key_down() -> i64 { return 2 }
+export fn ev_key_up() -> i64 { return 3 }
+export fn ev_mouse_move() -> i64 { return 4 }
+export fn ev_mouse_down() -> i64 { return 5 }
+export fn ev_mouse_up() -> i64 { return 6 }
+export fn ev_scroll() -> i64 { return 7 }
+export fn ev_resize() -> i64 { return 8 }
+
+export struct NativeViewport {
+    handle: i64
+}
+
+export fn native_metal_available() -> bool {
+    return arca3d_native_available() != 0
+}
+
+export fn viewport_open(title: string, width: i64, height: i64, headless: bool) -> NativeViewport {
+    return NativeViewport { handle: arca3d_native_open(title, width, height, if headless { 1 } else { 0 }) }
+}
+
+export fn viewport_is_open(vp: NativeViewport) -> bool {
+    return vp.handle > 0 && arca3d_native_is_open(vp.handle) != 0
+}
+
+export fn viewport_width(vp: NativeViewport) -> f64 { return arca3d_native_width(vp.handle) }
+export fn viewport_height(vp: NativeViewport) -> f64 { return arca3d_native_height(vp.handle) }
+export fn viewport_close(vp: NativeViewport) { arca3d_native_close(vp.handle) }
+export fn viewport_time_sec() -> f64 { return arca3d_native_time_sec() }
+
+/// Drain all OS events into `InputState`. Returns `false` if window close was requested.
+export fn viewport_poll_input(vp: NativeViewport, inp: InputState) -> bool {
+    let mut keep_open = viewport_is_open(vp)
+    let mut guard = 0
+    while guard < 128 {
+        let ev = arca3d_native_poll_event(vp.handle)
+        if ev == 0 { return keep_open }
+        if ev == 1 {
+            keep_open = false
+        } else if ev == 2 {
+            input_set_key(inp, arca3d_native_ev_code(vp.handle), 1)
+        } else if ev == 3 {
+            input_set_key(inp, arca3d_native_ev_code(vp.handle), 0)
+        } else if ev == 4 {
+            input_set_mouse_pos(inp, arca3d_native_ev_x(vp.handle), arca3d_native_ev_y(vp.handle))
+        } else if ev == 5 {
+            input_set_mouse_pos(inp, arca3d_native_ev_x(vp.handle), arca3d_native_ev_y(vp.handle))
+            input_set_mouse_btn(inp, arca3d_native_ev_code(vp.handle), 1)
+        } else if ev == 6 {
+            input_set_mouse_pos(inp, arca3d_native_ev_x(vp.handle), arca3d_native_ev_y(vp.handle))
+            input_set_mouse_btn(inp, arca3d_native_ev_code(vp.handle), 0)
+        } else if ev == 7 {
+            input_add_wheel(inp, arca3d_native_ev_x(vp.handle), arca3d_native_ev_y(vp.handle))
+        } else if ev == 8 {
+            input_set_viewport(inp, arca3d_native_ev_x(vp.handle), arca3d_native_ev_y(vp.handle))
+        }
+        guard = guard + 1
+    }
+    return keep_open
+}
+
+export fn viewport_hud_clear(vp: NativeViewport) { arca3d_native_hud_clear(vp.handle) }
+
+export fn viewport_hud_rect(vp: NativeViewport, x: f64, y: f64, w: f64, h: f64, radius: f64, fill_rgba: i64, border_rgba: i64) {
+    arca3d_native_hud_rect(vp.handle, x, y, w, h, radius, fill_rgba, border_rgba)
+}
+
+export fn viewport_hud_text(vp: NativeViewport, text: string, x: f64, y: f64, size: f64, rgba: i64) {
+    arca3d_native_hud_text(vp.handle, text, x, y, size, rgba)
+}
+
+export fn viewport_render_cmdbuf(vp: NativeViewport, cmd_ptr: i64) -> bool {
+    return arca3d_native_render_cmdbuf(vp.handle, cmd_ptr) != 0
+}
+
+export fn viewport_save_png(vp: NativeViewport, path: string) -> bool {
+    return arca3d_native_save_png(vp.handle, path) != 0
+}
+
+export fn viewport_write_bytes(path: string, data: ByteSlice) -> bool {
+    return arca3d_native_write_file_bytes(path, data.ptr, data.len) != 0
+}

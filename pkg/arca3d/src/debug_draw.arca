@@ -1,0 +1,99 @@
+/// Zero-GC 3D Line & Gizmo Batcher (`caps = []`).
+/// Vertex layout: 16 bytes/vertex (`f32 x, f32 y, f32 z, u32 rgba`).
+/// Used for CAD coordinate axes, selection bounding boxes, XYZ transform gizmos, and physics debug.
+
+import { mem_alloc, store_f32_at, store_u32_at, store_i32_at, load_i32_at } from "./mem"
+import { pi } from "./math3d"
+
+export struct LineBatch {
+    ptr: i64,      // vertex buffer (max_verts * 16 bytes)
+    meta_ptr: i64, // i32[2]: [vert_count, max_verts]
+    max_verts: i64
+}
+
+export fn lines_create(max_segments: i64) -> LineBatch {
+    let mv = (if max_segments < 256 { 256 } else { max_segments }) * 2
+    let p = mem_alloc(mv * 16)
+    let meta = mem_alloc(16)
+    store_i32_at(meta, 0, 0)
+    store_i32_at(meta, 1, mv)
+    return LineBatch { ptr: p, meta_ptr: meta, max_verts: mv }
+}
+
+export fn lines_clear(lb: LineBatch) {
+    store_i32_at(lb.meta_ptr, 0, 0)
+}
+
+export fn lines_vert_count(lb: LineBatch) -> i64 {
+    return load_i32_at(lb.meta_ptr, 0)
+}
+
+export fn lines_push(lb: LineBatch, x0: f64, y0: f64, z0: f64, x1: f64, y1: f64, z1: f64, rgba: i64) {
+    let c = load_i32_at(lb.meta_ptr, 0)
+    if c + 2 > lb.max_verts { return }
+    let w0 = c * 4
+    store_f32_at(lb.ptr, w0 + 0, x0)
+    store_f32_at(lb.ptr, w0 + 1, y0)
+    store_f32_at(lb.ptr, w0 + 2, z0)
+    store_u32_at(lb.ptr, w0 + 3, rgba)
+    let w1 = (c + 1) * 4
+    store_f32_at(lb.ptr, w1 + 0, x1)
+    store_f32_at(lb.ptr, w1 + 1, y1)
+    store_f32_at(lb.ptr, w1 + 2, z1)
+    store_u32_at(lb.ptr, w1 + 3, rgba)
+    store_i32_at(lb.meta_ptr, 0, c + 2)
+}
+
+/// Push a 3D XYZ axis gizmo (X=Red, Y=Green, Z=Blue) centered at `(cx, cy, cz)`.
+export fn lines_push_gizmo(lb: LineBatch, cx: f64, cy: f64, cz: f64, size: f64) {
+    lines_push(lb, cx, cy, cz, cx + size, cy, cz, 0xFF4555FF)
+    lines_push(lb, cx, cy, cz, cx, cy + size, cz, 0x38E07BFF)
+    lines_push(lb, cx, cy, cz, cx, cy, cz + size, 0x38A8FFFF)
+}
+
+/// Push an axis-aligned wireframe bounding box.
+export fn lines_push_aabb(lb: LineBatch, cx: f64, cy: f64, cz: f64, hx: f64, hy: f64, hz: f64, rgba: i64) {
+    let x0 = cx - hx
+    let x1 = cx + hx
+    let y0 = cy - hy
+    let y1 = cy + hy
+    let z0 = cz - hz
+    let z1 = cz + hz
+    // Bottom loop
+    lines_push(lb, x0, y0, z0, x1, y0, z0, rgba)
+    lines_push(lb, x1, y0, z0, x1, y0, z1, rgba)
+    lines_push(lb, x1, y0, z1, x0, y0, z1, rgba)
+    lines_push(lb, x0, y0, z1, x0, y0, z0, rgba)
+    // Top loop
+    lines_push(lb, x0, y1, z0, x1, y1, z0, rgba)
+    lines_push(lb, x1, y1, z0, x1, y1, z1, rgba)
+    lines_push(lb, x1, y1, z1, x0, y1, z1, rgba)
+    lines_push(lb, x0, y1, z1, x0, y1, z0, rgba)
+    // Vertical edges
+    lines_push(lb, x0, y0, z0, x0, y1, z0, rgba)
+    lines_push(lb, x1, y0, z0, x1, y1, z0, rgba)
+    lines_push(lb, x1, y0, z1, x1, y1, z1, rgba)
+    lines_push(lb, x0, y0, z1, x0, y1, z1, rgba)
+}
+
+/// Push 3 orthogonal wireframe circles approximating a sphere collider.
+export fn lines_push_sphere(lb: LineBatch, cx: f64, cy: f64, cz: f64, radius: f64, segs: i64, rgba: i64) {
+    let s = if segs < 8 { 8 } else { segs }
+    let tau = pi() * 2.0
+    let mut i = 0
+    while i < s {
+        let a0 = (to_f64(i) / to_f64(s)) * tau
+        let a1 = (to_f64(i + 1) / to_f64(s)) * tau
+        let c0 = f_cos(a0) * radius
+        let s0 = f_sin(a0) * radius
+        let c1 = f_cos(a1) * radius
+        let s1 = f_sin(a1) * radius
+        // XZ ring
+        lines_push(lb, cx + c0, cy, cz + s0, cx + c1, cy, cz + s1, rgba)
+        // XY ring
+        lines_push(lb, cx + c0, cy + s0, cz, cx + c1, cy + s1, cz, rgba)
+        // YZ ring
+        lines_push(lb, cx, cy + s0, cz + c0, cx, cy + s1, cz + c1, rgba)
+        i = i + 1
+    }
+}

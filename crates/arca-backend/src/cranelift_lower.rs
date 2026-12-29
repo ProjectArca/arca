@@ -125,6 +125,8 @@ pub(crate) fn lower_air_function(
                             | "f_sin"
                             | "f_cos"
                             | "f_tan"
+                            | "f_asin"
+                            | "f_acos"
                             | "f_sqrt"
                             | "f_floor"
                             | "f_ceil"
@@ -137,6 +139,8 @@ pub(crate) fn lower_air_function(
                             | "f_min"
                             | "f_max"
                             | "f_clamp"
+                            | "arca_mem_load_f32"
+                            | "arca_mem_load_f64"
                     ) || matches!(lctx.fn_ret_types.get(fn_name), Some(Type::Primitive(PrimitiveType::F64)))
                         || matches!(
                             lctx.extern_sigs.get(fn_name).and_then(|(_, r)| r.as_ref()),
@@ -874,7 +878,7 @@ fn lower_intrinsic_call(
             }
             return Ok(true);
         }
-        "f_sin" | "f_cos" | "f_tan" | "f_sqrt" | "f_floor" | "f_ceil" | "f_round" | "f_abs" | "f_exp" | "f_log" => {
+        "f_sin" | "f_cos" | "f_tan" | "f_asin" | "f_acos" | "f_sqrt" | "f_floor" | "f_ceil" | "f_round" | "f_abs" | "f_exp" | "f_log" => {
             if let (Some(t), Some(arg)) = (target, args.first()) {
                 let (v, vt) = lctx.lower_val(builder, arg)?;
                 let x = lctx.coerce(builder, v, vt, types::F64);
@@ -890,6 +894,158 @@ fn lower_intrinsic_call(
                 };
                 lctx.float_regs.insert(*t);
                 lctx.set_reg(builder, *t, res, types::F64);
+            }
+            return Ok(true);
+        }
+        "arca_alloc" => {
+            let (v, vt) = if let Some(a0) = args.first() { lctx.lower_val(builder, a0)? } else { (builder.ins().iconst(types::I64, 0), types::I64) };
+            let n = lctx.coerce(builder, v, vt, types::I64);
+            let res = lctx.call_c_import(builder, "arca_lin_alloc", &[types::I64], Some(types::I64), &[n])?.unwrap();
+            if let Some(t) = target { lctx.set_reg(builder, *t, res, types::I64); }
+            return Ok(true);
+        }
+        "arca_arena_mark" => {
+            let res = lctx.call_c_import(builder, "arca_lin_mark", &[], Some(types::I64), &[])?.unwrap();
+            if let Some(t) = target { lctx.set_reg(builder, *t, res, types::I64); }
+            return Ok(true);
+        }
+        "arca_mem_heap_ptr" => {
+            let res = lctx.call_c_import(builder, "arca_lin_heap_ptr", &[], Some(types::I64), &[])?.unwrap();
+            if let Some(t) = target { lctx.set_reg(builder, *t, res, types::I64); }
+            return Ok(true);
+        }
+        "arca_arena_reset" if !lctx.extern_sigs.contains_key("arca_arena_reset") => {
+            if let Some(a0) = args.first() {
+                let (v, vt) = lctx.lower_val(builder, a0)?;
+                let m = lctx.coerce(builder, v, vt, types::I64);
+                lctx.call_c_import(builder, "arca_lin_reset", &[types::I64], None, &[m])?;
+            }
+            return Ok(true);
+        }
+        "arca_mem_zero" => {
+            if let (Some(a0), Some(a1)) = (args.first(), args.get(1)) {
+                let (v0, t0) = lctx.lower_val(builder, a0)?;
+                let (v1, t1) = lctx.lower_val(builder, a1)?;
+                let p = lctx.coerce(builder, v0, t0, types::I64);
+                let n = lctx.coerce(builder, v1, t1, types::I64);
+                lctx.call_c_import(builder, "arca_mem_zero", &[types::I64, types::I64], None, &[p, n])?;
+            }
+            return Ok(true);
+        }
+        "arca_mem_copy" => {
+            if let (Some(a0), Some(a1), Some(a2)) = (args.first(), args.get(1), args.get(2)) {
+                let (v0, t0) = lctx.lower_val(builder, a0)?;
+                let (v1, t1) = lctx.lower_val(builder, a1)?;
+                let (v2, t2) = lctx.lower_val(builder, a2)?;
+                let d = lctx.coerce(builder, v0, t0, types::I64);
+                let s = lctx.coerce(builder, v1, t1, types::I64);
+                let n = lctx.coerce(builder, v2, t2, types::I64);
+                lctx.call_c_import(builder, "arca_mem_copy", &[types::I64, types::I64, types::I64], None, &[d, s, n])?;
+            }
+            return Ok(true);
+        }
+        "arca_mem_store_f32" => {
+            if let (Some(a0), Some(a1)) = (args.first(), args.get(1)) {
+                let (v0, t0) = lctx.lower_val(builder, a0)?;
+                let (v1, t1) = lctx.lower_val(builder, a1)?;
+                let addr = lctx.coerce(builder, v0, t0, lctx.ptr_ty);
+                let fv = lctx.coerce(builder, v1, t1, types::F64);
+                let f32v = builder.ins().fdemote(types::F32, fv);
+                builder.ins().store(MemFlagsData::new(), f32v, addr, 0);
+            }
+            return Ok(true);
+        }
+        "arca_mem_load_f32" => {
+            if let (Some(t), Some(a0)) = (target, args.first()) {
+                let (v0, t0) = lctx.lower_val(builder, a0)?;
+                let addr = lctx.coerce(builder, v0, t0, lctx.ptr_ty);
+                let f32v = builder.ins().load(types::F32, MemFlagsData::new(), addr, 0);
+                let res = builder.ins().fpromote(types::F64, f32v);
+                lctx.float_regs.insert(*t);
+                lctx.set_reg(builder, *t, res, types::F64);
+            }
+            return Ok(true);
+        }
+        "arca_mem_store_f64" => {
+            if let (Some(a0), Some(a1)) = (args.first(), args.get(1)) {
+                let (v0, t0) = lctx.lower_val(builder, a0)?;
+                let (v1, t1) = lctx.lower_val(builder, a1)?;
+                let addr = lctx.coerce(builder, v0, t0, lctx.ptr_ty);
+                let fv = lctx.coerce(builder, v1, t1, types::F64);
+                builder.ins().store(MemFlagsData::new(), fv, addr, 0);
+            }
+            return Ok(true);
+        }
+        "arca_mem_load_f64" => {
+            if let (Some(t), Some(a0)) = (target, args.first()) {
+                let (v0, t0) = lctx.lower_val(builder, a0)?;
+                let addr = lctx.coerce(builder, v0, t0, lctx.ptr_ty);
+                let res = builder.ins().load(types::F64, MemFlagsData::new(), addr, 0);
+                lctx.float_regs.insert(*t);
+                lctx.set_reg(builder, *t, res, types::F64);
+            }
+            return Ok(true);
+        }
+        "arca_mem_store_i32" | "arca_mem_store_u32" => {
+            if let (Some(a0), Some(a1)) = (args.first(), args.get(1)) {
+                let (v0, t0) = lctx.lower_val(builder, a0)?;
+                let (v1, t1) = lctx.lower_val(builder, a1)?;
+                let addr = lctx.coerce(builder, v0, t0, lctx.ptr_ty);
+                let iv = lctx.coerce(builder, v1, t1, types::I64);
+                let i32v = builder.ins().ireduce(types::I32, iv);
+                builder.ins().store(MemFlagsData::new(), i32v, addr, 0);
+            }
+            return Ok(true);
+        }
+        "arca_mem_load_i32" => {
+            if let (Some(t), Some(a0)) = (target, args.first()) {
+                let (v0, t0) = lctx.lower_val(builder, a0)?;
+                let addr = lctx.coerce(builder, v0, t0, lctx.ptr_ty);
+                let i32v = builder.ins().load(types::I32, MemFlagsData::new(), addr, 0);
+                let res = builder.ins().sextend(types::I64, i32v);
+                lctx.set_reg(builder, *t, res, types::I64);
+            }
+            return Ok(true);
+        }
+        "arca_mem_load_u32" => {
+            if let (Some(t), Some(a0)) = (target, args.first()) {
+                let (v0, t0) = lctx.lower_val(builder, a0)?;
+                let addr = lctx.coerce(builder, v0, t0, lctx.ptr_ty);
+                let i32v = builder.ins().load(types::I32, MemFlagsData::new(), addr, 0);
+                let res = builder.ins().uextend(types::I64, i32v);
+                lctx.set_reg(builder, *t, res, types::I64);
+            }
+            return Ok(true);
+        }
+        "arca_mem_store_u8" => {
+            if let (Some(a0), Some(a1)) = (args.first(), args.get(1)) {
+                let (v0, t0) = lctx.lower_val(builder, a0)?;
+                let (v1, t1) = lctx.lower_val(builder, a1)?;
+                let addr = lctx.coerce(builder, v0, t0, lctx.ptr_ty);
+                let iv = lctx.coerce(builder, v1, t1, types::I64);
+                let u8v = builder.ins().ireduce(types::I8, iv);
+                builder.ins().store(MemFlagsData::new(), u8v, addr, 0);
+            }
+            return Ok(true);
+        }
+        "arca_mem_load_u8" => {
+            if let (Some(t), Some(a0)) = (target, args.first()) {
+                let (v0, t0) = lctx.lower_val(builder, a0)?;
+                let addr = lctx.coerce(builder, v0, t0, lctx.ptr_ty);
+                let u8v = builder.ins().load(types::I8, MemFlagsData::new(), addr, 0);
+                let res = builder.ins().uextend(types::I64, u8v);
+                lctx.set_reg(builder, *t, res, types::I64);
+            }
+            return Ok(true);
+        }
+        "arca_f32_bits" => {
+            if let (Some(t), Some(a0)) = (target, args.first()) {
+                let (v0, t0) = lctx.lower_val(builder, a0)?;
+                let fv = lctx.coerce(builder, v0, t0, types::F64);
+                let f32v = builder.ins().fdemote(types::F32, fv);
+                let bits = builder.ins().bitcast(types::I32, MemFlagsData::new(), f32v);
+                let res = builder.ins().uextend(types::I64, bits);
+                lctx.set_reg(builder, *t, res, types::I64);
             }
             return Ok(true);
         }

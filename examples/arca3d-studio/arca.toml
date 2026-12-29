@@ -1,0 +1,12 @@
+[package]
+name = "arca3d-studio"
+version = "0.2.0"
+arca = "0.2.0"
+edition = "2026"
+caps = ["Ui", "Clock", "Fs", "Stdio", "Env"]
+test_caps = []
+allow_ffi = true
+
+[dependencies]
+arca3d = { source = "arca" }
+arca3d_native = { source = "arca", caps = ["Ui", "Clock", "Fs", "Stdio"], allow_ffi = true }

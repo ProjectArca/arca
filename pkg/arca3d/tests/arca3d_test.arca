@@ -1,0 +1,171 @@
+/// Comprehensive unit & zero-leak stress test suite for `pkg/arca3d` (`caps = []`).
+/// Runs identically on Native (C99 / Cranelift) verifying math3d, ECS, physics,
+/// precision f64 CSG/SDF Surface Nets meshing, OBJ/STL/GLB codecs, and ACD3 v2.
+
+import { to_string } from "std/string"
+import {
+    heap_bytes, mem_alloc, load_u32_at, load_f32_at, load_u8_at, load_ptr_at,
+    Vec3, Quat, Ray, Aabb, v3, v3_len, v3_sub,
+    quat_from_axis_angle, quat_slerp, quat_rotate_vec3,
+    mat4_perspective_zo, mat4_look_at, mat4_mul, mat4_invert, pi,
+    mesh_box, mesh_beveled_box, mesh_capsule, mesh_sphere,
+    world_create, entity_spawn, entity_despawn, entity_alive, entity_gen,
+    entity_set_pos, entity_set_parent, entity_world_pos, world_update_transforms, world_raycast_pick,
+    camera_create, camera_set_orbit, camera_update, camera_screen_ray,
+    physics_create, physics_add_sphere, physics_add_box, physics_set_velocity,
+    physics_step, physics_get_pos, body_dynamic, body_static, ray_vs_triangle, ray_vs_aabb,
+    sdf_tree_create, sdf_round_box, sdf_cylinder_z, sdf_smooth_subtract, sdf_eval, sdf_normal, sdf_to_mesh, mesh_precision_housing,
+    export_mesh_stl_binary, import_mesh_stl_binary, export_mesh_obj_bytes, export_mesh_glb,
+    engine3d_create, engine3d_register_mesh, engine3d_step_and_emit, engine3d_last_visible,
+    material_add, mat_flag_receive_shadow, cmd2_magic, cmd2_version
+} from "../src/lib"
+
+fn assert_true(cond: bool, msg: string) -> i64 {
+    if !cond {
+        println("FAIL: " + msg)
+        return 1
+    }
+    return 0
+}
+
+fn near(a: f64, b: f64, eps: f64) -> bool {
+    return f_abs(a - b) <= eps
+}
+
+fn main() -> i32 {
+    let mut fails = 0
+
+    // 1. Math3D: Quaternion rotation, slerp, and Mat4 inverse roundtrip
+    let q90 = quat_from_axis_angle(0.0, 1.0, 0.0, pi() * 0.5)
+    let r = quat_rotate_vec3(q90, v3(1.0, 0.0, 0.0))
+    fails = fails + assert_true(near(r.x, 0.0, 0.0001) && near(r.y, 0.0, 0.0001) && near(r.z, -1.0, 0.0001), "quat 90deg Y rotate")
+
+    let qhalf = quat_slerp(quat_from_axis_angle(0.0, 1.0, 0.0, 0.0), q90, 0.5)
+    let r45 = quat_rotate_vec3(qhalf, v3(1.0, 0.0, 0.0))
+    fails = fails + assert_true(near(r45.x, 0.7071067, 0.001) && near(r45.z, -0.7071067, 0.001), "quat slerp 45deg")
+
+    let mp = mem_alloc(64)
+    let mv = mem_alloc(64)
+    let mvp = mem_alloc(64)
+    let minv = mem_alloc(64)
+    let mid = mem_alloc(64)
+    mat4_perspective_zo(0.85, 16.0 / 9.0, 0.1, 200.0, mp)
+    mat4_look_at(5.0, 4.0, 8.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, mv)
+    mat4_mul(mp, mv, mvp)
+    let inv_ok = mat4_invert(mvp, minv)
+    fails = fails + assert_true(inv_ok, "mat4_invert succeeded")
+    mat4_mul(mvp, minv, mid)
+    fails = fails + assert_true(near(load_f32_at(mid, 0), 1.0, 0.001) && near(load_f32_at(mid, 5), 1.0, 0.001) && near(load_f32_at(mid, 10), 1.0, 0.001) && near(load_f32_at(mid, 15), 1.0, 0.001), "mat4 * inv == I")
+
+    // 2. ECS: generational spawn/despawn, parent-child hierarchy, raycast picking
+    let w = world_create(64)
+    let parent_e = entity_spawn(w, 1, 0, 1.0)
+    let child_e = entity_spawn(w, 1, 0, 0.5)
+    entity_set_pos(w, parent_e, 10.0, 2.0, 0.0)
+    entity_set_pos(w, child_e, 3.0, 0.0, 0.0)
+    entity_set_parent(w, child_e, parent_e)
+    world_update_transforms(w)
+    let cw = entity_world_pos(w, child_e)
+    fails = fails + assert_true(near(cw.x, 13.0, 0.001) && near(cw.y, 2.0, 0.001), "ECS parent-child world pos")
+
+    let pick = world_raycast_pick(w, Ray { ox: 13.0, oy: 2.0, oz: 5.0, dx: 0.0, dy: 0.0, dz: -1.0 })
+    fails = fails + assert_true(pick.hit && pick.entity == child_e, "ECS raycast pick child")
+
+    let gen0 = entity_gen(w, child_e)
+    entity_despawn(w, child_e)
+    fails = fails + assert_true(!entity_alive(w, child_e) && entity_gen(w, child_e) == gen0 + 1, "ECS generational despawn")
+    let reused = entity_spawn(w, 1, 0, 0.5)
+    fails = fails + assert_true(reused == child_e && entity_alive(w, reused), "ECS free-list reuse")
+
+    // 3. Physics: gravity drop + floor bounce + sphere-sphere collision + ray-triangle
+    let pw = physics_create(32)
+    let b1 = physics_add_sphere(pw, -1, body_dynamic(), 0.0, 3.0, 0.0, 0.5, 1.0, 0.8, 0.2)
+    let mut step = 0
+    while step < 90 {
+        physics_step(pw, w, 1.0 / 60.0)
+        step = step + 1
+    }
+    let bp = physics_get_pos(pw, b1)
+    fails = fails + assert_true(bp.y >= 0.49 && bp.y < 3.0, "Physics gravity & floor contact")
+
+    let rt = ray_vs_triangle(
+        Ray { ox: 0.25, oy: 0.25, oz: 2.0, dx: 0.0, dy: 0.0, dz: -1.0 },
+        v3(0.0, 0.0, 0.0), v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0)
+    )
+    fails = fails + assert_true(near(rt, 2.0, 0.0001), "Moller-Trumbore ray-triangle")
+
+    let ra = ray_vs_aabb(
+        Ray { ox: 0.0, oy: 0.0, oz: 5.0, dx: 0.0, dy: 0.0, dz: -1.0 },
+        Aabb { min_x: -1.0, min_y: -1.0, min_z: -1.0, max_x: 1.0, max_y: 1.0, max_z: 1.0 }
+    )
+    fails = fails + assert_true(near(ra, 4.0, 0.0001), "Ray-AABB slab hit")
+
+    // 4. Precision f64 CSG/SDF & Surface Nets watertight meshing
+    let st = sdf_tree_create(16)
+    let box_n = sdf_round_box(st, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.15)
+    let bore_n = sdf_cylinder_z(st, 0.0, 0.0, 0.0, 0.45, 2.0)
+    let part = sdf_smooth_subtract(st, box_n, bore_n, 0.06)
+    // Center (0,0,0) is inside the cut bore -> positive (outside solid)
+    fails = fails + assert_true(sdf_eval(st, part, 0.0, 0.0, 0.0) > 0.35, "CSG bore hollow at center")
+    // Wall (0.75, 0, 0) is inside the solid -> negative
+    fails = fails + assert_true(sdf_eval(st, part, 0.75, 0.0, 0.0) < -0.1, "CSG solid wall negative")
+
+    let housing = mesh_precision_housing(10, 22)
+    fails = fails + assert_true(housing.vert_count > 400 && housing.idx_count > 1200, "Surface Nets housing mesh generated")
+    // Verify unit-length finite normals on sample vertices
+    let nx0 = load_f32_at(housing.vert_ptr, 3)
+    let ny0 = load_f32_at(housing.vert_ptr, 4)
+    let nz0 = load_f32_at(housing.vert_ptr, 5)
+    let nl0 = f_sqrt(nx0 * nx0 + ny0 * ny0 + nz0 * nz0)
+    fails = fails + assert_true(near(nl0, 1.0, 0.02), "Surface Nets unit analytical normal")
+
+    // 5. Codecs: Binary STL roundtrip, OBJ export, glTF 2.0 GLB export
+    let bevel_m = mesh_beveled_box(11, 1.5, 1.0, 1.2, 0.18, 4)
+    let cap_m = mesh_capsule(12, 0.4, 1.0, 6, 12)
+    fails = fails + assert_true(bevel_m.idx_count > 0 && cap_m.idx_count > 0, "Beveled box & capsule procedural meshes")
+
+    let stl_bytes = export_mesh_stl_binary(bevel_m)
+    fails = fails + assert_true(stl_bytes.len == 84 + (bevel_m.idx_count / 3) * 50, "Binary STL exact byte size")
+    let stl_re = import_mesh_stl_binary(99, stl_bytes)
+    fails = fails + assert_true(stl_re.idx_count == bevel_m.idx_count, "Binary STL import roundtrip")
+
+    let obj_bytes = export_mesh_obj_bytes(bevel_m)
+    fails = fails + assert_true(obj_bytes.len > 500 && load_u8_at(obj_bytes.ptr, 0) == 35, "OBJ header & payload")
+
+    let glb_bytes = export_mesh_glb(housing, 0.78, 0.82, 0.88, 0.85, 0.28)
+    fails = fails + assert_true(
+        glb_bytes.len > 256
+        && load_u8_at(glb_bytes.ptr, 0) == 103
+        && load_u8_at(glb_bytes.ptr, 1) == 108
+        && load_u8_at(glb_bytes.ptr, 2) == 84
+        && load_u8_at(glb_bytes.ptr, 3) == 70,
+        "GLB glTF 2.0 magic header"
+    )
+
+    // 6. Engine3D + ACD3 v2 command buffer + 500-frame zero-leak stress test
+    let eng = engine3d_create(128, 32, 1280.0, 720.0, 1)
+    let m_metal = material_add(eng.materials, 0.85, 0.88, 0.92, 1.0, 0.9, 0.2, 1.0, 0.0, 0.0, 0.0, 0.0, mat_flag_receive_shadow())
+    let _mid = engine3d_register_mesh(eng, housing)
+    let e_hero = entity_spawn(eng.world, housing.id, m_metal, housing.bound_radius)
+    entity_set_pos(eng.world, e_hero, 0.0, 1.2, 0.0)
+
+    let cmd0 = engine3d_step_and_emit(eng, 1.0 / 60.0)
+    fails = fails + assert_true(load_u32_at(cmd0, 0) == cmd2_magic() && load_u32_at(cmd0, 1) == cmd2_version(), "ACD3 v2 magic & version")
+    fails = fails + assert_true(engine3d_last_visible(eng) == 1, "Engine3D visible instance count")
+
+    let heap_before = heap_bytes()
+    let mut f = 0
+    while f < 500 {
+        let _c = engine3d_step_and_emit(eng, 1.0 / 60.0)
+        f = f + 1
+    }
+    let heap_after = heap_bytes()
+    fails = fails + assert_true(heap_after == heap_before, "Engine3D 500-frame zero heap leak")
+
+    if fails == 0 {
+        println("ARCA3D ALL TESTS PASSED (verts=" + to_string(housing.vert_count) + ", glb_bytes=" + to_string(glb_bytes.len) + ", leak=0)")
+        return 0
+    }
+    println("ARCA3D TESTS FAILED: " + to_string(fails))
+    return 1
+}

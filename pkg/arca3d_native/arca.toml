@@ -1,0 +1,18 @@
+[package]
+name = "arca3d_native"
+version = "0.2.0"
+arca = "0.2.0"
+edition = "2026"
+caps = ["Ui", "Clock", "Fs", "Stdio"]
+test_caps = []
+allow_ffi = true
+
+[dependencies]
+arca3d = { source = "arca" }
+
+[c_sources]
+files_macos = ["csrc/arca3d_metal.m"]
+flags_macos = ["-fobjc-arc", "-O3", "-framework", "Cocoa", "-framework", "Metal", "-framework", "QuartzCore", "-framework", "CoreText", "-framework", "CoreGraphics", "-framework", "ImageIO"]
+files_linux = ["csrc/arca3d_stub.c"]
+flags_linux = ["-O3"]
+files_windows = ["csrc/arca3d_stub.c"]

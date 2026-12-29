@@ -1,0 +1,26 @@
+/// Pure sans-I/O, zero-GC 3D & Game Engine + Precision CSG/SDF Modeling Core (`caps = []`).
+/// Runs identically on Native Desktop (C99 / Cranelift -> Apple Metal) and WebAssembly (WebGL2 / Three.js).
+///
+/// Modules:
+/// - `mem`, `math3d`, `geometry`: linear-memory buffers, `f64` Vec3/Quat/Mat4/Ray, procedural meshes
+/// - `ecs`, `camera`, `material`, `physics`, `input`, `debug_draw`: full 3D & game engine core
+/// - `precision`: `f64` analytical CSG/SDF solid modeling + Surface Nets watertight mesher
+/// - `codec`: pure-Arca Wavefront `.OBJ`, binary `.STL`, and glTF 2.0 `.GLB` exporters + `.STL` importer
+/// - `cmdbuf` (`ACD3 v1`, WASM) & `cmdbuf_v2` (`ACD3 v2`, 64-bit Dual-Target PBR + Shadows + Lines)
+/// - `engine` (`Engine3D` facade) & `scene` (v1 instanced demo scene)
+
+export * from "./mem"
+export * from "./math3d"
+export * from "./geometry"
+export * from "./cmdbuf"
+export * from "./scene"
+export * from "./input"
+export * from "./camera"
+export * from "./material"
+export * from "./ecs"
+export * from "./physics"
+export * from "./debug_draw"
+export * from "./precision"
+export * from "./codec"
+export * from "./cmdbuf_v2"
+export * from "./engine"

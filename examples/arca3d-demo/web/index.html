@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Arca3D — Lightweight WASM 3D Engine</title>
+<style>
+  :root {
+    --bg: #080a10;
+    --panel: rgba(12, 16, 26, 0.72);
+    --border: rgba(140, 175, 255, 0.16);
+    --text: #eef3ff;
+    --muted: #8a99bb;
+    --accent: #38bdf8;
+    --accent2: #818cf8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+  canvas:active { cursor: grabbing; }
+  .hud {
+    position: fixed; top: 16px; left: 16px; width: 292px; padding: 14px 16px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+    user-select: none;
+  }
+  .title { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
+  .title h1 { font-size: 14px; font-weight: 650; letter-spacing: 0.02em; }
+  .badge { font-size: 10px; font-family: ui-monospace, SFMono-Regular, monospace; padding: 2px 7px; border-radius: 999px; background: rgba(56, 189, 248, 0.16); color: var(--accent); border: 1px solid rgba(56, 189, 248, 0.35); }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; margin-bottom: 12px; }
+  .stat { background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255,255,255,0.06); border-radius: 8px; padding: 6px 8px; }
+  .stat .k { color: var(--muted); font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.06em; }
+  .stat .v { font-size: 13px; font-weight: 600; color: var(--text); margin-top: 1px; }
+  .ctrl { margin-top: 9px; font-size: 11.5px; color: var(--muted); }
+  .ctrl-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+  .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
+  button {
+    font: inherit; font-size: 11.5px; font-weight: 550; padding: 7px 9px; border-radius: 8px;
+    border: 1px solid var(--border); background: rgba(255, 255, 255, 0.04); color: var(--text);
+    cursor: pointer; transition: background 0.15s, border-color 0.15s;
+  }
+  button:hover { background: rgba(56, 189, 248, 0.14); border-color: rgba(56, 189, 248, 0.4); }
+  button.active { background: rgba(56, 189, 248, 0.22); border-color: var(--accent); color: #fff; }
+  .wide { grid-column: 1 / -1; }
+  .hint { margin-top: 10px; font-size: 10.5px; color: var(--muted); text-align: center; }
+  #err { position: fixed; bottom: 16px; left: 16px; right: 16px; color: #ff8a8a; font-family: monospace; font-size: 12px; }
+</style>
+</head>
+<body>
+<canvas id="c-webgl"></canvas>
+<canvas id="c-three" style="display:none"></canvas>
+
+<aside class="hud">
+  <div class="title">
+    <h1>Arca3D Engine</h1>
+    <span class="badge" id="modeBadge">WebGL2</span>
+  </div>
+  <div class="grid">
+    <div class="stat"><div class="k">FPS</div><div class="v" id="sFps">--</div></div>
+    <div class="stat"><div class="k">WASM Tick</div><div class="v" id="sCpu">--</div></div>
+    <div class="stat"><div class="k">Visible / Total</div><div class="v" id="sInst">--</div></div>
+    <div class="stat"><div class="k">Draw Calls</div><div class="v" id="sDraws">--</div></div>
+    <div class="stat"><div class="k">Payload</div><div class="v" id="sSize">--</div></div>
+    <div class="stat"><div class="k">WASM Heap</div><div class="v" id="sHeap">--</div></div>
+  </div>
+  <div class="ctrl">
+    <div class="ctrl-row"><span>Instances</span><strong id="countLabel" style="color:#eef3ff">10,000</strong></div>
+    <input id="countSlider" type="range" min="1000" max="50000" step="1000" value="10000"/>
+  </div>
+  <div class="btns">
+    <button id="btnCull" class="active">Culling: ON</button>
+    <button id="btnPause">Pause (Idle)</button>
+    <button id="btnMode" class="wide">Switch to Three.js Bridge</button>
+  </div>
+  <div class="hint">Drag to orbit · Scroll to zoom</div>
+</aside>
+<div id="err"></div>
+
+<script src="./arca3d_demo.js"></script>
+<script src="./arca3d-player.js"></script>
+<script src="./arca3d-three-bridge.js"></script>
+<script>
+(async () => {
+  const MAX_INST = 50000;
+  const errEl = document.getElementById('err');
+  const cWebgl = document.getElementById('c-webgl');
+  const cThree = document.getElementById('c-three');
+  const modeBadge = document.getElementById('modeBadge');
+  const sFps = document.getElementById('sFps');
+  const sCpu = document.getElementById('sCpu');
+  const sInst = document.getElementById('sInst');
+  const sDraws = document.getElementById('sDraws');
+  const sSize = document.getElementById('sSize');
+  const sHeap = document.getElementById('sHeap');
+  const countSlider = document.getElementById('countSlider');
+  const countLabel = document.getElementById('countLabel');
+  const btnCull = document.getElementById('btnCull');
+  const btnPause = document.getElementById('btnPause');
+  const btnMode = document.getElementById('btnMode');
+
+  const [wasmResp, playerResp] = await Promise.all([
+    fetch('./arca3d_demo.wasm'),
+    fetch('./arca3d-player.js'),
+  ]);
+  const wasmBytes = new Uint8Array(await wasmResp.arrayBuffer());
+  const playerBytes = (await playerResp.arrayBuffer()).byteLength;
+  const totalKB = ((wasmBytes.byteLength + playerBytes) / 1024).toFixed(1);
+  sSize.textContent = totalKB + ' KB';
+
+  const wasm = await loadArcaWasm(wasmBytes);
+  const ex = wasm.exports;
+
+  const glPlayer = createArca3DPlayer(cWebgl, wasm, { maxDpr: 1.5 });
+  const initSz = glPlayer.resize();
+  const sceneHandle = ex.engine_init(MAX_INST, 10000, initSz.width, initSz.height);
+
+  let mode = 'webgl2';
+  let threeBridge = null;
+  let cullingOn = true;
+  let paused = false;
+
+  function activeCanvas() { return mode === 'webgl2' ? cWebgl : cThree; }
+  function onResize() {
+    const sz = mode === 'webgl2' ? glPlayer.resize() : threeBridge.resize();
+    ex.engine_resize(sceneHandle, sz.width, sz.height);
+  }
+  window.addEventListener('resize', onResize);
+
+  // Orbit + zoom pointer controls bound to both canvases
+  let dragging = false, lx = 0, ly = 0;
+  function bindControls(el) {
+    el.addEventListener('pointerdown', (e) => { dragging = true; lx = e.clientX; ly = e.clientY; el.setPointerCapture(e.pointerId); });
+    el.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      ex.engine_orbit(sceneHandle, e.clientX - lx, e.clientY - ly);
+      lx = e.clientX; ly = e.clientY;
+    });
+    el.addEventListener('pointerup', () => { dragging = false; });
+    el.addEventListener('wheel', (e) => { e.preventDefault(); ex.engine_zoom(sceneHandle, e.deltaY); }, { passive: false });
+  }
+  bindControls(cWebgl);
+  bindControls(cThree);
+
+  countSlider.addEventListener('input', () => {
+    const n = Number(countSlider.value);
+    countLabel.textContent = n.toLocaleString();
+    ex.engine_set_count(sceneHandle, n);
+  });
+  btnCull.addEventListener('click', () => {
+    cullingOn = !cullingOn;
+    btnCull.textContent = 'Culling: ' + (cullingOn ? 'ON' : 'OFF');
+    btnCull.classList.toggle('active', cullingOn);
+    ex.engine_set_culling(sceneHandle, cullingOn ? 1 : 0);
+  });
+  btnPause.addEventListener('click', () => {
+    paused = !paused;
+    btnPause.textContent = paused ? 'Resume' : 'Pause (Idle)';
+    btnPause.classList.toggle('active', paused);
+    ex.engine_set_paused(sceneHandle, paused ? 1 : 0);
+  });
+  btnMode.addEventListener('click', async () => {
+    if (mode === 'webgl2') {
+      if (!threeBridge) {
+        btnMode.textContent = 'Loading Three.js...';
+        try {
+          const THREE = await import('https://unpkg.com/three@0.170.0/build/three.module.js');
+          threeBridge = createArca3DThreeBridge(THREE, cThree, wasm, { maxInstances: MAX_INST });
+        } catch (e) {
+          errEl.textContent = 'Failed to load Three.js CDN (offline?): ' + e;
+          btnMode.textContent = 'Switch to Three.js Bridge';
+          return;
+        }
+      }
+      mode = 'three';
+      cWebgl.style.display = 'none';
+      cThree.style.display = 'block';
+      modeBadge.textContent = 'Three.js';
+      btnMode.textContent = 'Switch to Thin WebGL2';
+      onResize();
+      if (!threeBridge._uploaded) {
+        ex.engine_reupload_meshes(sceneHandle);
+        threeBridge._uploaded = true;
+      } else {
+        ex.engine_orbit(sceneHandle, 0, 0);
+      }
+    } else {
+      mode = 'webgl2';
+      cThree.style.display = 'none';
+      cWebgl.style.display = 'block';
+      modeBadge.textContent = 'WebGL2';
+      btnMode.textContent = 'Switch to Three.js Bridge';
+      onResize();
+    }
+  });
+
+  let lastNow = performance.now();
+  let lastT = 0;
+  let frames = 0, fpsAcc = 0, cpuAcc = 0;
+  function tick(now) {
+    const dt = Math.min((now - lastNow) * 0.001, 0.05);
+    lastNow = now;
+    lastT = now * 0.001;
+
+    const t0 = performance.now();
+    const cmdPtr = ex.engine_frame(sceneHandle, dt, lastT);
+    const t1 = performance.now();
+    const st = mode === 'webgl2' ? glPlayer.execute(cmdPtr) : threeBridge.execute(cmdPtr);
+
+    cpuAcc += (t1 - t0);
+    fpsAcc += dt;
+    frames++;
+    if (fpsAcc >= 0.35) {
+      sFps.textContent = Math.round(frames / fpsAcc).toString();
+      sCpu.textContent = (cpuAcc / frames).toFixed(2) + ' ms';
+      sInst.textContent = st.skippedFrame ? 'IDLE' : `${st.visibleInstances.toLocaleString()} / ${st.totalInstances.toLocaleString()}`;
+      sDraws.textContent = String(st.drawCalls);
+      sHeap.textContent = (Number(ex.engine_heap_bytes()) / (1024 * 1024)).toFixed(2) + ' MB';
+      frames = 0; fpsAcc = 0; cpuAcc = 0;
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})().catch(e => {
+  document.getElementById('err').textContent = 'Arca3D error: ' + e;
+  console.error(e);
+});
+</script>
+</body>
+</html>

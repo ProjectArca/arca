@@ -1,0 +1,165 @@
+/// Arca3D v2 Binary Command Buffer Protocol (`ACD3` v2, 64-bit pointer safe, `caps = []`).
+/// Works identically zero-copy on 64-bit Native (Metal/Vulkan) and 32-bit WASM (WebGL2/WebGPU).
+///
+/// Header (8 u32 words = 32 bytes):
+///   [0] magic = 0x33444341 ("ACD3")
+///   [1] version = 2
+///   [2] cmd_count
+///   [3] total_bytes
+///   [4] total_entities
+///   [5] visible_instances
+///   [6] flags (bit 0 = redraw, bit 1 = meshes_uploaded, bit 2 = depth_zo)
+///   [7] reserved
+///
+/// All buffer pointers are encoded as 64-bit `(lo32, hi32)` pairs via `store_ptr_at`.
+
+import { store_u32_at, store_f32_at, load_f32_at, store_ptr_at } from "./mem"
+
+export fn cmd2_magic() -> i64 { return 0x33444341 }
+export fn cmd2_version() -> i64 { return 2 }
+
+export fn op2_clear() -> i64 { return 1 }
+export fn op2_set_camera() -> i64 { return 2 }
+export fn op2_set_lights() -> i64 { return 3 }
+export fn op2_upload_mesh() -> i64 { return 4 }
+export fn op2_upload_materials() -> i64 { return 6 }
+export fn op2_draw_instanced_pbr() -> i64 { return 7 }
+export fn op2_draw_lines() -> i64 { return 8 }
+
+// Draw flags for OP_DRAW_INSTANCED_PBR
+export fn draw_flag_cast_shadow() -> i64 { return 1 }
+export fn draw_flag_wireframe() -> i64 { return 2 }
+
+export struct Cmd2Writer {
+    base: i64,
+    cursor: i64,
+    cmd_count: i64,
+    dirty_flags: i64
+}
+
+export fn cmd2_begin(base: i64) -> Cmd2Writer {
+    return Cmd2Writer { base: base, cursor: 8, cmd_count: 0, dirty_flags: 0 }
+}
+
+/// OP_CLEAR (5 words): [op, r, g, b, a]
+export fn cmd2_clear(w: Cmd2Writer, r: f64, g: f64, b: f64, a: f64) -> Cmd2Writer {
+    let c = w.cursor
+    store_u32_at(w.base, c + 0, op2_clear())
+    store_f32_at(w.base, c + 1, r)
+    store_f32_at(w.base, c + 2, g)
+    store_f32_at(w.base, c + 3, b)
+    store_f32_at(w.base, c + 4, a)
+    return Cmd2Writer { base: w.base, cursor: c + 5, cmd_count: w.cmd_count + 1, dirty_flags: w.dirty_flags }
+}
+
+/// OP_SET_CAMERA (22 words): [op, vp[16], cam_x, cam_y, cam_z, near, far]
+export fn cmd2_set_camera(
+    w: Cmd2Writer,
+    vp_ptr: i64,
+    cam_x: f64, cam_y: f64, cam_z: f64,
+    near: f64, far: f64
+) -> Cmd2Writer {
+    let c = w.cursor
+    store_u32_at(w.base, c + 0, op2_set_camera())
+    let mut i = 0
+    while i < 16 {
+        store_f32_at(w.base, c + 1 + i, load_f32_at(vp_ptr, i))
+        i = i + 1
+    }
+    store_f32_at(w.base, c + 17, cam_x)
+    store_f32_at(w.base, c + 18, cam_y)
+    store_f32_at(w.base, c + 19, cam_z)
+    store_f32_at(w.base, c + 20, near)
+    store_f32_at(w.base, c + 21, far)
+    return Cmd2Writer { base: w.base, cursor: c + 22, cmd_count: w.cmd_count + 1, dirty_flags: w.dirty_flags }
+}
+
+/// OP_SET_LIGHTS (3 words): [op, light_rig_ptr_lo, light_rig_ptr_hi]
+/// Points directly to the 100-word packed `LightRig` buffer (sun + hemisphere + shadow light_vp + 8 point lights + fog).
+export fn cmd2_set_lights(w: Cmd2Writer, light_rig_ptr: i64) -> Cmd2Writer {
+    let c = w.cursor
+    store_u32_at(w.base, c + 0, op2_set_lights())
+    store_ptr_at(w.base, c + 1, light_rig_ptr)
+    return Cmd2Writer { base: w.base, cursor: c + 3, cmd_count: w.cmd_count + 1, dirty_flags: w.dirty_flags }
+}
+
+/// OP_UPLOAD_MESH (8 words): [op, mesh_id, vert_ptr_lo, vert_ptr_hi, vert_bytes, idx_ptr_lo, idx_ptr_hi, idx_count]
+export fn cmd2_upload_mesh(
+    w: Cmd2Writer,
+    mesh_id: i64,
+    vert_ptr: i64,
+    vert_count: i64,
+    idx_ptr: i64,
+    idx_count: i64
+) -> Cmd2Writer {
+    let c = w.cursor
+    store_u32_at(w.base, c + 0, op2_upload_mesh())
+    store_u32_at(w.base, c + 1, mesh_id)
+    store_ptr_at(w.base, c + 2, vert_ptr)
+    store_u32_at(w.base, c + 4, vert_count * 32)
+    store_ptr_at(w.base, c + 5, idx_ptr)
+    store_u32_at(w.base, c + 7, idx_count)
+    return Cmd2Writer {
+        base: w.base,
+        cursor: c + 8,
+        cmd_count: w.cmd_count + 1,
+        dirty_flags: w.dirty_flags | 2
+    }
+}
+
+/// OP_UPLOAD_MATERIALS (4 words): [op, mat_count, mat_ptr_lo, mat_ptr_hi]
+export fn cmd2_upload_materials(w: Cmd2Writer, mat_count: i64, mat_ptr: i64) -> Cmd2Writer {
+    let c = w.cursor
+    store_u32_at(w.base, c + 0, op2_upload_materials())
+    store_u32_at(w.base, c + 1, mat_count)
+    store_ptr_at(w.base, c + 2, mat_ptr)
+    return Cmd2Writer { base: w.base, cursor: c + 4, cmd_count: w.cmd_count + 1, dirty_flags: w.dirty_flags }
+}
+
+/// OP_DRAW_INSTANCED_PBR (9 words):
+/// [op, mesh_id, mat_id, instance_count, draw_flags, mats_ptr_lo, mats_ptr_hi, cols_ptr_lo, cols_ptr_hi]
+export fn cmd2_draw_instanced_pbr(
+    w: Cmd2Writer,
+    mesh_id: i64,
+    mat_id: i64,
+    instance_count: i64,
+    draw_flags: i64,
+    matrices_ptr: i64,
+    colors_ptr: i64
+) -> Cmd2Writer {
+    if instance_count <= 0 { return w }
+    let c = w.cursor
+    store_u32_at(w.base, c + 0, op2_draw_instanced_pbr())
+    store_u32_at(w.base, c + 1, mesh_id)
+    store_u32_at(w.base, c + 2, mat_id)
+    store_u32_at(w.base, c + 3, instance_count)
+    store_u32_at(w.base, c + 4, draw_flags)
+    store_ptr_at(w.base, c + 5, matrices_ptr)
+    store_ptr_at(w.base, c + 7, colors_ptr)
+    return Cmd2Writer { base: w.base, cursor: c + 9, cmd_count: w.cmd_count + 1, dirty_flags: w.dirty_flags }
+}
+
+/// OP_DRAW_LINES (4 words): [op, vert_count, line_verts_ptr_lo, line_verts_ptr_hi]
+export fn cmd2_draw_lines(w: Cmd2Writer, vert_count: i64, verts_ptr: i64) -> Cmd2Writer {
+    if vert_count <= 0 { return w }
+    let c = w.cursor
+    store_u32_at(w.base, c + 0, op2_draw_lines())
+    store_u32_at(w.base, c + 1, vert_count)
+    store_ptr_at(w.base, c + 2, verts_ptr)
+    return Cmd2Writer { base: w.base, cursor: c + 4, cmd_count: w.cmd_count + 1, dirty_flags: w.dirty_flags }
+}
+
+export fn cmd2_finish(w: Cmd2Writer, total_entities: i64, visible_instances: i64, redraw: bool, depth_zo: i64) -> i64 {
+    let mut flags = w.dirty_flags
+    if redraw { flags = flags | 1 }
+    if depth_zo != 0 { flags = flags | 4 }
+    store_u32_at(w.base, 0, cmd2_magic())
+    store_u32_at(w.base, 1, cmd2_version())
+    store_u32_at(w.base, 2, w.cmd_count)
+    store_u32_at(w.base, 3, w.cursor * 4)
+    store_u32_at(w.base, 4, total_entities)
+    store_u32_at(w.base, 5, visible_instances)
+    store_u32_at(w.base, 6, flags)
+    store_u32_at(w.base, 7, 0)
+    return w.base
+}

@@ -245,7 +245,7 @@ impl CodeGenerator {
                 let tag = self.arg_or(args, 0, "0");
                 self.emit_ln(&format!("{} = {};", tn, tag));
             }
-            "arca_request_arena_reset" | "arca_arena_reset" | "arca_arena_destroy" => {
+            "arca_request_arena_reset" | "arca_arena_destroy" => {
                 if args.is_empty() {
                     self.emit_ln(&format!("{}();", fn_name));
                 } else {

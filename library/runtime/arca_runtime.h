@@ -370,6 +370,25 @@ void arca_gmap_free(int64_t handle);
 int64_t arca_rt_slot_get(int64_t idx);
 void arca_rt_slot_set(int64_t idx, int64_t val);
 
+/* Contiguous linear-memory arena & raw memory ops (WASM parity for Native/C99/Cranelift) */
+int64_t arca_lin_alloc(int64_t bytes);
+int64_t arca_lin_mark(void);
+void arca_lin_reset(int64_t mark);
+int64_t arca_lin_heap_ptr(void);
+void arca_mem_zero(int64_t ptr, int64_t bytes);
+void arca_mem_copy(int64_t dst, int64_t src, int64_t bytes);
+void arca_mem_store_f32(int64_t ptr, double val);
+double arca_mem_load_f32(int64_t ptr);
+void arca_mem_store_f64(int64_t ptr, double val);
+double arca_mem_load_f64(int64_t ptr);
+void arca_mem_store_i32(int64_t ptr, int64_t val);
+int64_t arca_mem_load_i32(int64_t ptr);
+void arca_mem_store_u32(int64_t ptr, int64_t val);
+int64_t arca_mem_load_u32(int64_t ptr);
+void arca_mem_store_u8(int64_t ptr, int64_t val);
+int64_t arca_mem_load_u8(int64_t ptr);
+int64_t arca_f32_bits(double val);
+
 /* arca_runtime.c (Ref-Counted Safe ArcStr) */
 const char* arca_str_own(const char* s);
 const char* arca_str_retain(const char* s);

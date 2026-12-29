@@ -119,8 +119,8 @@ impl TypeEnv {
             return_type: Box::new(f64_ty.clone()),
         };
         for name in [
-            "f_sin", "f_cos", "f_tan", "f_sqrt", "f_floor", "f_ceil", "f_round", "f_abs", "f_exp",
-            "f_log",
+            "f_sin", "f_cos", "f_tan", "f_asin", "f_acos", "f_sqrt", "f_floor", "f_ceil",
+            "f_round", "f_abs", "f_exp", "f_log",
         ] {
             self.functions.insert(name.into(), f64_to_f64.clone());
         }
@@ -138,9 +138,64 @@ impl TypeEnv {
         self.functions.insert(
             "to_f64".into(),
             FnType {
-                params: vec![i64_ty_p],
+                params: vec![i64_ty_p.clone()],
                 return_type: Box::new(f64_ty.clone()),
             },
+        );
+        // Linear memory & arena intrinsics (zero-copy WASM buffers & frame arenas)
+        let void_ty = Type::Primitive(PrimitiveType::Void);
+        self.functions.insert(
+            "arca_alloc".into(),
+            FnType { params: vec![i64_ty_p.clone()], return_type: Box::new(i64_ty_p.clone()) },
+        );
+        for name in ["arca_arena_mark", "arca_mem_heap_ptr"] {
+            self.functions.insert(
+                name.into(),
+                FnType { params: vec![], return_type: Box::new(i64_ty_p.clone()) },
+            );
+        }
+        self.functions.insert(
+            "arca_arena_reset".into(),
+            FnType { params: vec![i64_ty_p.clone()], return_type: Box::new(void_ty.clone()) },
+        );
+        self.functions.insert(
+            "arca_mem_zero".into(),
+            FnType { params: vec![i64_ty_p.clone(), i64_ty_p.clone()], return_type: Box::new(void_ty.clone()) },
+        );
+        self.functions.insert(
+            "arca_mem_copy".into(),
+            FnType {
+                params: vec![i64_ty_p.clone(), i64_ty_p.clone(), i64_ty_p.clone()],
+                return_type: Box::new(void_ty.clone()),
+            },
+        );
+        for name in ["arca_mem_store_f32", "arca_mem_store_f64"] {
+            self.functions.insert(
+                name.into(),
+                FnType { params: vec![i64_ty_p.clone(), f64_ty.clone()], return_type: Box::new(void_ty.clone()) },
+            );
+        }
+        for name in ["arca_mem_load_f32", "arca_mem_load_f64"] {
+            self.functions.insert(
+                name.into(),
+                FnType { params: vec![i64_ty_p.clone()], return_type: Box::new(f64_ty.clone()) },
+            );
+        }
+        for name in ["arca_mem_store_i32", "arca_mem_store_u32", "arca_mem_store_u8"] {
+            self.functions.insert(
+                name.into(),
+                FnType { params: vec![i64_ty_p.clone(), i64_ty_p.clone()], return_type: Box::new(void_ty.clone()) },
+            );
+        }
+        for name in ["arca_mem_load_i32", "arca_mem_load_u32", "arca_mem_load_u8"] {
+            self.functions.insert(
+                name.into(),
+                FnType { params: vec![i64_ty_p.clone()], return_type: Box::new(i64_ty_p.clone()) },
+            );
+        }
+        self.functions.insert(
+            "arca_f32_bits".into(),
+            FnType { params: vec![f64_ty.clone()], return_type: Box::new(i64_ty_p) },
         );
         self.functions.insert(
             "parse_f64".into(),

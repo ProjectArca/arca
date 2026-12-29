@@ -1,5 +1,5 @@
 // Zero-dependency Arca WebAssembly JS Runtime (Node.js & Browser).
-// Inspired by GroundUpCoder/c-compiler's single-file portable WASM ABI.
+// Provides console/time/math imports and zero-copy TypedArray views over linear memory.
 async function loadArcaWasm(wasmSource, opts = {}) {
   const onPrint = opts.onPrint || ((s) => {
     if (typeof process !== 'undefined' && process.stdout) {
@@ -22,6 +22,15 @@ async function loadArcaWasm(wasmSource, opts = {}) {
       arca_print_int: (v) => onPrint(String(v) + '\n'),
       arca_print_str: (ptr) => onPrint(readCStr(ptr) + '\n'),
       arca_time_ms: () => BigInt(Date.now()),
+      arca_sin: Math.sin,
+      arca_cos: Math.cos,
+      arca_tan: Math.tan,
+      arca_asin: Math.asin,
+      arca_acos: Math.acos,
+      arca_atan2: Math.atan2,
+      arca_pow: Math.pow,
+      arca_exp: Math.exp,
+      arca_log: Math.log,
       ...(opts.env || {}),
     },
   };
@@ -39,6 +48,12 @@ async function loadArcaWasm(wasmSource, opts = {}) {
       new Uint8Array(memory.buffer).set(enc, ptr);
       return ptr;
     },
+    // Always re-read memory.buffer so views stay valid after memory.grow().
+    u8View: (byteOffset, len) => new Uint8Array(memory.buffer, Number(byteOffset) >>> 0, Number(len)),
+    i32View: (byteOffset, len) => new Int32Array(memory.buffer, Number(byteOffset) >>> 0, Number(len)),
+    u32View: (byteOffset, len) => new Uint32Array(memory.buffer, Number(byteOffset) >>> 0, Number(len)),
+    f32View: (byteOffset, len) => new Float32Array(memory.buffer, Number(byteOffset) >>> 0, Number(len)),
+    f64View: (byteOffset, len) => new Float64Array(memory.buffer, Number(byteOffset) >>> 0, Number(len)),
   };
 }
 if (typeof module !== 'undefined' && module.exports) {

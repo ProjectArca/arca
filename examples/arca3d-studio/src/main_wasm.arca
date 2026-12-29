@@ -1,0 +1,59 @@
+/// WebAssembly Entry Point for Arca3D Studio & Physics Sandbox (`caps = []`).
+/// Compiles the exact same `studio_app.arca` to `.wasm` driven by `arca3d-player-v2.js` (WebGL2 PBR + Shadows).
+
+import {
+    camera_resize, camera_mode, cam_mode_orbit,
+    input_set_key, input_set_mouse_btn, input_set_mouse_pos, input_add_wheel, input_end_frame,
+    engine3d_last_visible, engine3d_last_draw_calls, engine3d_selected,
+    physics_body_count, heap_bytes, arena_mark, arena_reset, ByteSlice
+} from "arca3d"
+import { StudioApp, studio_create, studio_step, studio_export_selected } from "./studio_app"
+
+export fn wasm_init(width: i32, height: i32) -> StudioApp {
+    return studio_create(to_f64(width), to_f64(height), 0)
+}
+
+export fn wasm_resize(app: StudioApp, width: i32, height: i32) {
+    camera_resize(app.eng.camera, to_f64(width), to_f64(height))
+}
+
+export fn wasm_key(app: StudioApp, code: i32, down: i32) {
+    input_set_key(app.eng.input, code, down)
+}
+
+export fn wasm_mouse_pos(app: StudioApp, x: f64, y: f64) {
+    input_set_mouse_pos(app.eng.input, x, y)
+}
+
+export fn wasm_mouse_btn(app: StudioApp, btn: i32, down: i32) {
+    input_set_mouse_btn(app.eng.input, btn, down)
+}
+
+export fn wasm_wheel(app: StudioApp, dx: f64, dy: f64) {
+    input_add_wheel(app.eng.input, dx, dy)
+}
+
+export fn wasm_frame(app: StudioApp, dt: f64) -> i64 {
+    let m = arena_mark()
+    let ptr = studio_step(app, dt)
+    input_end_frame(app.eng.input)
+    arena_reset(m)
+    return ptr
+}
+
+export fn wasm_mode(app: StudioApp) -> i64 { return camera_mode(app.eng.camera) }
+export fn wasm_visible(app: StudioApp) -> i64 { return engine3d_last_visible(app.eng) }
+export fn wasm_draws(app: StudioApp) -> i64 { return engine3d_last_draw_calls(app.eng) }
+export fn wasm_bodies(app: StudioApp) -> i64 { return physics_body_count(app.eng.physics) }
+export fn wasm_selected(app: StudioApp) -> i64 { return engine3d_selected(app.eng) }
+export fn wasm_heap() -> i64 { return heap_bytes() }
+
+export fn wasm_export_ptr(app: StudioApp, fmt: i32) -> i64 {
+    let sl = studio_export_selected(app, fmt)
+    return sl.ptr
+}
+
+export fn wasm_export_len(app: StudioApp, fmt: i32) -> i64 {
+    let sl = studio_export_selected(app, fmt)
+    return sl.len
+}

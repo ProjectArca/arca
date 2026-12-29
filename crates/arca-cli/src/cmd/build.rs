@@ -445,7 +445,7 @@ pub fn handle_build(args: &[String]) {
                 .file_stem()
                 .and_then(|s| s.to_str())
                 .unwrap_or("arca_app");
-            let wasm_out = match arca_backend::emit_wasm_module(&air_module, abi, title) {
+            let wasm_out = match arca_backend::emit_wasm_module_with_hir(&air_module, Some(&hir), abi, title) {
                 Ok(w) => w,
                 Err(e) => {
                     eprintln!("[arca-backend] WASM error: {}", e);
