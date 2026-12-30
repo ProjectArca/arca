@@ -243,7 +243,8 @@ crates/
   arca-rt/            Rust runtime support crate
   arca-diagnostics/   Structured human & `--json` diagnostics
 library/              Core runtime (`arca_runtime.*`) & pure-Arca `std/` (+ `std/crypto/`)
-pkg/                  90 first-party packages (85 pure sans-I/O + 5 native/OS adapters)
+pkg/                  First-party packages (pure sans-I/O + native/OS adapters, incl. `pkg/sys_io`)
+apps/                 Links & submodules for first-party apps (`arvite`, `arcamotion`, `arca-tts`, `forge-ade-arca`)
 benchmarks/           Cross-language compute suite (`cross_lang/`), app & GPU benchmarks
 docs/                 Spec, roadmap, parity plan
 scripts/              Installer, version bump, changelog & release scripts
@@ -254,6 +255,7 @@ scripts/              Installer, version bump, changelog & release scripts
 - **Release Notes:** [CHANGELOG.md](CHANGELOG.md)
 - **Language Spec:** [docs/spec.md](docs/spec.md)
 - **Package Catalog:** [pkg/README.md](pkg/README.md)
+- **Apps Showcase:** [apps/README.md](apps/README.md)
 - **Agent Guide:** [AGENTS.md](AGENTS.md)
 
 ## License

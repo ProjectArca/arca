@@ -1,0 +1,9 @@
+[submodule "apps/arvite"]
+	path = apps/arvite
+	url = https://github.com/ProjectArca/arvite.git
+[submodule "apps/arcamotion"]
+	path = apps/arcamotion
+	url = https://github.com/ProjectArca/arcamotion.git
+[submodule "apps/arca-tts"]
+	path = apps/arca-tts
+	url = https://github.com/ProjectArca/arca-tts.git
