@@ -7,3 +7,6 @@
 [submodule "apps/arca-tts"]
 	path = apps/arca-tts
 	url = https://github.com/ProjectArca/arca-tts.git
+[submodule "apps/forge-ade-arca"]
+	path = apps/forge-ade-arca
+	url = https://github.com/ProjectArca/forge-ade-arca.git
