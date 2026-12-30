@@ -4,7 +4,8 @@
 /// flat, clip-aware `LayoutBox` rectangles ready for Metal rendering or headless testing.
 
 import { List } from "std/list"
-import { len as str_len, eq as str_eq } from "std/string"
+import { HeapList, rt_slot_get, rt_slot_set } from "std/cell"
+import { len as str_len, eq as str_eq, count as str_count, find as str_find, sub as str_sub } from "std/string"
 import { Element, ElementNode, TwStyle, el_get, el_children_len, el_children_get } from "react"
 import { tw_effective } from "./tw"
 
@@ -18,6 +19,8 @@ export struct LayoutBox {
     clip_y: f64,
     clip_w: f64,
     clip_h: f64,
+    content_w: f64,
+    content_h: f64,
     z_index: i64
 }
 
@@ -43,21 +46,65 @@ function clamp_size(v: f64, lo: f64, hi: f64): f64 {
     return out
 }
 
-function estimate_text_w(text: string, font_size: f64): f64 {
+function estimate_text_w(text: string, font_size: f64, font_weight: i64): f64 {
     const fs = font_size > 0.0 ? font_size : 13.0
-    return to_f64(str_len(text)) * fs * 0.56
+    const factor = font_weight >= 600 ? 0.61 : 0.55
+    const n = str_len(text)
+    if n == 0 { return 0.0 }
+    return to_f64(n) * fs * factor + 3.0
+}
+
+function estimate_md_visible_len(text: string): i64 {
+    const raw = str_len(text)
+    const bold_bytes = str_count(text, "**") * 2
+    const code_bytes = str_count(text, "`")
+    // Subtract hidden Markdown link URL payloads `](url)` so long file:/// paths never inflate line count
+    let link_hidden: i64 = 0
+    let pos: i64 = 0
+    while pos < raw {
+        const rest = str_sub(text, pos, raw)
+        const mid = str_find(rest, "](")
+        if mid < 0 { break }
+        const after_mid = str_sub(rest, mid + 2, str_len(rest))
+        const close_p = str_find(after_mid, ")")
+        if close_p < 0 { break }
+        link_hidden = link_hidden + close_p + 4
+        pos = pos + mid + 2 + close_p + 1
+    }
+    // Subtract extra UTF-8 bytes from common punctuation (arrows/bullets/em-dash are 3 bytes -> 1 glyph)
+    const utf8_extra = (str_count(text, "→") + str_count(text, "↔") + str_count(text, "—") + str_count(text, "–") + str_count(text, "•") + str_count(text, "◦")) * 2
+    const vis = raw - bold_bytes - code_bytes - link_hidden - utf8_extra
+    return vis > 0 ? vis : 0
 }
 
 function estimate_text_h(text: string, font_size: f64, avail_w: f64): f64 {
     const fs = font_size > 0.0 ? font_size : 13.0
-    const line_h = fs * 1.45
-    if str_len(text) == 0 { return line_h }
-    const est_w = estimate_text_w(text, fs)
-    if avail_w > 20.0 && est_w > avail_w {
-        const lines = to_i64(est_w / avail_w) + 1
-        return to_f64(lines) * line_h
+    const line_h = fs * 1.56
+    const total_len = str_len(text)
+    if total_len == 0 { return line_h }
+    const eff_w = avail_w > 40.0 ? (avail_w * 0.92) : 40.0
+    let total_h = 0.0
+    let start: i64 = 0
+    while start <= total_len {
+        const rest = str_sub(text, start, total_len)
+        const nl = str_find(rest, "\n")
+        const para = nl < 0 ? rest : str_sub(rest, 0, nl)
+        const vis = estimate_md_visible_len(para)
+        if vis == 0 {
+            total_h = total_h + line_h * 0.62
+        } else if str_eq(para, "---") || str_eq(para, "***") || str_eq(para, "___") {
+            total_h = total_h + line_h * 0.78
+        } else {
+            const pw = to_f64(vis) * fs * 0.52
+            let pl = to_i64(pw / eff_w) + 1
+            if pl < 1 { pl = 1 }
+            total_h = total_h + to_f64(pl) * line_h
+        }
+        if nl < 0 { break }
+        start = start + nl + 1
     }
-    return line_h
+    if total_h < line_h { total_h = line_h }
+    return total_h + 4.0
 }
 
 function resolve_dim(spec: f64, avail: f64, intrinsic: f64): f64 {
@@ -71,116 +118,199 @@ function resolve_dim(spec: f64, avail: f64, intrinsic: f64): f64 {
     return intrinsic
 }
 
-function measure_intrinsic_w(el_id: i64, avail_w: f64): f64 {
-    if el_id < 0 { return 0.0 }
-    const node = el_get(el_id)
-    const tw = tw_effective(node.tw, node.class_name)
-    if tw.display == 2 { return 0.0 }
-    if tw.w >= 0.0 { return clamp_size(tw.w, tw.min_w, tw.max_w) }
-    if tw.w == -2.0 || tw.w == -3.0 { return clamp_size(avail_w, tw.min_w, tw.max_w) }
+function slot_layout_w_val(): i64 { return 40 }
+function slot_layout_w_avail(): i64 { return 41 }
+function slot_layout_h_val(): i64 { return 42 }
+function slot_layout_h_avail(): i64 { return 43 }
+function slot_layout_main_stk(): i64 { return 44 }
 
-    const pl = nz(tw.pl, 0.0)
-    const pr = nz(tw.pr, 0.0)
-    const gap = nz(tw.gap, 0.0)
-
-    if str_eq(node.tag, "Text") || str_eq(node.tag, "Badge") || str_eq(node.tag, "Tooltip") || str_eq(node.tag, "Select") {
-        const content = str_len(node.text) > 0 ? node.text : node.value
-        const tw_est = estimate_text_w(content, tw.font_size) + pl + pr
-        return clamp_size(min2(tw_est, avail_w), tw.min_w, tw.max_w)
+function ensure_f64_slot(slot: i64): HeapList<f64> {
+    const h = rt_slot_get(slot)
+    if h != 0 {
+        return HeapList<f64>.from_handle(h)
     }
-    if str_eq(node.tag, "Button") && el_children_len(node.children_handle) == 0 {
-        const icon_extra = node.icon_id >= 0 ? 20.0 : 0.0
-        const tw_est = estimate_text_w(node.text, tw.font_size) + pl + pr + icon_extra
-        return clamp_size(tw_est, tw.min_w, tw.max_w)
-    }
-    if str_eq(node.tag, "Icon") || str_eq(node.tag, "IconButton") || str_eq(node.tag, "Switch") || str_eq(node.tag, "Avatar") {
-        return clamp_size(max2(tw.w, 24.0), tw.min_w, tw.max_w)
-    }
-    if str_eq(node.tag, "Input") || str_eq(node.tag, "TextArea") || str_eq(node.tag, "Divider") || str_eq(node.tag, "ProgressBar") || str_eq(node.tag, "Markdown") || str_eq(node.tag, "CodeBlock") {
-        return clamp_size(avail_w, tw.min_w, tw.max_w)
-    }
-
-    const n = el_children_len(node.children_handle)
-    if n == 0 {
-        return clamp_size(pl + pr, tw.min_w, tw.max_w)
-    }
-    const is_row = tw.flex_dir == 1 || str_eq(node.tag, "Row") || str_eq(node.tag, "SplitPane")
-    const inner_avail = max2(0.0, avail_w - pl - pr)
-    let sum = 0.0
-    let max_w = 0.0
-    let vis = 0
-    let i = 0
-    while i < n {
-        const cid = el_children_get(node.children_handle, i)
-        const cw = measure_intrinsic_w(cid, inner_avail)
-        sum = sum + cw
-        if cw > max_w { max_w = cw }
-        vis = vis + 1
-        i = i + 1
-    }
-    if is_row {
-        const total = sum + (vis > 1 ? to_f64(vis - 1) * gap : 0.0) + pl + pr
-        return clamp_size(total, tw.min_w, tw.max_w)
-    }
-    return clamp_size(max_w + pl + pr, tw.min_w, tw.max_w)
+    const list = HeapList<f64>.new()
+    rt_slot_set(slot, list.handle)
+    return list
 }
 
-function measure_intrinsic_h(el_id: i64, avail_w: f64, avail_h: f64): f64 {
+struct LayoutMemo {
+    w_val: HeapList<f64>,
+    w_avail: HeapList<f64>,
+    h_val: HeapList<f64>,
+    h_avail: HeapList<f64>,
+    main_stk: HeapList<f64>
+}
+
+function memo_acquire(): LayoutMemo {
+    const wv = ensure_f64_slot(slot_layout_w_val())
+    const wa = ensure_f64_slot(slot_layout_w_avail())
+    const hv = ensure_f64_slot(slot_layout_h_val())
+    const ha = ensure_f64_slot(slot_layout_h_avail())
+    const ms = ensure_f64_slot(slot_layout_main_stk())
+    wv.clear()
+    wa.clear()
+    hv.clear()
+    ha.clear()
+    ms.clear()
+    return LayoutMemo {
+        w_val: wv,
+        w_avail: wa,
+        h_val: hv,
+        h_avail: ha,
+        main_stk: ms
+    }
+}
+
+function memo_ensure(arr: HeapList<f64>, idx: i64) {
+    while arr.len() <= idx {
+        arr.push(-1.0)
+    }
+}
+
+function measure_intrinsic_w(el_id: i64, avail_w: f64, memo: LayoutMemo): f64 {
     if el_id < 0 { return 0.0 }
+    if el_id < memo.w_val.len() {
+        const cached = memo.w_val.get(el_id)
+        if cached >= 0.0 && memo.w_avail.get(el_id) == avail_w {
+            return cached
+        }
+    }
     const node = el_get(el_id)
     const tw = tw_effective(node.tw, node.class_name)
-    if tw.display == 2 { return 0.0 }
-    if tw.h >= 0.0 { return clamp_size(tw.h, tw.min_h, tw.max_h) }
-    if tw.h == -2.0 || tw.h == -3.0 { return clamp_size(avail_h, tw.min_h, tw.max_h) }
+    let res = 0.0
+    if tw.display == 2 {
+        res = 0.0
+    } else if tw.w >= 0.0 {
+        res = clamp_size(tw.w, tw.min_w, tw.max_w)
+    } else if tw.w == -2.0 || tw.w == -3.0 {
+        res = clamp_size(avail_w, tw.min_w, tw.max_w)
+    } else {
+        const pl = nz(tw.pl, 0.0)
+        const pr = nz(tw.pr, 0.0)
+        const gap = nz(tw.gap, 0.0)
 
-    const pt = nz(tw.pt, 0.0)
-    const pb = nz(tw.pb, 0.0)
-    const pl = nz(tw.pl, 0.0)
-    const pr = nz(tw.pr, 0.0)
-    const gap = nz(tw.gap, 0.0)
-    const inner_w = max2(0.0, avail_w - pl - pr)
+        if str_eq(node.tag, "Text") || str_eq(node.tag, "CodeLine") || str_eq(node.tag, "Badge") || str_eq(node.tag, "Tooltip") || str_eq(node.tag, "Select") {
+            const content = str_len(node.text) > 0 ? node.text : node.value
+            const tw_est = estimate_text_w(content, tw.font_size, tw.font_weight) + pl + pr
+            res = clamp_size(min2(tw_est, avail_w), tw.min_w, tw.max_w)
+        } else if str_eq(node.tag, "Button") && el_children_len(node.children_handle) == 0 {
+            const icon_extra = node.icon_id >= 0 ? 20.0 : 0.0
+            const tw_est = estimate_text_w(node.text, tw.font_size, tw.font_weight) + pl + pr + icon_extra
+            res = clamp_size(tw_est, tw.min_w, tw.max_w)
+        } else if str_eq(node.tag, "Icon") || str_eq(node.tag, "IconButton") || str_eq(node.tag, "Switch") || str_eq(node.tag, "Avatar") {
+            res = clamp_size(max2(tw.w, 24.0), tw.min_w, tw.max_w)
+        } else if str_eq(node.tag, "Input") || str_eq(node.tag, "TextArea") || str_eq(node.tag, "Divider") || str_eq(node.tag, "ProgressBar") || str_eq(node.tag, "Markdown") || str_eq(node.tag, "CodeBlock") {
+            res = clamp_size(avail_w, tw.min_w, tw.max_w)
+        } else {
+            const n = el_children_len(node.children_handle)
+            if n == 0 {
+                res = clamp_size(pl + pr, tw.min_w, tw.max_w)
+            } else {
+                const is_row = tw.flex_dir == 1 || str_eq(node.tag, "Row") || str_eq(node.tag, "HScroll") || str_eq(node.tag, "SplitPane")
+                const inner_avail = max2(0.0, avail_w - pl - pr)
+                let sum = 0.0
+                let max_w = 0.0
+                let vis = 0
+                let i = 0
+                while i < n {
+                    const cid = el_children_get(node.children_handle, i)
+                    const cw = measure_intrinsic_w(cid, inner_avail, memo)
+                    sum = sum + cw
+                    if cw > max_w { max_w = cw }
+                    vis = vis + 1
+                    i = i + 1
+                }
+                if is_row {
+                    const total = sum + (vis > 1 ? to_f64(vis - 1) * gap : 0.0) + pl + pr
+                    res = clamp_size(total, tw.min_w, tw.max_w)
+                } else {
+                    res = clamp_size(max_w + pl + pr, tw.min_w, tw.max_w)
+                }
+            }
+        }
+    }
+    memo_ensure(memo.w_val, el_id)
+    memo_ensure(memo.w_avail, el_id)
+    memo.w_val.set(el_id, res)
+    memo.w_avail.set(el_id, avail_w)
+    return res
+}
 
-    if str_eq(node.tag, "Text") || str_eq(node.tag, "Badge") || str_eq(node.tag, "Tooltip") || str_eq(node.tag, "Markdown") || str_eq(node.tag, "CodeBlock") {
-        const content = str_len(node.text) > 0 ? node.text : node.value
-        const th = estimate_text_h(content, tw.font_size, inner_w) + pt + pb
-        return clamp_size(th, tw.min_h, tw.max_h)
+function measure_intrinsic_h(el_id: i64, avail_w: f64, avail_h: f64, memo: LayoutMemo): f64 {
+    if el_id < 0 { return 0.0 }
+    if el_id < memo.h_val.len() {
+        const cached = memo.h_val.get(el_id)
+        if cached >= 0.0 && memo.h_avail.get(el_id) == avail_w {
+            return cached
+        }
     }
-    if str_eq(node.tag, "Button") && el_children_len(node.children_handle) == 0 {
-        const fs = tw.font_size > 0.0 ? tw.font_size : 12.0
-        return clamp_size(fs * 1.4 + pt + pb, tw.min_h, tw.max_h)
-    }
-    if str_eq(node.tag, "Input") || str_eq(node.tag, "Select") {
-        return clamp_size(34.0, tw.min_h, tw.max_h)
-    }
-    if str_eq(node.tag, "TextArea") {
-        return clamp_size(84.0, tw.min_h, tw.max_h)
-    }
-    if str_eq(node.tag, "Divider") {
-        return 1.0
-    }
+    const node = el_get(el_id)
+    const tw = tw_effective(node.tw, node.class_name)
+    let res = 0.0
+    if tw.display == 2 {
+        res = 0.0
+    } else if tw.h >= 0.0 {
+        res = clamp_size(tw.h, tw.min_h, tw.max_h)
+    } else if tw.h == -2.0 || tw.h == -3.0 {
+        res = clamp_size(avail_h, tw.min_h, tw.max_h)
+    } else {
+        const pt = nz(tw.pt, 0.0)
+        const pb = nz(tw.pb, 0.0)
+        const pl = nz(tw.pl, 0.0)
+        const pr = nz(tw.pr, 0.0)
+        const gap = nz(tw.gap, 0.0)
+        const inner_w = max2(0.0, avail_w - pl - pr)
 
-    const n = el_children_len(node.children_handle)
-    if n == 0 {
-        return clamp_size(pt + pb, tw.min_h, tw.max_h)
+        if str_eq(node.tag, "Text") || str_eq(node.tag, "CodeLine") || str_eq(node.tag, "Badge") || str_eq(node.tag, "Tooltip") {
+            const fs = tw.font_size > 0.0 ? tw.font_size : 13.0
+            const th = fs * 1.42 + pt + pb
+            res = clamp_size(th, tw.min_h, tw.max_h)
+        } else if str_eq(node.tag, "Markdown") || str_eq(node.tag, "CodeBlock") {
+            const content = str_len(node.text) > 0 ? node.text : node.value
+            const th = estimate_text_h(content, tw.font_size, inner_w) + pt + pb
+            res = clamp_size(th, tw.min_h, tw.max_h)
+        } else if str_eq(node.tag, "Button") && el_children_len(node.children_handle) == 0 {
+            const fs = tw.font_size > 0.0 ? tw.font_size : 12.0
+            res = clamp_size(fs * 1.4 + pt + pb, tw.min_h, tw.max_h)
+        } else if str_eq(node.tag, "Input") || str_eq(node.tag, "Select") {
+            res = clamp_size(34.0, tw.min_h, tw.max_h)
+        } else if str_eq(node.tag, "TextArea") {
+            res = clamp_size(84.0, tw.min_h, tw.max_h)
+        } else if str_eq(node.tag, "Divider") {
+            res = 1.0
+        } else {
+            const n = el_children_len(node.children_handle)
+            if n == 0 {
+                res = clamp_size(pt + pb, tw.min_h, tw.max_h)
+            } else {
+                const is_row = tw.flex_dir == 1 || str_eq(node.tag, "Row") || str_eq(node.tag, "HScroll") || str_eq(node.tag, "SplitPane")
+                let sum = 0.0
+                let max_h = 0.0
+                let vis = 0
+                let i = 0
+                while i < n {
+                    const cid = el_children_get(node.children_handle, i)
+                    const ch = measure_intrinsic_h(cid, inner_w, avail_h, memo)
+                    sum = sum + ch
+                    if ch > max_h { max_h = ch }
+                    vis = vis + 1
+                    i = i + 1
+                }
+                if is_row {
+                    res = clamp_size(max_h + pt + pb, tw.min_h, tw.max_h)
+                } else {
+                    const total = sum + (vis > 1 ? to_f64(vis - 1) * gap : 0.0) + pt + pb
+                    res = clamp_size(total, tw.min_h, tw.max_h)
+                }
+            }
+        }
     }
-    const is_row = tw.flex_dir == 1 || str_eq(node.tag, "Row") || str_eq(node.tag, "SplitPane")
-    let sum = 0.0
-    let max_h = 0.0
-    let vis = 0
-    let i = 0
-    while i < n {
-        const cid = el_children_get(node.children_handle, i)
-        const ch = measure_intrinsic_h(cid, inner_w, avail_h)
-        sum = sum + ch
-        if ch > max_h { max_h = ch }
-        vis = vis + 1
-        i = i + 1
-    }
-    if is_row {
-        return clamp_size(max_h + pt + pb, tw.min_h, tw.max_h)
-    }
-    const total = sum + (vis > 1 ? to_f64(vis - 1) * gap : 0.0) + pt + pb
-    return clamp_size(total, tw.min_h, tw.max_h)
+    memo_ensure(memo.h_val, el_id)
+    memo_ensure(memo.h_avail, el_id)
+    memo.h_val.set(el_id, res)
+    memo.h_avail.set(el_id, avail_w)
+    return res
 }
 
 function layout_node(
@@ -193,7 +323,8 @@ function layout_node(
     cy: f64,
     cw: f64,
     ch: f64,
-    out: List<LayoutBox>
+    out: List<LayoutBox>,
+    memo: LayoutMemo
 ) {
     if el_id < 0 { return }
     const node = el_get(el_id)
@@ -207,8 +338,8 @@ function layout_node(
         let i = 0
         while i < n {
             const cid = el_children_get(node.children_handle, i)
-            const ch_h = measure_intrinsic_h(cid, w, h)
-            layout_node(cid, x, cy_cur, w, ch_h, cx, cy, cw, ch, out)
+            const ch_h = measure_intrinsic_h(cid, w, h, memo)
+            layout_node(cid, x, cy_cur, w, ch_h, cx, cy, cw, ch, out, memo)
             cy_cur = cy_cur + ch_h
             i = i + 1
         }
@@ -218,6 +349,7 @@ function layout_node(
     const final_w = clamp_size(w, tw.min_w, tw.max_w)
     const final_h = clamp_size(h, tw.min_h, tw.max_h)
 
+    const box_idx = out.len()
     out.push(LayoutBox {
         el_id: el_id,
         x: x,
@@ -228,6 +360,8 @@ function layout_node(
         clip_y: cy,
         clip_w: cw,
         clip_h: ch,
+        content_w: final_w,
+        content_h: final_h,
         z_index: tw.z_index
     })
 
@@ -240,7 +374,7 @@ function layout_node(
     const pl = nz(tw.pl, 0.0)
     const gap = nz(tw.gap, 0.0)
 
-    const inner_x = x + pl
+    const inner_x = x + pl - node.scroll_x
     const inner_y = y + pt - node.scroll_y
     const inner_w = max2(0.0, final_w - pl - pr)
     const inner_h = max2(0.0, final_h - pt - pb)
@@ -250,10 +384,11 @@ function layout_node(
     let next_cw = cw
     let next_ch = ch
     if tw.overflow == 1 || tw.overflow == 2 || tw.overflow == 3 {
-        const rx0 = max2(cx, x)
-        const ry0 = max2(cy, y)
-        const rx1 = min2(cx + cw, x + final_w)
-        const ry1 = min2(cy + ch, y + final_h)
+        const bw_in = tw.border_w > 0.0 ? tw.border_w : 0.0
+        const rx0 = max2(cx, x + bw_in)
+        const ry0 = max2(cy, y + bw_in)
+        const rx1 = min2(cx + cw, x + final_w - bw_in)
+        const ry1 = min2(cy + ch, y + final_h - bw_in)
         next_cx = rx0
         next_cy = ry0
         next_cw = max2(0.0, rx1 - rx0)
@@ -272,35 +407,47 @@ function layout_node(
             let oy = inner_y
             if ctw.left > -99990.0 { ox = x + ctw.left }
             if ctw.top > -99990.0 { oy = y + ctw.top }
-            layout_node(cid, ox, oy, cw_v, ch_v, next_cx, next_cy, next_cw, next_ch, out)
+            layout_node(cid, ox, oy, cw_v, ch_v, next_cx, next_cy, next_cw, next_ch, out, memo)
             i = i + 1
         }
         return
     }
 
-    const is_row = tw.flex_dir == 1 || str_eq(node.tag, "Row") || str_eq(node.tag, "SplitPane")
+    const is_row = tw.flex_dir == 1 || str_eq(node.tag, "Row") || str_eq(node.tag, "HScroll") || str_eq(node.tag, "SplitPane")
 
-    // Pass 1: measure flow children vs absolute children, sum fixed sizes and total flex-grow.
+    // Pass 1: measure flow children once using reusable stack slice (0 heap allocs per container!).
     let fixed_main = 0.0
     let total_grow = 0.0
     let flow_count = 0
+    const stk_base = memo.main_stk.len()
     let i = 0
     while i < n {
         const cid = el_children_get(node.children_handle, i)
         const cnode = el_get(cid)
         const ctw = tw_effective(cnode.tw, cnode.class_name)
+        let stored_sz = -1.0
         if ctw.display != 2 && ctw.position != 2 {
+            const c_ml = nz(ctw.ml, 0.0)
+            const c_mr = nz(ctw.mr, 0.0)
+            const c_mt = nz(ctw.mt, 0.0)
+            const c_mb = nz(ctw.mb, 0.0)
             const g = ctw.flex_grow > 0.0 ? ctw.flex_grow : 0.0
             if g > 0.0 {
                 total_grow = total_grow + g
+                fixed_main = fixed_main + (is_row ? (c_ml + c_mr) : (c_mt + c_mb))
             } else {
-                const sz = is_row
-                    ? resolve_dim(ctw.w, inner_w, measure_intrinsic_w(cid, inner_w))
-                    : resolve_dim(ctw.h, inner_h, measure_intrinsic_h(cid, inner_w, inner_h))
-                fixed_main = fixed_main + sz
+                const raw_sz = is_row
+                    ? resolve_dim(ctw.w, inner_w, measure_intrinsic_w(cid, inner_w, memo))
+                    : resolve_dim(ctw.h, inner_h, measure_intrinsic_h(cid, clamp_size(resolve_dim(ctw.w, inner_w, inner_w), ctw.min_w, ctw.max_w), inner_h, memo))
+                const clamped_sz = is_row
+                    ? clamp_size(raw_sz, ctw.min_w, ctw.max_w)
+                    : clamp_size(raw_sz, ctw.min_h, ctw.max_h)
+                stored_sz = clamped_sz
+                fixed_main = fixed_main + clamped_sz + (is_row ? (c_ml + c_mr) : (c_mt + c_mb))
             }
             flow_count = flow_count + 1
         }
+        memo.main_stk.push(stored_sz)
         i = i + 1
     }
 
@@ -320,8 +467,9 @@ function layout_node(
         }
     }
 
-    // Pass 2: assign bounds to flow children & absolute overlays.
+    // Pass 2: assign bounds to flow children & absolute overlays, tracking max cross extent for 2D Scroll.
     let cursor = (is_row ? inner_x : inner_y) + start_offset
+    let max_cross = 0.0
     let j = 0
     while j < n {
         const cid = el_children_get(node.children_handle, j)
@@ -335,42 +483,74 @@ function layout_node(
             // Absolute / Modal overlay relative to parent box
             const aw = (ctw.left > -99990.0 && ctw.right > -99990.0)
                 ? max2(0.0, final_w - ctw.left - ctw.right)
-                : resolve_dim(ctw.w, final_w, measure_intrinsic_w(cid, final_w))
+                : resolve_dim(ctw.w, final_w, measure_intrinsic_w(cid, final_w, memo))
             const ah = (ctw.top > -99990.0 && ctw.bottom > -99990.0)
                 ? max2(0.0, final_h - ctw.top - ctw.bottom)
-                : resolve_dim(ctw.h, final_h, measure_intrinsic_h(cid, aw, final_h))
+                : resolve_dim(ctw.h, final_h, measure_intrinsic_h(cid, aw, final_h, memo))
             const ax = ctw.left > -99990.0 ? (x + ctw.left) : (ctw.right > -99990.0 ? (x + final_w - ctw.right - aw) : x)
             const ay = ctw.top > -99990.0 ? (y + ctw.top) : (ctw.bottom > -99990.0 ? (y + final_h - ctw.bottom - ah) : y)
-            layout_node(cid, ax, ay, aw, ah, cx, cy, cw, ch, out)
+            layout_node(cid, ax, ay, aw, ah, cx, cy, cw, ch, out, memo)
             j = j + 1
             continue
         }
 
         const g = ctw.flex_grow > 0.0 ? ctw.flex_grow : 0.0
+        const c_ml = nz(ctw.ml, 0.0)
+        const c_mr = nz(ctw.mr, 0.0)
+        const c_mt = nz(ctw.mt, 0.0)
+        const c_mb = nz(ctw.mb, 0.0)
         if is_row {
             const cw_v = g > 0.0
-                ? (remaining * (g / total_grow))
-                : resolve_dim(ctw.w, inner_w, measure_intrinsic_w(cid, inner_w))
-            const default_h = (tw.align_items == 4 || tw.align_items == 0) ? inner_h : measure_intrinsic_h(cid, cw_v, inner_h)
-            const ch_v = resolve_dim(ctw.h, inner_h, default_h)
-            let cy_v = inner_y
+                ? clamp_size(remaining * (g / total_grow), ctw.min_w, ctw.max_w)
+                : memo.main_stk.get(stk_base + j)
+            const default_h = (tw.align_items == 4 || tw.align_items == 0) ? inner_h : measure_intrinsic_h(cid, cw_v, inner_h, memo)
+            const ch_v = clamp_size(resolve_dim(ctw.h, inner_h, default_h), ctw.min_h, ctw.max_h)
+            if ch_v + c_mt + c_mb > max_cross { max_cross = ch_v + c_mt + c_mb }
+            let cy_v = inner_y + c_mt
             if tw.align_items == 2 { cy_v = inner_y + max2(0.0, (inner_h - ch_v) * 0.5) }
-            else if tw.align_items == 3 { cy_v = inner_y + max2(0.0, inner_h - ch_v) }
-            layout_node(cid, cursor, cy_v, cw_v, ch_v, next_cx, next_cy, next_cw, next_ch, out)
-            cursor = cursor + cw_v + extra_gap
+            else if tw.align_items == 3 { cy_v = inner_y + max2(0.0, inner_h - ch_v - c_mb) }
+            layout_node(cid, cursor + c_ml, cy_v, cw_v, ch_v, next_cx, next_cy, next_cw, next_ch, out, memo)
+            cursor = cursor + c_ml + cw_v + c_mr + extra_gap
         } else {
-            const default_w = (tw.align_items == 4 || tw.align_items == 0) ? inner_w : measure_intrinsic_w(cid, inner_w)
-            const cw_v = resolve_dim(ctw.w, inner_w, default_w)
+            const default_w = (tw.align_items == 4 || tw.align_items == 0) ? inner_w : measure_intrinsic_w(cid, inner_w, memo)
+            const cw_v = clamp_size(resolve_dim(ctw.w, inner_w, default_w), ctw.min_w, ctw.max_w)
             const ch_v = g > 0.0
-                ? (remaining * (g / total_grow))
-                : resolve_dim(ctw.h, inner_h, measure_intrinsic_h(cid, cw_v, inner_h))
-            let cx_v = inner_x
+                ? clamp_size(remaining * (g / total_grow), ctw.min_h, ctw.max_h)
+                : memo.main_stk.get(stk_base + j)
+            if cw_v + c_ml + c_mr > max_cross { max_cross = cw_v + c_ml + c_mr }
+            let cx_v = inner_x + c_ml
             if tw.align_items == 2 { cx_v = inner_x + max2(0.0, (inner_w - cw_v) * 0.5) }
-            else if tw.align_items == 3 { cx_v = inner_x + max2(0.0, inner_w - cw_v) }
-            layout_node(cid, cx_v, cursor, cw_v, ch_v, next_cx, next_cy, next_cw, next_ch, out)
-            cursor = cursor + ch_v + extra_gap
+            else if tw.align_items == 3 { cx_v = inner_x + max2(0.0, inner_w - cw_v - c_mr) }
+            layout_node(cid, cx_v, cursor + c_mt, cw_v, ch_v, next_cx, next_cy, next_cw, next_ch, out, memo)
+            cursor = cursor + c_mt + ch_v + c_mb + extra_gap
         }
         j = j + 1
+    }
+    // Pop our stack frame cleanly
+    while memo.main_stk.len() > stk_base {
+        const _pop = memo.main_stk.pop()
+    }
+
+    // Update scrollable container content extent (content_w / content_h) for scrollbar thumbs & clamping.
+    if tw.overflow == 2 || tw.overflow == 3 || str_eq(node.tag, "Scroll") || str_eq(node.tag, "HScroll") {
+        const span_end = cursor - (is_row ? inner_x : inner_y) - (flow_count > 0 ? extra_gap : 0.0)
+        const me = out.get(box_idx)
+        const cw_total = is_row ? max2(final_w, span_end + pl + pr) : max2(final_w, max_cross + pl + pr)
+        const ch_total = is_row ? max2(final_h, max_cross + pt + pb) : max2(final_h, span_end + pt + pb)
+        out.set(box_idx, LayoutBox {
+            el_id: me.el_id,
+            x: me.x,
+            y: me.y,
+            w: me.w,
+            h: me.h,
+            clip_x: me.clip_x,
+            clip_y: me.clip_y,
+            clip_w: me.clip_w,
+            clip_h: me.clip_h,
+            content_w: cw_total,
+            content_h: ch_total,
+            z_index: me.z_index
+        })
     }
 }
 
@@ -378,7 +558,8 @@ function layout_node(
 export function react_layout_region(root: Element, ox: f64, oy: f64, width: f64, height: f64): List<LayoutBox> {
     const boxes = List<LayoutBox>.new()
     if root.id >= 0 {
-        layout_node(root.id, ox, oy, width, height, ox, oy, width, height, boxes)
+        const memo = memo_acquire()
+        layout_node(root.id, ox, oy, width, height, ox, oy, width, height, boxes, memo)
     }
     return boxes
 }
@@ -407,8 +588,50 @@ export function react_hit_test(boxes: List<LayoutBox>, mx: f64, my: f64): i64 {
                 || str_eq(node.tag, "Switch")
                 || str_eq(node.tag, "Select")
                 || str_eq(node.tag, "Modal")
+                || str_eq(node.tag, "Popover")
+                || str_eq(node.tag, "ContextMenu")
             {
                 return b.el_id
+            }
+        }
+        i = i - 1
+    }
+    return -1
+}
+
+/// Hit-test for the innermost scrollable container (`Scroll`, `HScroll`, `overflow-auto/scroll`) under `(mx, my)`.
+export function react_scroll_hit_test(boxes: List<LayoutBox>, mx: f64, my: f64): i64 {
+    let i = boxes.len() - 1
+    while i >= 0 {
+        const b = boxes.get(i)
+        const in_clip = mx >= b.clip_x && mx <= b.clip_x + b.clip_w && my >= b.clip_y && my <= b.clip_y + b.clip_h
+        const in_box = mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h
+        if in_clip && in_box {
+            const node = el_get(b.el_id)
+            const tw = tw_effective(node.tw, node.class_name)
+            if tw.overflow == 2 || tw.overflow == 3 || str_eq(node.tag, "Scroll") || str_eq(node.tag, "HScroll") {
+                return b.el_id
+            }
+        }
+        i = i - 1
+    }
+    return -1
+}
+
+/// Hit-test for the topmost hovered element that carries a non-empty `tooltip` string.
+export function react_tooltip_hit_test(boxes: List<LayoutBox>, mx: f64, my: f64): i64 {
+    let i = boxes.len() - 1
+    while i >= 0 {
+        const b = boxes.get(i)
+        const in_clip = mx >= b.clip_x && mx <= b.clip_x + b.clip_w && my >= b.clip_y && my <= b.clip_y + b.clip_h
+        const in_box = mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h
+        if in_clip && in_box {
+            const node = el_get(b.el_id)
+            if str_len(node.tooltip) > 0 {
+                return i
+            }
+            if str_eq(node.tag, "Modal") {
+                return -1
             }
         }
         i = i - 1

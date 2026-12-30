@@ -96,6 +96,8 @@ pub struct CompiledTw {
     pub hover_underline: bool,
 
     pub cursor: i64,
+    pub transition_ms: i64,
+    pub animate: i64,
     pub unknown: Vec<String>,
 }
 
@@ -163,6 +165,8 @@ impl Default for CompiledTw {
             hover_underline: false,
 
             cursor: 0,
+            transition_ms: 0,
+            animate: 0,
             unknown: Vec::new(),
         }
     }
@@ -248,6 +252,8 @@ impl CompiledTw {
                 ("underline".into(), b(self.underline)),
                 ("hover_underline".into(), b(self.hover_underline)),
                 ("cursor".into(), i(self.cursor)),
+                ("transition_ms".into(), i(self.transition_ms)),
+                ("animate".into(), i(self.animate)),
             ],
         }
     }
@@ -366,7 +372,7 @@ fn apply_token(tw: &mut CompiledTw, raw: &str) -> bool {
         "text-3xl" => { tw.font_size = 28.0; return true; }
         "text-4xl" => { tw.font_size = 34.0; return true; }
         "border" => { tw.border_w = 1.0; return true; }
-        "border-0" => { tw.border_w = 0.0; return true; }
+        "border-0" | "border-none" => { tw.border_w = 0.0; return true; }
         "border-2" => { tw.border_w = 2.0; return true; }
         "border-4" => { tw.border_w = 4.0; return true; }
         "border-t" => { tw.border_top_w = 1.0; return true; }
@@ -393,17 +399,40 @@ fn apply_token(tw: &mut CompiledTw, raw: &str) -> bool {
         "cursor-default" => { tw.cursor = 3; return true; }
         "cursor-not-allowed" => { tw.cursor = 4; return true; }
         "cursor-ew-resize" | "cursor-col-resize" => { tw.cursor = 5; return true; }
+        "cursor-ns-resize" | "cursor-row-resize" => { tw.cursor = 6; return true; }
+        "cursor-grab" | "cursor-grabbing" => { tw.cursor = 7; return true; }
+        "cursor-crosshair" => { tw.cursor = 8; return true; }
+        "transition" | "transition-colors" | "transition-all" | "transition-opacity" => {
+            if tw.transition_ms == 0 { tw.transition_ms = 140; }
+            return true;
+        }
+        "transition-none" => { tw.transition_ms = -1; return true; }
+        "animate-none" => { tw.animate = 0; return true; }
+        "animate-pulse" => { tw.animate = 1; return true; }
+        "animate-fade-in" => { tw.animate = 2; return true; }
+        "animate-slide-up" => { tw.animate = 3; return true; }
+        "animate-slide-left" => { tw.animate = 4; return true; }
+        "animate-slide-right" => { tw.animate = 5; return true; }
+        "animate-scale-in" => { tw.animate = 6; return true; }
         // Harmless CSS ergonomic hints (accepted silently)
         "select-none" | "select-text" | "whitespace-nowrap" | "whitespace-pre-wrap"
-        | "break-words" | "transition" | "transition-colors" | "transition-all"
-        | "transition-opacity" | "outline-none" | "antialiased" | "uppercase"
+        | "break-words" | "outline-none" | "antialiased" | "uppercase"
         | "lowercase" | "capitalize" | "italic" | "not-italic" | "pointer-events-none"
         | "pointer-events-auto" | "box-border" => return true,
         _ => {}
     }
 
-    // CSS transition/leading/tracking hints
-    if cls.starts_with("duration-") || cls.starts_with("ease-") || cls.starts_with("leading-") || cls.starts_with("tracking-") {
+    // Duration (`duration-75` .. `duration-500`)
+    if let Some(rest) = cls.strip_prefix("duration-") {
+        if let Ok(ms) = rest.parse::<i64>() {
+            tw.transition_ms = ms;
+            return true;
+        }
+        return true;
+    }
+
+    // CSS easing/leading/tracking hints
+    if cls.starts_with("ease-") || cls.starts_with("leading-") || cls.starts_with("tracking-") {
         return true;
     }
 

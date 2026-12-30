@@ -49,7 +49,7 @@ export struct TwStyle {
     border_w: f64, border_top_w: f64, border_right_w: f64, border_bottom_w: f64, border_left_w: f64,
     radius: f64, shadow: i64, opacity: f64,
     font_size: f64, font_weight: i64, font_family: i64, text_align: i64,
-    truncate: bool, underline: bool, hover_underline: bool, cursor: i64
+    truncate: bool, underline: bool, hover_underline: bool, cursor: i64, transition_ms: i64, animate: i64
 }
 
 export fn tw_empty() -> TwStyle {
@@ -64,7 +64,7 @@ export fn tw_empty() -> TwStyle {
         border_w: -1.0, border_top_w: -1.0, border_right_w: -1.0, border_bottom_w: -1.0, border_left_w: -1.0,
         radius: -1.0, shadow: 0, opacity: -1.0,
         font_size: -1.0, font_weight: 0, font_family: 0, text_align: 0,
-        truncate: false, underline: false, hover_underline: false, cursor: 0
+        truncate: false, underline: false, hover_underline: false, cursor: 0, transition_ms: 0, animate: 0
     }
 }
 

@@ -1,0 +1,13 @@
+[package]
+name = "native-chat-ui"
+version = "0.1.0"
+arca = "0.3.0"
+edition = "2026"
+caps = ["Ui", "Clipboard", "Fs", "Net", "Process", "Tty", "Stdio", "Env"]
+test_caps = []
+allow_ffi = true
+
+[dependencies]
+react = { path = "../../pkg/react" }
+ui = { path = "../../pkg/ui" }
+native = { path = "../../pkg/native", caps = ["Ui", "Clipboard", "Fs", "Net", "Process", "Tty", "Stdio", "Env"], allow_ffi = true }

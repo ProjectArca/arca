@@ -1,0 +1,506 @@
+/// Truly Native Desktop AI Chat UI (ForgeADE-style) built in ArcaX (`.arcax`):
+/// - HTML/JSX declarative component tree + AOT-compiled Tailwind CSS `className`
+/// - Zero WebView, Zero Electron — rendered directly on Apple Metal GPU + CoreText + Retina SVG icons
+/// - Visual feedback loop: supports `--capture <out.png>` to render a Retina 2x PNG offscreen!
+///
+/// Run live:
+///   cd examples/native-chat-ui && ./build/native-chat-ui
+/// Capture Retina screenshot:
+///   cd examples/native-chat-ui && ./build/native-chat-ui --capture /tmp/native_chat_ui.png
+
+import { arg_count, args } from "std/env"
+import { eq as str_eq } from "std/string"
+import { Element, useState } from "react"
+import {
+    Col, Row, View, Scroll, Text, Markdown, Button, Icon, IconButton, Input, Spacer, Divider,
+    Theme, dark_theme, cn
+} from "ui"
+import { mount_app_ex, capture_app_png } from "native"
+import { register_forge_icons } from "./icons"
+
+function forge_theme(): Theme {
+    const t = dark_theme()
+    t.bg = 0x161522FF
+    t.surface = 0x1D1C2BFF
+    t.elevated = 0x242235FF
+    t.sidebar = 0x1B1A28FF
+    t.rail = 0x181724FF
+    t.hover = 0x2A283EFF
+    t.active = 0x312F47FF
+    t.pill = 0x262438FF
+    t.input = 0x212031FF
+    t.accent = 0x6366F1FF
+    t.primary = 0xEAEAF2FF
+    t.secondary = 0xA8A7BCFF
+    t.muted = 0x76758BFF
+    t.subtle = 0x2E2C42FF
+    t.strong = 0x3F3D59FF
+    t.success = 0x34D399FF
+    t.warning = 0xF59E0BFF
+    return t
+}
+
+function RailIconBtn(iconId: i64, active: bool, accent: bool, onClick: () -> void): Element {
+    const cls = cn(
+        "w-8 h-8 rounded-lg items-center justify-center cursor-pointer border",
+        active
+            ? "bg-[#222B4A] border-[#3B5998]"
+            : (accent ? "bg-[#26253A] border-[#383652]" : "bg-transparent border-transparent hover:bg-[#252438]")
+    )
+    const fg = active ? 0x93C5FDFF : (accent ? 0xD8D7EAFF : 0x88879EFF)
+    return (
+        <Col className={cls} onClick={onClick}>
+            <Icon iconId={iconId} size={15.0} fgColor={fg} />
+        </Col>
+    )
+}
+
+function RailBadge(label: string, active: bool, accentBg: string, fgHex: i64, onClick: () -> void): Element {
+    const cls = cn(
+        "w-8 h-8 rounded-lg items-center justify-center cursor-pointer border",
+        active
+            ? "bg-[#25243A] border-[#E2E2F0]"
+            : cn(accentBg, "border-[#2E2C42] hover:bg-[#2B2940]")
+    )
+    return (
+        <Col className={cls} onClick={onClick}>
+            <Text className="text-[10px] font-bold" fgColor={fgHex}>{label}</Text>
+        </Col>
+    )
+}
+
+function TabPill(title: string, dotColor: string, active: bool, onClick: () -> void): Element {
+    const cls = cn(
+        "h-7 px-3 rounded-lg items-center gap-2 cursor-pointer border",
+        active
+            ? "bg-[#2B293E] border-[#454263]"
+            : "bg-transparent border-transparent hover:bg-[#222134]"
+    )
+    const textCls = active ? "text-xs font-medium text-[#F0F0F8]" : "text-xs text-[#8E8DA4]"
+    return (
+        <Row className={cls} onClick={onClick}>
+            <View className={cn("w-1.5 h-1.5 rounded-full", dotColor)} />
+            <Icon iconId={28} size={11.0} fgColor={active ? 0x818CF8FF : 0x7A7992FF} />
+            <Text className={textCls}>{title}</Text>
+            <Icon iconId={26} size={10.0} fgColor={0x6B6A82FF} />
+        </Row>
+    )
+}
+
+function TopBar(activeTab: i64, setActiveTab: (i64) -> void): Element {
+    return (
+        <Row className="w-full h-[40px] pl-[78px] pr-3 items-center gap-2 bg-[#1A1926] border-b border-[#272538]">
+            {/* Brand + sidebar toggle */}
+            <Row className="items-center gap-2 pr-3">
+                <Text className="text-[12.5px] font-bold text-[#F2F2F8]">ForgeADE</Text>
+                <IconButton iconId={0} size={14.0} fgColor={0x9A99B0FF} className="w-6 h-6 rounded-md hover:bg-[#28263A]" />
+            </Row>
+
+            {/* Conversation tabs */}
+            <Row className="items-center gap-1 flex-1">
+                <TabPill
+                    title="/plan i want to p..."
+                    dotColor="bg-[#34D399]"
+                    active={activeTab === 0}
+                    onClick={() => setActiveTab(0)}
+                />
+                <TabPill
+                    title="cara build ke .ap..."
+                    dotColor="bg-[#34D399]"
+                    active={activeTab === 1}
+                    onClick={() => setActiveTab(1)}
+                />
+                <TabPill
+                    title="saya curious in..."
+                    dotColor="bg-[#34D399]"
+                    active={activeTab === 2}
+                    onClick={() => setActiveTab(2)}
+                />
+                <IconButton
+                    iconId={8}
+                    size={13.0}
+                    fgColor={0x8E8DA4FF}
+                    className="w-7 h-7 rounded-md hover:bg-[#28263A]"
+                    onClick={() => setActiveTab(2)}
+                />
+            </Row>
+
+            {/* Right toolbar icons (matching ForgeADE top right) */}
+            <Row className="items-center gap-1">
+                <IconButton iconId={22} size={14.0} fgColor={0xB2B1C6FF} className="w-7 h-7 rounded-full bg-[#2A283E] hover:bg-[#35334E]" />
+                <IconButton iconId={13} size={14.0} fgColor={0xA8A7BCFF} className="w-7 h-7 rounded-md hover:bg-[#28263A]" />
+                <IconButton iconId={23} size={14.0} fgColor={0x9897ACFF} className="w-7 h-7 rounded-md hover:bg-[#28263A]" />
+                <IconButton iconId={24} size={14.0} fgColor={0x9897ACFF} className="w-7 h-7 rounded-md hover:bg-[#28263A]" />
+                <IconButton iconId={25} size={14.0} fgColor={0x9897ACFF} className="w-7 h-7 rounded-md hover:bg-[#28263A]" />
+            </Row>
+        </Row>
+    )
+}
+
+function LeftRail(activeNav: i64, setActiveNav: (i64) -> void, activeWs: i64, setActiveWs: (i64) -> void): Element {
+    return (
+        <Col className="w-[48px] h-full py-2 items-center gap-2 bg-[#1A1926] border-r border-[#272538]">
+            <RailIconBtn iconId={1} active={activeNav === 0} accent={false} onClick={() => setActiveNav(0)} />
+            <RailIconBtn iconId={2} active={activeNav === 1} accent={true} onClick={() => setActiveNav(1)} />
+            <RailIconBtn iconId={3} active={activeNav === 2} accent={false} onClick={() => setActiveNav(2)} />
+            <RailIconBtn iconId={4} active={activeNav === 3} accent={false} onClick={() => setActiveNav(3)} />
+            <RailIconBtn iconId={5} active={activeNav === 4} accent={false} onClick={() => setActiveNav(4)} />
+            <RailIconBtn iconId={6} active={activeNav === 5} accent={false} onClick={() => setActiveNav(5)} />
+
+            <Divider className="w-6 bg-[#2A283E]" />
+
+            <RailIconBtn iconId={7} active={false} accent={false} onClick={() => setActiveNav(0)} />
+            <RailBadge label="GE" active={activeWs === 0} accentBg="bg-[#232234]" fgHex={0xE5E5F0FF} onClick={() => setActiveWs(0)} />
+            <RailBadge label="AR" active={activeWs === 1} accentBg="bg-[#25243A]" fgHex={0xF2F2F8FF} onClick={() => setActiveWs(1)} />
+            <RailBadge label="gov" active={activeWs === 2} accentBg="bg-[#2563EB]" fgHex={0xFFFFFFFF} onClick={() => setActiveWs(2)} />
+            <RailBadge label="gov" active={activeWs === 3} accentBg="bg-[#1D4ED8]" fgHex={0xDBEAFEFF} onClick={() => setActiveWs(3)} />
+            <RailBadge label="F" active={activeWs === 4} accentBg="bg-[#1E2235]" fgHex={0x93C5FDFF} onClick={() => setActiveWs(4)} />
+            <RailBadge label="RA" active={activeWs === 5} accentBg="bg-[#232234]" fgHex={0xD4D4E5FF} onClick={() => setActiveWs(5)} />
+            <RailBadge label="FA" active={activeWs === 6} accentBg="bg-[#232234]" fgHex={0xD4D4E5FF} onClick={() => setActiveWs(6)} />
+
+            <Spacer />
+
+            <IconButton iconId={8} size={14.0} fgColor={0x8E8DA4FF} className="w-7 h-7 rounded-md hover:bg-[#252438]" />
+            <Col className="w-7 h-7 rounded-full items-center justify-center bg-[#232132] border border-[#F59E0B]">
+                <Text className="text-[10px] font-bold text-[#FDE68A]">82</Text>
+            </Col>
+            <IconButton iconId={9} size={14.0} fgColor={0x8E8DA4FF} className="w-7 h-7 rounded-md hover:bg-[#252438]" />
+            <IconButton iconId={10} size={14.0} fgColor={0x8E8DA4FF} className="w-7 h-7 rounded-md hover:bg-[#252438]" />
+        </Col>
+    )
+}
+
+function TimelineTicks(): Element {
+    return (
+        <Col className="w-[24px] h-full pt-[180px] items-center gap-2 bg-[#161522]">
+            <View className="w-2 h-[1.5px] bg-[#3C3A54]" />
+            <View className="w-2 h-[1.5px] bg-[#3C3A54]" />
+            <View className="w-2 h-[1.5px] bg-[#3C3A54]" />
+            <View className="w-2 h-[1.5px] bg-[#3C3A54]" />
+            <View className="w-2 h-[1.5px] bg-[#3C3A54]" />
+            <View className="w-2 h-[1.5px] bg-[#3C3A54]" />
+            <View className="w-2 h-[1.5px] bg-[#3C3A54]" />
+            <View className="w-2 h-[1.5px] bg-[#3C3A54]" />
+            <View className="w-3 h-[1.5px] bg-[#6E6C8E]" />
+            <View className="w-2 h-[1.5px] bg-[#3C3A54]" />
+            <View className="w-2 h-[1.5px] bg-[#3C3A54]" />
+            <View className="w-2 h-[1.5px] bg-[#3C3A54]" />
+        </Col>
+    )
+}
+
+function AssistantMessageCard(): Element {
+    return (
+        <Col className="w-full px-5 py-3.5 gap-1.5 rounded-[10px] bg-[#1C1B29] border border-[#2D2B40]">
+            <Markdown
+                className="w-full text-[13px] text-[#DEDEEB]"
+                text="Perbedaan utama antara **ArcaMotion** (render video offline) dan **Native HTML UI Engine** (pengganti Tauri WebView) sebenarnya cuma satu layer:"
+            />
+
+            <Col className="w-full pl-3 gap-1">
+                <Markdown
+                    className="w-full text-[13px] text-[#E6E6F2]"
+                    text="• Mengganti loop `t = 0..duration` menjadi **event-driven UI loop:**"
+                />
+                <Markdown
+                    className="w-full pl-5 text-[12.5px] text-[#C8C7DB]"
+                    text="1. **Hit-testing** (klik/hover/scroll → target DOM node + `:hover`/`:active`/`:focus`)"
+                />
+                <Markdown
+                    className="w-full pl-5 text-[12.5px] text-[#C8C7DB]"
+                    text="2. **Incremental layout + dirty-rect repaint** (hanya gambar ulang saat state berubah → 0% idle CPU)"
+                />
+                <Markdown
+                    className="w-full pl-5 text-[12.5px] text-[#C8C7DB]"
+                    text="3. **Interactive controls** (`<input>`, `<textarea>`, `<scroll>`, fokus keyboard, clipboard, IME)"
+                />
+                <Markdown
+                    className="w-full pl-5 text-[12.5px] text-[#C8C7DB]"
+                    text="4. **Reactive binding** langsung ke kode **Arca TS-native** (tanpa perlu IPC JSON serialisasi kayak Tauri JS ↔ Rust!)."
+                />
+            </Col>
+
+            <Text className="pt-2 text-[14.5px] font-bold text-[#F4F4FA]">
+                3 Aturan Realistis Supaya Berhasil (Tidak Terjebak Bikin Browser Baru)
+            </Text>
+
+            <Col className="w-full pl-3 gap-1.5">
+                <Markdown
+                    className="w-full text-[12.5px] text-[#D2D1E3]"
+                    text="1. **Jangan kejar 100% spesifikasi browser (W3C).** Bikin browser penuh (float layout, quirks mode, table edge cases, full DOM spec) butuh puluhan tahun (seperti Servo/Ladybird). Fokus ke **App-grade HTML/CSS subset**: Flexbox + Grid, Tailwind utilities, box-shadow, blur, border-radius, SVG, Canvas, form controls — itu sudah mencakup ~95% kebutuhan aplikasi desktop nyata."
+                />
+                <Markdown
+                    className="w-full text-[12.5px] text-[#D2D1E3]"
+                    text="2. **Jangan anggap remeh Text Input & Accessibility.** Render kotak dan teks itu gampang; bikin `<input>` yang mendukung cursor, selection, undo/redo, IME (CJK/emoji), dan VoiceOver adalah 50% kerjaan UI engine sesungguhnya."
+                />
+                <Markdown
+                    className="w-full text-[12.5px] text-[#D2D1E3]"
+                    text="3. **Nilai jualnya vs Tauri bakal gila kalau pakai Arca:**"
+                />
+                <Markdown
+                    className="w-full pl-6 text-[12.5px] text-[#B8B7CC]"
+                    text="◦ Di **Tauri**, app tetap bergantung ke WebKit/WebView2 OS (beda perilaku antar-OS, RAM 100–250 MB, ada bridge IPC JS ↔ Rust)."
+                />
+                <Markdown
+                    className="w-full pl-6 text-[12.5px] text-[#B8B7CC]"
+                    text="◦ Di **Arca Native HTML UI**: **1 bahasa (TS-native), 1 binary ~270 KB, RAM ~45 MB, 0 IPC**, tampilan konsisten di macOS/Linux/Windows, dan **tetap bisa compile UI yang sama ke Web (WASM/HTML).**"
+                />
+            </Col>
+
+            <Markdown
+                className="w-full pt-1 text-[12.5px] text-[#DEDEEB]"
+                text="Kalau penasaran pengen lihat buktinya, window ini 100% dibangun langsung dengan **ArcaX (JSX + Tailwind)** + **Apple Metal GPU + CoreText + Retina SVG** — zero WebView!"
+            />
+        </Col>
+    )
+}
+
+function ChangedFilesBar(diffState: i64, setDiffState: (i64) -> void): Element {
+    const label = diffState === 0
+        ? "1 file changed"
+        : (diffState === 1 ? "Accepted" : "Reverted")
+    const fileLabel = diffState === 0 ? "skia2d-demo.mp4" : "skia2d-demo.mp4"
+
+    return (
+        <Row className="w-full max-w-[780px] h-[42px] px-4 items-center gap-2 rounded-[10px] bg-[#242234] border border-[#34324A]">
+            <Icon iconId={13} size={13.0} fgColor={0x818CF8FF} />
+            <Text className="text-xs font-semibold text-[#ECECF5]">{label}</Text>
+            <Text className="text-xs text-[#8D8CA3]">{fileLabel}</Text>
+            <Spacer />
+            <Button
+                className="h-7 px-3 rounded-md bg-transparent border-transparent hover:bg-[#312F47] text-[#9E9DB4] text-xs"
+                onClick={() => setDiffState(0)}
+            >Review Diff</Button>
+            <Button
+                className="h-7 px-3 rounded-md bg-[#2E2C42] border-[#423F5E] hover:bg-[#393652] text-[#E4E4F0] text-xs"
+                onClick={() => setDiffState(2)}
+            >Revert</Button>
+            <Button
+                iconId={17}
+                className="h-7 px-3 rounded-md bg-[#34D399] border-[#34D399] hover:bg-[#10B981] text-[#07241A] text-xs font-semibold"
+                onClick={() => setDiffState(1)}
+            >Accept All</Button>
+        </Row>
+    )
+}
+
+function ComposerCard(
+    draft: string,
+    setDraft: (string) -> void,
+    accessLabel: string,
+    onCycleAccess: () -> void,
+    modelLabel: string,
+    onCycleModel: () -> void,
+    effortLabel: string,
+    onSubmit: () -> void
+): Element {
+    return (
+        <Col className="w-full max-w-[780px] px-4 py-3 gap-2 rounded-[14px] bg-[#212031] border border-[#3B3954]">
+            <Input
+                value={draft}
+                placeholder="Ask anything... (type here and press Enter)"
+                focused={true}
+                className="w-full h-8 px-0 bg-[#212031] border-0 border-transparent text-[#F2F2F8] text-[13.5px]"
+                onChange={(next: string) => setDraft(next)}
+                onKeyDown={(key: i64) => {
+                    if (key === 36 || key === 76) {
+                        onSubmit()
+                    }
+                }}
+            />
+
+            <Row className="w-full items-center gap-2 pt-1">
+                <IconButton
+                    iconId={8}
+                    size={13.0}
+                    fgColor={0xC8C7DBFF}
+                    className="w-7 h-7 rounded-full bg-[#2B293F] border border-[#3C3A56] hover:bg-[#36344F]"
+                    onClick={() => setDraft("Bikin native UI keren pakai ArcaX + Apple Metal!")}
+                />
+                <Row
+                    className="h-7 px-2 rounded-md items-center gap-1.5 cursor-pointer hover:bg-[#2C2A40]"
+                    onClick={onCycleAccess}
+                >
+                    <Icon iconId={18} size={13.0} fgColor={0xF59E0BFF} />
+                    <Text className="text-xs font-medium text-[#F59E0B]">{accessLabel}</Text>
+                    <Icon iconId={27} size={11.0} fgColor={0x9A99B0FF} />
+                </Row>
+
+                <Spacer />
+
+                <Row className="items-center gap-1.5 pr-1">
+                    <View className="w-3 h-3 rounded-full bg-transparent border border-[#34D399]" />
+                    <Text className="text-[11.5px] text-[#9E9DB4]">8%</Text>
+                </Row>
+                <Row
+                    className="h-7 px-2 rounded-md items-center gap-1.5 cursor-pointer hover:bg-[#2C2A40]"
+                    onClick={onCycleModel}
+                >
+                    <Icon iconId={19} size={13.0} fgColor={0xC4B5FDFF} />
+                    <Text className="text-xs font-medium text-[#C4B5FD]">{modelLabel}</Text>
+                    <Icon iconId={27} size={11.0} fgColor={0x9A99B0FF} />
+                </Row>
+                <Row
+                    className="h-7 px-2.5 rounded-md items-center gap-1.5 cursor-pointer bg-[#2A283E] border border-[#3F3D5A] hover:bg-[#35334F]"
+                    onClick={onCycleModel}
+                >
+                    <Text className="text-xs text-[#DCDCEB]">{effortLabel}</Text>
+                    <Icon iconId={27} size={11.0} fgColor={0x9A99B0FF} />
+                </Row>
+                <IconButton
+                    iconId={20}
+                    size={14.0}
+                    fgColor={0x9A99B0FF}
+                    className="w-7 h-7 rounded-full bg-[#2A283E] border border-[#3B3954] hover:bg-[#35334F]"
+                />
+                <IconButton
+                    iconId={21}
+                    size={14.0}
+                    fgColor={0x15141FFF}
+                    className="w-7 h-7 rounded-full bg-[#FFFFFF] border border-[#FFFFFF] hover:bg-[#E4E4EE]"
+                    onClick={onSubmit}
+                />
+            </Row>
+
+            <Row className="w-full pt-1 items-center gap-4">
+                <Row className="items-center gap-1">
+                    <Icon iconId={29} size={11.0} fgColor={0x7D7C94FF} />
+                    <Text className="text-[11px] text-[#838299]">Local</Text>
+                </Row>
+                <Row className="items-center gap-1">
+                    <Icon iconId={13} size={11.0} fgColor={0x7D7C94FF} />
+                    <Text className="text-[11px] text-[#838299]">main</Text>
+                </Row>
+                <Row className="items-center gap-1">
+                    <Text className="text-[11px] text-[#838299]">1 file</Text>
+                    <Text className="text-[11px] text-[#34D399]">+0</Text>
+                    <Text className="text-[11px] text-[#F87171]">-0</Text>
+                </Row>
+                <Spacer />
+            </Row>
+        </Col>
+    )
+}
+
+function App(): Element {
+    const [activeTab, setActiveTab] = useState<i64>(2)
+    const [activeNav, setActiveNav] = useState<i64>(0)
+    const [activeWs, setActiveWs] = useState<i64>(1)
+    const [draft, setDraft] = useState<string>("ya tolong buatkan coba, tempatkan di example.")
+    const [sentNote, setSentNote] = useState<string>("")
+    const [sendCount, setSendCount] = useState<i64>(0)
+    const [diffState, setDiffState] = useState<i64>(0)
+    const [accessMode, setAccessMode] = useState<i64>(0)
+    const [modelIdx, setModelIdx] = useState<i64>(0)
+    const [scrollY, setScrollY] = useState<f64>(0.0)
+
+    const accessLabel = accessMode === 0
+        ? "Full access"
+        : (accessMode === 1 ? "Ask first" : "Read only")
+    const modelLabel = modelIdx === 0
+        ? "Gemini 4 Neon"
+        : (modelIdx === 1 ? "Gemini 3 Pro" : "Arca Local")
+    const submitPrompt = () => {
+        if (draft !== "") {
+            setSentNote(draft)
+            setSendCount(sendCount + 1)
+            setDraft("")
+        }
+    }
+
+    return (
+        <Col className="w-full h-full bg-[#161522]">
+            <TopBar activeTab={activeTab} setActiveTab={setActiveTab} />
+
+            <Row className="w-full flex-1">
+                <LeftRail
+                    activeNav={activeNav}
+                    setActiveNav={setActiveNav}
+                    activeWs={activeWs}
+                    setActiveWs={setActiveWs}
+                />
+                <TimelineTicks />
+
+                <Col className="flex-1 h-full px-6 pt-3 pb-4 items-center gap-3 bg-[#161522]">
+                    <Scroll
+                        className="w-full max-w-[780px] flex-1 gap-2"
+                        scrollY={scrollY}
+                        onScroll={(dy: f64) => {
+                            const next = scrollY - dy
+                            setScrollY(next < 0.0 ? 0.0 : next)
+                        }}
+                    >
+                        <AssistantMessageCard />
+
+                        {/* Action icons bar (copy, bookmark, branch, thumbs, refresh, timestamp) */}
+                        <Row className="w-full px-1 py-1 items-center gap-3">
+                            <Icon iconId={11} size={13.0} fgColor={0x7D7C94FF} />
+                            <Icon iconId={12} size={13.0} fgColor={0x7D7C94FF} />
+                            <Icon iconId={13} size={13.0} fgColor={0x7D7C94FF} />
+                            <Icon iconId={14} size={13.0} fgColor={0x7D7C94FF} />
+                            <Icon iconId={15} size={13.0} fgColor={0x7D7C94FF} />
+                            <Icon iconId={16} size={13.0} fgColor={0x7D7C94FF} />
+                            <Text className="text-[11px] text-[#7D7C94]">08:46 PM</Text>
+                        </Row>
+
+                        {sendCount > 0 ? (
+                            <Col className="w-full px-4 py-3 gap-1 rounded-[10px] bg-[#242238] border border-[#454266]">
+                                <Text className="text-[11px] font-semibold text-[#A5B4FC]">You</Text>
+                                <Markdown className="w-full text-[13px] text-[#F4F4FA]" text={sentNote} />
+                            </Col>
+                        ) : (
+                            <View className="h-0" />
+                        )}
+                    </Scroll>
+
+                    <ChangedFilesBar diffState={diffState} setDiffState={setDiffState} />
+
+                    <ComposerCard
+                        draft={draft}
+                        setDraft={setDraft}
+                        accessLabel={accessLabel}
+                        onCycleAccess={() => setAccessMode((accessMode + 1) % 3)}
+                        modelLabel={modelLabel}
+                        onCycleModel={() => setModelIdx((modelIdx + 1) % 3)}
+                        effortLabel="High"
+                        onSubmit={submitPrompt}
+                    />
+                </Col>
+            </Row>
+        </Col>
+    )
+}
+
+@needs(Ui, Fs, Env)
+function main(): i32 {
+    let capture_out = ""
+    const ac = arg_count()
+    let i = 1
+    while (i + 1 < ac) {
+        if (str_eq(args(i), "--capture")) {
+            capture_out = args(i + 1)
+        }
+        i++
+    }
+    if (capture_out !== "") {
+        const _ok = capture_app_png(
+            App,
+            "ForgeADE — Native ArcaX Metal UI",
+            1280,
+            840,
+            capture_out,
+            theme: forge_theme(),
+            on_init: register_forge_icons
+        )
+        return 0
+    }
+    mount_app_ex(
+        App,
+        "ForgeADE — Native ArcaX Metal UI",
+        1280,
+        840,
+        theme: forge_theme(),
+        on_init: register_forge_icons
+    )
+    return 0
+}

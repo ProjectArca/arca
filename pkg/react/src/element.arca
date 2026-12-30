@@ -37,7 +37,9 @@ export struct ElementNode {
     disabled: bool,
     active: bool,
     focused: bool,
+    scroll_x: f64,
     scroll_y: f64,
+    tooltip: string,
     progress: f64,
     tex_id: i64,
     img_w: i64,
@@ -50,7 +52,8 @@ export struct ElementNode {
     on_change: (string) -> void,
     on_toggle: (bool) -> void,
     on_key: (i64) -> void,
-    on_scroll: (f64) -> void
+    on_scroll: (f64) -> void,
+    on_scroll_x: (f64) -> void
 }
 
 function ensure_arena(): HeapList<ElementNode> {
@@ -174,7 +177,9 @@ export function el_create(
     disabled: bool = false,
     active: bool = false,
     focused: bool = false,
+    scroll_x: f64 = 0.0,
     scroll_y: f64 = 0.0,
+    tooltip: string = "",
     progress: f64 = 0.0,
     tex_id: i64 = -1,
     img_w: i64 = 0,
@@ -187,7 +192,8 @@ export function el_create(
     onChange: (string) -> void = noop_str,
     onToggle: (bool) -> void = noop_bool,
     onKeyDown: (i64) -> void = noop_i64,
-    onScroll: (f64) -> void = noop_f64
+    onScroll: (f64) -> void = noop_f64,
+    onScrollX: (f64) -> void = noop_f64
 ): Element {
     const arena = ensure_arena()
     const id = arena.len()
@@ -208,7 +214,9 @@ export function el_create(
         disabled: disabled,
         active: active,
         focused: focused,
+        scroll_x: scroll_x,
         scroll_y: scroll_y,
+        tooltip: tooltip,
         progress: progress,
         tex_id: tex_id,
         img_w: img_w,
@@ -221,7 +229,8 @@ export function el_create(
         on_change: onChange,
         on_toggle: onToggle,
         on_key: onKeyDown,
-        on_scroll: onScroll
+        on_scroll: onScroll,
+        on_scroll_x: onScrollX
     }
     arena.push(node)
     return Element { id: id }

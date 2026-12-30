@@ -373,3 +373,9 @@ export function react_dispatch_scroll(el_id: i64, delta_y: f64) {
     const node = el_get(el_id)
     node.on_scroll(delta_y)
 }
+
+export function react_dispatch_scroll_x(el_id: i64, delta_x: f64) {
+    if el_id < 0 || el_id >= el_count() { return }
+    const node = el_get(el_id)
+    node.on_scroll_x(delta_x)
+}

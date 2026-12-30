@@ -1,0 +1,311 @@
+/// Pure Sans-I/O Spring Physics, Easing, Color Interpolation & Keyed UI Animations (`caps = []`).
+///
+/// Designed for zero-idle-CPU native desktop apps:
+/// - Call `anim_begin_frame(now_ms)` once per frame.
+/// - Components/renderers call `anim_spring(...)`, `anim_ease(...)`, `anim_color(...)`, `anim_enter(...)`, or `anim_pulse(...)`.
+/// - If any channel is still in flight, `anim_is_active()` returns `true` so `pkg/native` schedules
+///   a 12ms (~83Hz) frame tick; the moment all channels settle, the event loop returns to 0.0% idle CPU.
+
+import { HeapMap, rt_slot_get, rt_slot_set } from "std/cell"
+
+function slot_anim_last_ms(): i64 { return 31 }
+function slot_anim_dt_us(): i64 { return 32 }
+function slot_anim_active(): i64 { return 33 }
+function slot_anim_reduced(): i64 { return 34 }
+function slot_anim_springs(): i64 { return 35 }
+function slot_anim_colors(): i64 { return 36 }
+function slot_anim_open(): i64 { return 37 }
+
+struct SpringCell {
+    val: f64,
+    vel: f64
+}
+
+struct ColorCell {
+    r: f64,
+    g: f64,
+    b: f64,
+    a: f64
+}
+
+function ensure_springs(): HeapMap<SpringCell> {
+    const h = rt_slot_get(slot_anim_springs())
+    if (h !== 0) { return HeapMap<SpringCell>.from_handle(h) }
+    const m = HeapMap<SpringCell>.new()
+    rt_slot_set(slot_anim_springs(), m.handle)
+    return m
+}
+
+function ensure_colors(): HeapMap<ColorCell> {
+    const h = rt_slot_get(slot_anim_colors())
+    if (h !== 0) { return HeapMap<ColorCell>.from_handle(h) }
+    const m = HeapMap<ColorCell>.new()
+    rt_slot_set(slot_anim_colors(), m.handle)
+    return m
+}
+
+function ensure_open_map(): HeapMap<i64> {
+    const h = rt_slot_get(slot_anim_open())
+    if (h !== 0) { return HeapMap<i64>.from_handle(h) }
+    const m = HeapMap<i64>.new()
+    rt_slot_set(slot_anim_open(), m.handle)
+    return m
+}
+
+function abs_f64(v: f64): f64 {
+    return v < 0.0 ? -v : v
+}
+
+function clamp01(t: f64): f64 {
+    if (t < 0.0) { return 0.0 }
+    if (t > 1.0) { return 1.0 }
+    return t
+}
+
+export function lerp_f64(a: f64, b: f64, t: f64): f64 {
+    const k = clamp01(t)
+    return a + (b - a) * k
+}
+
+export function ease_out_cubic(t: f64): f64 {
+    const x = 1.0 - clamp01(t)
+    return 1.0 - x * x * x
+}
+
+export function ease_out_quint(t: f64): f64 {
+    const x = 1.0 - clamp01(t)
+    return 1.0 - x * x * x * x * x
+}
+
+export function ease_in_out_cubic(t: f64): f64 {
+    const x = clamp01(t)
+    if (x < 0.5) { return 4.0 * x * x * x }
+    const f = -2.0 * x + 2.0
+    return 1.0 - (f * f * f) * 0.5
+}
+
+export function ease_out_back(t: f64): f64 {
+    const x = clamp01(t) - 1.0
+    const c1 = 1.70158
+    const c3 = c1 + 1.0
+    return 1.0 + c3 * x * x * x + c1 * x * x
+}
+
+/// Pack 0..255 float channels into `0xRRGGBBAA`.
+function pack_rgba_f64(r: f64, g: f64, b: f64, a: f64): i64 {
+    let ri = to_i64(r + 0.5)
+    let gi = to_i64(g + 0.5)
+    let bi = to_i64(b + 0.5)
+    let ai = to_i64(a + 0.5)
+    if (ri < 0) { ri = 0 } else if (ri > 255) { ri = 255 }
+    if (gi < 0) { gi = 0 } else if (gi > 255) { gi = 255 }
+    if (bi < 0) { bi = 0 } else if (bi > 255) { bi = 255 }
+    if (ai < 0) { ai = 0 } else if (ai > 255) { ai = 255 }
+    return ((ri * 256 + gi) * 256 + bi) * 256 + ai
+}
+
+/// Scale the alpha channel of a packed `0xRRGGBBAA` color by `opacity` (`0.0..1.0`).
+export function scale_rgba_alpha(rgba: i64, opacity: f64): i64 {
+    if (rgba === 0) { return 0 }
+    if (opacity >= 0.999) { return rgba }
+    if (opacity <= 0.001) { return (rgba / 256) * 256 }
+    const a = rgba % 256
+    const na = to_i64(to_f64(a) * clamp01(opacity) + 0.5)
+    return (rgba / 256) * 256 + (na < 0 ? 0 : (na > 255 ? 255 : na))
+}
+
+/// Smoothly interpolate two packed `0xRRGGBBAA` colors by `t` in `[0, 1]`.
+export function lerp_rgba(c0: i64, c1: i64, t: f64): i64 {
+    const k = clamp01(t)
+    const r0 = to_f64((c0 / 16777216) % 256)
+    const g0 = to_f64((c0 / 65536) % 256)
+    const b0 = to_f64((c0 / 256) % 256)
+    const a0 = to_f64(c0 % 256)
+    const r1 = to_f64((c1 / 16777216) % 256)
+    const g1 = to_f64((c1 / 65536) % 256)
+    const b1 = to_f64((c1 / 256) % 256)
+    const a1 = to_f64(c1 % 256)
+    return pack_rgba_f64(
+        r0 + (r1 - r0) * k,
+        g0 + (g1 - g0) * k,
+        b0 + (b1 - b0) * k,
+        a0 + (a1 - a0) * k
+    )
+}
+
+/// Enable reduced-motion / instant-settle mode (e.g. accessibility or headless snapshot capture).
+export function anim_set_reduced_motion(enabled: bool) {
+    rt_slot_set(slot_anim_reduced(), enabled ? 1 : 0)
+}
+
+export function anim_is_reduced_motion(): bool {
+    return rt_slot_get(slot_anim_reduced()) === 1
+}
+
+/// Begin a new animation frame with monotonic clock `now_ms`. Returns clamped `dt` in seconds.
+export function anim_begin_frame(now_ms: i64): f64 {
+    const prev = rt_slot_get(slot_anim_last_ms())
+    rt_slot_set(slot_anim_last_ms(), now_ms)
+    rt_slot_set(slot_anim_active(), 0)
+    let dt = 0.016
+    if (prev > 0 && now_ms > prev) {
+        dt = to_f64(now_ms - prev) / 1000.0
+        if (dt < 0.001) { dt = 0.001 }
+        if (dt > 0.05) { dt = 0.05 }
+    }
+    rt_slot_set(slot_anim_dt_us(), to_i64(dt * 1000000.0))
+    return dt
+}
+
+export function anim_dt(): f64 {
+    const us = rt_slot_get(slot_anim_dt_us())
+    if (us <= 0) { return 0.016 }
+    return to_f64(us) / 1000000.0
+}
+
+export function anim_now_ms(): i64 {
+    return rt_slot_get(slot_anim_last_ms())
+}
+
+export function anim_mark_active() {
+    if (!anim_is_reduced_motion()) {
+        rt_slot_set(slot_anim_active(), 1)
+    }
+}
+
+/// True if any animation moved or pulsed during the current frame.
+export function anim_is_active(): bool {
+    return rt_slot_get(slot_anim_active()) === 1
+}
+
+/// Spring a keyed scalar smoothly toward `target` (critically-damped feel by default: k=280, d=28).
+export function anim_spring(key: string, target: f64, stiffness: f64 = 280.0, damping: f64 = 28.0): f64 {
+    const map = ensure_springs()
+    if (anim_is_reduced_motion() || !map.has(key)) {
+        map.set(key, SpringCell { val: target, vel: 0.0 })
+        return target
+    }
+    const cur = map.get(key)
+    const diff = target - cur.val
+    if (abs_f64(diff) < 0.002 && abs_f64(cur.vel) < 0.01) {
+        if (cur.val !== target || cur.vel !== 0.0) {
+            map.set(key, SpringCell { val: target, vel: 0.0 })
+        }
+        return target
+    }
+    const dt = anim_dt()
+    const force = diff * stiffness
+    const drag = cur.vel * damping
+    const next_vel = cur.vel + (force - drag) * dt
+    const next_val = cur.val + next_vel * dt
+    map.set(key, SpringCell { val: next_val, vel: next_vel })
+    anim_mark_active()
+    return next_val
+}
+
+/// Smooth exponential easing of a keyed scalar toward `target`.
+export function anim_ease(key: string, target: f64, speed: f64 = 16.0): f64 {
+    const map = ensure_springs()
+    if (anim_is_reduced_motion() || !map.has(key)) {
+        map.set(key, SpringCell { val: target, vel: 0.0 })
+        return target
+    }
+    const cur = map.get(key)
+    const diff = target - cur.val
+    if (abs_f64(diff) < 0.002) {
+        if (cur.val !== target) {
+            map.set(key, SpringCell { val: target, vel: 0.0 })
+        }
+        return target
+    }
+    let step = speed * anim_dt()
+    if (step > 0.65) { step = 0.65 }
+    const next_val = cur.val + diff * step
+    map.set(key, SpringCell { val: next_val, vel: 0.0 })
+    anim_mark_active()
+    return next_val
+}
+
+/// Snap a keyed scalar animation directly to `value`.
+export function anim_snap(key: string, value: f64) {
+    const map = ensure_springs()
+    map.set(key, SpringCell { val: value, vel: 0.0 })
+}
+
+/// Track an overlay/modal/drawer open transition (`0.0 -> 1.0` smoothly on open, resets on close).
+export function anim_enter(key: string, is_open: bool, speed: f64 = 16.0): f64 {
+    const omap = ensure_open_map()
+    const smap = ensure_springs()
+    const prev = omap.has(key) ? omap.get(key) : 0
+    if (!is_open) {
+        if (prev !== 0) {
+            omap.set(key, 0)
+            smap.set(key, SpringCell { val: 0.0, vel: 0.0 })
+        }
+        return 0.0
+    }
+    if (anim_is_reduced_motion()) {
+        omap.set(key, 1)
+        smap.set(key, SpringCell { val: 1.0, vel: 0.0 })
+        return 1.0
+    }
+    if (prev === 0) {
+        omap.set(key, 1)
+        smap.set(key, SpringCell { val: 0.0, vel: 0.0 })
+    }
+    return anim_ease(key, 1.0, speed)
+}
+
+/// Smoothly transition a keyed packed RGBA color toward `target_rgba`.
+export function anim_color(key: string, target_rgba: i64, speed: f64 = 18.0): i64 {
+    const map = ensure_colors()
+    const tr = to_f64((target_rgba / 16777216) % 256)
+    const tg = to_f64((target_rgba / 65536) % 256)
+    const tb = to_f64((target_rgba / 256) % 256)
+    const ta = to_f64(target_rgba % 256)
+    if (anim_is_reduced_motion() || !map.has(key)) {
+        map.set(key, ColorCell { r: tr, g: tg, b: tb, a: ta })
+        return target_rgba
+    }
+    const cur = map.get(key)
+    const dr = tr - cur.r
+    const dg = tg - cur.g
+    const db = tb - cur.b
+    const da = ta - cur.a
+    if (abs_f64(dr) < 0.8 && abs_f64(dg) < 0.8 && abs_f64(db) < 0.8 && abs_f64(da) < 0.8) {
+        if (cur.r !== tr || cur.g !== tg || cur.b !== tb || cur.a !== ta) {
+            map.set(key, ColorCell { r: tr, g: tg, b: tb, a: ta })
+        }
+        return target_rgba
+    }
+    let step = speed * anim_dt()
+    if (step > 0.65) { step = 0.65 }
+    const nr = cur.r + dr * step
+    const ng = cur.g + dg * step
+    const nb = cur.b + db * step
+    const na = cur.a + da * step
+    map.set(key, ColorCell { r: nr, g: ng, b: nb, a: na })
+    anim_mark_active()
+    return pack_rgba_f64(nr, ng, nb, na)
+}
+
+/// Smooth periodic breathing wave in `[min_v, max_v]` over `period_ms` (marks animation active).
+export function anim_pulse(min_v: f64, max_v: f64, period_ms: i64 = 1600): f64 {
+    if (anim_is_reduced_motion() || period_ms <= 0) { return max_v }
+    anim_mark_active()
+    const now = anim_now_ms()
+    const phase = to_f64(now % period_ms) / to_f64(period_ms)
+    const tri = phase < 0.5 ? (phase * 2.0) : ((1.0 - phase) * 2.0)
+    const smooth = ease_in_out_cubic(tri)
+    return min_v + (max_v - min_v) * smooth
+}
+
+/// Smoothly glide a scroll offset toward a target offset (useful for scroll-to-bottom & anchor jumps).
+export function scroll_smooth_step(current: f64, target: f64, speed: f64 = 18.0): f64 {
+    const diff = target - current
+    if (anim_is_reduced_motion() || abs_f64(diff) < 0.5) { return target }
+    let step = speed * anim_dt()
+    if (step > 0.55) { step = 0.55 }
+    anim_mark_active()
+    return current + diff * step
+}

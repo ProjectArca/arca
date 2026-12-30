@@ -8,6 +8,7 @@ import { len as str_len, left as str_left, right as str_right, replace as str_re
 export * from "./flex"
 export * from "./tree"
 export * from "./tw"
+export * from "./anim"
 export * from "./components"
 export * from "./react_layout"
 

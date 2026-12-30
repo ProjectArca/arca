@@ -50,7 +50,8 @@ export {
     react_dispatch_change,
     react_dispatch_toggle,
     react_dispatch_key,
-    react_dispatch_scroll
+    react_dispatch_scroll,
+    react_dispatch_scroll_x
 } from "./fiber"
 
 export {

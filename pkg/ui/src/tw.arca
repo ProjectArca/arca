@@ -155,7 +155,65 @@ function ensure_tw_cache(): HeapMap<TwStyle> {
     return m
 }
 
-function parse_tw_color_name(base: string): i64 {
+function hex_nibble(ch: string): i64 {
+    if str_eq(ch, "0") { return 0 }
+    if str_eq(ch, "1") { return 1 }
+    if str_eq(ch, "2") { return 2 }
+    if str_eq(ch, "3") { return 3 }
+    if str_eq(ch, "4") { return 4 }
+    if str_eq(ch, "5") { return 5 }
+    if str_eq(ch, "6") { return 6 }
+    if str_eq(ch, "7") { return 7 }
+    if str_eq(ch, "8") { return 8 }
+    if str_eq(ch, "9") { return 9 }
+    if str_eq(ch, "a") || str_eq(ch, "A") { return 10 }
+    if str_eq(ch, "b") || str_eq(ch, "B") { return 11 }
+    if str_eq(ch, "c") || str_eq(ch, "C") { return 12 }
+    if str_eq(ch, "d") || str_eq(ch, "D") { return 13 }
+    if str_eq(ch, "e") || str_eq(ch, "E") { return 14 }
+    if str_eq(ch, "f") || str_eq(ch, "F") { return 15 }
+    return -1
+}
+
+function parse_hex_rgba(raw: string): i64 {
+    const n = str_len(raw)
+    if n != 6 && n != 8 { return 0 }
+    let acc: i64 = 0
+    let i = 0
+    while i < n {
+        const d = hex_nibble(str_sub(raw, i, i + 1))
+        if d < 0 { return 0 }
+        acc = acc * 16 + d
+        i = i + 1
+    }
+    if n == 6 {
+        return acc * 256 + 255
+    }
+    return acc
+}
+
+function parse_tw_color_name(spec: string): i64 {
+    let base = spec
+    let alpha_pct: i64 = -1
+    const sl = str_find(spec, "/")
+    if sl > 0 {
+        base = str_sub(spec, 0, sl)
+        const ap = parse_f64(str_sub(spec, sl + 1, str_len(spec)))
+        if ap >= 0.0 {
+            let pct = to_i64(ap)
+            if pct > 100 { pct = 100 }
+            alpha_pct = pct
+        }
+    }
+    const blen = str_len(base)
+    if blen >= 9 && str_eq(str_sub(base, 0, 2), "[#") && str_eq(str_sub(base, blen - 1, blen), "]") {
+        let rgba = parse_hex_rgba(str_sub(base, 2, blen - 1))
+        if rgba != 0 && alpha_pct >= 0 {
+            const a = (alpha_pct * 255) / 100
+            rgba = (rgba / 256) * 256 + a
+        }
+        return rgba
+    }
     if str_eq(base, "bg") { return -1 }
     if str_eq(base, "surface") { return -2 }
     if str_eq(base, "elevated") { return -3 }
@@ -322,13 +380,14 @@ function apply_tw_token(tw: TwStyle, tok: string): TwStyle {
     if str_eq(tok, "justify-center") { out.justify = 2; return out }
     if str_eq(tok, "justify-end") { out.justify = 3; return out }
     if str_eq(tok, "justify-between") { out.justify = 4; return out }
-    if str_eq(tok, "overflow-hidden") { out.overflow = 1; return out }
-    if str_eq(tok, "overflow-auto") || str_eq(tok, "overflow-y-auto") { out.overflow = 2; return out }
+    if str_eq(tok, "overflow-hidden") || str_eq(tok, "overflow-x-hidden") || str_eq(tok, "overflow-y-hidden") { out.overflow = 1; return out }
+    if str_eq(tok, "overflow-auto") || str_eq(tok, "overflow-y-auto") || str_eq(tok, "overflow-x-auto") { out.overflow = 2; return out }
+    if str_eq(tok, "overflow-scroll") || str_eq(tok, "overflow-y-scroll") || str_eq(tok, "overflow-x-scroll") { out.overflow = 3; return out }
     if str_eq(tok, "relative") { out.position = 1; return out }
     if str_eq(tok, "absolute") || str_eq(tok, "fixed") { out.position = 2; return out }
     if str_eq(tok, "inset-0") { out.top = 0.0; out.right = 0.0; out.bottom = 0.0; out.left = 0.0; return out }
     if str_eq(tok, "border") { out.border_w = 1.0; return out }
-    if str_eq(tok, "border-0") { out.border_w = 0.0; return out }
+    if str_eq(tok, "border-0") || str_eq(tok, "border-none") { out.border_w = 0.0; return out }
     if str_eq(tok, "border-2") { out.border_w = 2.0; return out }
     if str_eq(tok, "border-t") { out.border_top_w = 1.0; return out }
     if str_eq(tok, "border-r") { out.border_right_w = 1.0; return out }
@@ -341,6 +400,10 @@ function apply_tw_token(tw: TwStyle, tok: string): TwStyle {
     if str_eq(tok, "rounded-xl") { out.radius = 12.0; return out }
     if str_eq(tok, "rounded-2xl") { out.radius = 16.0; return out }
     if str_eq(tok, "rounded-full") { out.radius = 9999.0; return out }
+    if tlen > 9 && str_eq(str_sub(tok, 0, 8), "rounded-") {
+        const rv = parse_tw_scale(str_sub(tok, 8, tlen))
+        if rv >= 0.0 { out.radius = rv; return out }
+    }
     if str_eq(tok, "shadow-sm") { out.shadow = 1; return out }
     if str_eq(tok, "shadow") || str_eq(tok, "shadow-md") { out.shadow = 2; return out }
     if str_eq(tok, "shadow-lg") { out.shadow = 3; return out }
@@ -351,6 +414,9 @@ function apply_tw_token(tw: TwStyle, tok: string): TwStyle {
     if str_eq(tok, "text-base") { out.font_size = 14.0; return out }
     if str_eq(tok, "text-lg") { out.font_size = 16.0; return out }
     if str_eq(tok, "text-xl") { out.font_size = 18.0; return out }
+    if str_eq(tok, "text-left") { out.text_align = 1; return out }
+    if str_eq(tok, "text-center") { out.text_align = 2; return out }
+    if str_eq(tok, "text-right") { out.text_align = 3; return out }
     if str_eq(tok, "font-normal") { out.font_weight = 400; return out }
     if str_eq(tok, "font-medium") { out.font_weight = 500; return out }
     if str_eq(tok, "font-semibold") { out.font_weight = 600; return out }
@@ -361,6 +427,38 @@ function apply_tw_token(tw: TwStyle, tok: string): TwStyle {
     if str_eq(tok, "underline") { out.underline = true; return out }
     if str_eq(tok, "cursor-pointer") { out.cursor = 1; return out }
     if str_eq(tok, "cursor-text") { out.cursor = 2; return out }
+    if str_eq(tok, "cursor-default") { out.cursor = 3; return out }
+    if str_eq(tok, "cursor-not-allowed") { out.cursor = 4; return out }
+    if str_eq(tok, "cursor-ew-resize") || str_eq(tok, "cursor-col-resize") { out.cursor = 5; return out }
+    if str_eq(tok, "cursor-ns-resize") || str_eq(tok, "cursor-row-resize") { out.cursor = 6; return out }
+    if str_eq(tok, "cursor-grab") || str_eq(tok, "cursor-grabbing") { out.cursor = 7; return out }
+    if str_eq(tok, "cursor-crosshair") { out.cursor = 8; return out }
+    if str_eq(tok, "transition") || str_eq(tok, "transition-colors") || str_eq(tok, "transition-all") || str_eq(tok, "transition-opacity") {
+        if out.transition_ms == 0 { out.transition_ms = 140 }
+        return out
+    }
+    if str_eq(tok, "transition-none") { out.transition_ms = -1; return out }
+    if str_eq(tok, "animate-pulse") { out.animate = 1; return out }
+    if str_eq(tok, "animate-fade-in") { out.animate = 2; return out }
+    if str_eq(tok, "animate-slide-up") { out.animate = 3; return out }
+    if str_eq(tok, "animate-slide-left") { out.animate = 4; return out }
+    if str_eq(tok, "animate-slide-right") { out.animate = 5; return out }
+    if str_eq(tok, "animate-scale-in") { out.animate = 6; return out }
+    if tlen > 9 && str_eq(str_sub(tok, 0, 9), "duration-") {
+        const ms = to_i64(parse_f64(str_sub(tok, 9, tlen)))
+        if ms > 0 { out.transition_ms = ms }
+        return out
+    }
+    if tlen > 8 && str_eq(str_sub(tok, 0, 8), "opacity-") {
+        const op = parse_f64(str_sub(tok, 8, tlen)) / 100.0
+        if op >= 0.0 { out.opacity = op > 1.0 ? 1.0 : op }
+        return out
+    }
+    if tlen > 2 && str_eq(str_sub(tok, 0, 2), "z-") {
+        const zv = to_i64(parse_f64(str_sub(tok, 2, tlen)))
+        if zv > 0 { out.z_index = zv }
+        return out
+    }
 
     if tlen > 2 && str_eq(str_sub(tok, 0, 2), "p-") {
         const v = parse_tw_scale(str_sub(tok, 2, tlen))
@@ -395,6 +493,41 @@ function apply_tw_token(tw: TwStyle, tok: string): TwStyle {
     if tlen > 3 && str_eq(str_sub(tok, 0, 3), "pl-") {
         const v = parse_tw_scale(str_sub(tok, 3, tlen))
         if v >= 0.0 { out.pl = v }
+        return out
+    }
+    if tlen > 2 && str_eq(str_sub(tok, 0, 2), "m-") {
+        const v = parse_tw_scale(str_sub(tok, 2, tlen))
+        if v >= 0.0 { out.mt = v; out.mr = v; out.mb = v; out.ml = v }
+        return out
+    }
+    if tlen > 3 && str_eq(str_sub(tok, 0, 3), "mx-") {
+        const v = parse_tw_scale(str_sub(tok, 3, tlen))
+        if v >= 0.0 { out.ml = v; out.mr = v }
+        return out
+    }
+    if tlen > 3 && str_eq(str_sub(tok, 0, 3), "my-") {
+        const v = parse_tw_scale(str_sub(tok, 3, tlen))
+        if v >= 0.0 { out.mt = v; out.mb = v }
+        return out
+    }
+    if tlen > 3 && str_eq(str_sub(tok, 0, 3), "mt-") {
+        const v = parse_tw_scale(str_sub(tok, 3, tlen))
+        if v >= 0.0 { out.mt = v }
+        return out
+    }
+    if tlen > 3 && str_eq(str_sub(tok, 0, 3), "mr-") {
+        const v = parse_tw_scale(str_sub(tok, 3, tlen))
+        if v >= 0.0 { out.mr = v }
+        return out
+    }
+    if tlen > 3 && str_eq(str_sub(tok, 0, 3), "mb-") {
+        const v = parse_tw_scale(str_sub(tok, 3, tlen))
+        if v >= 0.0 { out.mb = v }
+        return out
+    }
+    if tlen > 3 && str_eq(str_sub(tok, 0, 3), "ml-") {
+        const v = parse_tw_scale(str_sub(tok, 3, tlen))
+        if v >= 0.0 { out.ml = v }
         return out
     }
     if tlen > 4 && str_eq(str_sub(tok, 0, 4), "gap-") {
@@ -432,7 +565,13 @@ function apply_tw_token(tw: TwStyle, tok: string): TwStyle {
         return out
     }
     if tlen > 5 && str_eq(str_sub(tok, 0, 5), "text-") {
-        const c = parse_tw_color_name(str_sub(tok, 5, tlen))
+        const rest = str_sub(tok, 5, tlen)
+        const rlen = str_len(rest)
+        if rlen >= 4 && str_eq(str_sub(rest, 0, 1), "[") && !str_eq(str_sub(rest, 0, 2), "[#") && str_eq(str_sub(rest, rlen - 1, rlen), "]") {
+            const fs = parse_tw_scale(rest)
+            if fs > 0.0 { out.font_size = fs; return out }
+        }
+        const c = parse_tw_color_name(rest)
         if c != 0 { out.text_color = c }
         return out
     }

@@ -16,7 +16,7 @@
 
 ArcaClosure* arca_closure_new(void* fn_ptr, const void* env_data, int64_t env_size) {
     size_t esz = env_size > 0 ? (size_t)env_size : 0;
-    ArcaClosure* c = (ArcaClosure*)malloc(sizeof(ArcaClosure) + esz);
+    ArcaClosure* c = (ArcaClosure*)arca_scratch_alloc(sizeof(ArcaClosure) + esz);
     if (!c) return NULL;
     c->fn = fn_ptr;
     if (esz > 0 && env_data) {
@@ -275,10 +275,13 @@ int32_t arca_parse_int(const char* s) { return s ? (int32_t)atoi(s) : 0; }
 int64_t arca_parse_i64(const char* s) { return s ? (int64_t)strtoll(s, NULL, 10) : 0; }
 
 const char* arca_int_to_str(int64_t n) {
-    static _Thread_local char slots[32][32];
-    static _Thread_local int idx = 0;
-    char* buf = slots[idx];
-    idx = (idx + 1) & 31;
+    char* buf = (char*)arca_scratch_alloc(32);
+    if (!buf) {
+        static _Thread_local char slots[32][32];
+        static _Thread_local int idx = 0;
+        buf = slots[idx];
+        idx = (idx + 1) & 31;
+    }
     snprintf(buf, 32, "%lld", (long long)n);
     return buf;
 }

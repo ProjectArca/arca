@@ -34,10 +34,10 @@ extern void arca_scratch_end(void);
 #define GLYPH_HASH_CAP  8192
 #define FONT_FACES      7
 #define FONT_SIZE_SLOTS 128
-#define ICON_MAX        64
+#define ICON_MAX        256
 #define ICON_TILE       48
 #define ICON_ATLAS_W    768
-#define ICON_ATLAS_H    192
+#define ICON_ATLAS_H    768
 
 // Exact 48-byte 16-byte-aligned Quad instance (C == MSL)
 typedef struct __attribute__((aligned(16))) {
@@ -113,7 +113,10 @@ static const char *ARCA_UI_MSL =
 "fragment float4 fs_glyph(GlyphVS in [[stage_in]], texture2d<float> atlas [[texture(0)]]) {\n"
 "    constexpr sampler s(mag_filter::linear, min_filter::linear);\n"
 "    float a = atlas.sample(s, in.uv).r;\n"
-"    return float4(in.col.rgb, in.col.a * a);\n"
+"    float luma = dot(in.col.rgb, float3(0.299, 0.587, 0.114));\n"
+"    float gamma = mix(0.94, 0.68, luma);\n"
+"    float ao = a > 0.001 ? pow(a, gamma) : 0.0;\n"
+"    return float4(in.col.rgb, in.col.a * ao);\n"
 "}\n"
 "fragment float4 fs_tex(GlyphVS in [[stage_in]], texture2d<float> tex [[texture(0)]]) {\n"
 "    constexpr sampler s(mag_filter::linear, min_filter::linear);\n"
@@ -141,6 +144,12 @@ typedef struct {
     uint8_t loaded;
     float u0, v0, u1, v1;
 } IconSlot;
+
+#define MAX_LINK_HITS 256
+typedef struct {
+    float x, y, w, h;
+    char url[512];
+} LinkHit;
 
 typedef struct {
     NSWindow *window;
@@ -196,9 +205,15 @@ typedef struct {
     float layer_scale;
     int needs_resize;
     int closed;
+    int anim_active;
+    int caret_active;
     id delegate;
     int64_t frame_cursor;
     int64_t last_cursor;
+
+    // Rendered Markdown link hitboxes for current frame (exact hover underline + cursor + click)
+    LinkHit link_hits[MAX_LINK_HITS];
+    int link_hit_count;
 
     // Last polled event state
     double ev_x, ev_y, ev_dx, ev_dy;
@@ -317,13 +332,13 @@ static CTFontRef get_font(ArcaMetalWin *w, int face, double size_pt) {
     double pt = (double)slot * 0.5;
     if (!w->font_cache[face][slot]) {
         CTFontRef cf = NULL;
-        if (face == 0 && g_sans_family[0])      cf = create_custom_ctfont(g_sans_family, pt, 400.0, 0);
-        else if (face == 1 && g_sans_family[0]) cf = create_custom_ctfont(g_sans_family, pt, 500.0, 0);
-        else if (face == 2 && g_sans_family[0]) cf = create_custom_ctfont(g_sans_family, pt, 600.0, 0);
-        else if (face == 4 && g_sans_family[0]) cf = create_custom_ctfont(g_sans_family, pt, 700.0, 0);
-        else if (face == 6 && g_sans_family[0]) cf = create_custom_ctfont(g_sans_family, pt, 400.0, 1);
-        else if (face == 3 && g_mono_family[0]) cf = create_custom_ctfont(g_mono_family, pt, 400.0, 0);
-        else if (face == 5 && g_mono_family[0]) cf = create_custom_ctfont(g_mono_family, pt, 500.0, 0);
+        if (face == 0 && g_sans_family[0])      cf = create_custom_ctfont(g_sans_family, pt, 440.0, 0);
+        else if (face == 1 && g_sans_family[0]) cf = create_custom_ctfont(g_sans_family, pt, 530.0, 0);
+        else if (face == 2 && g_sans_family[0]) cf = create_custom_ctfont(g_sans_family, pt, 620.0, 0);
+        else if (face == 4 && g_sans_family[0]) cf = create_custom_ctfont(g_sans_family, pt, 740.0, 0);
+        else if (face == 6 && g_sans_family[0]) cf = create_custom_ctfont(g_sans_family, pt, 440.0, 1);
+        else if (face == 3 && g_mono_family[0]) cf = create_custom_ctfont(g_mono_family, pt, 440.0, 0);
+        else if (face == 5 && g_mono_family[0]) cf = create_custom_ctfont(g_mono_family, pt, 540.0, 0);
 
         if (!cf) {
             NSFont *nf = nil;
@@ -607,32 +622,41 @@ static void add_svg_path_d(CGMutablePathRef path, const char *d) {
     }
 }
 
-int64_t arca_native_load_svg_icon(int64_t handle, int64_t icon_id, const char *svg_path) {
-    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
-    if (!w || icon_id < 0 || icon_id >= ICON_MAX || !svg_path) return 0;
+static int64_t load_svg_icon_from_str_internal(ArcaMetalWin *w, int64_t icon_id, const char *s) {
+    if (!w || icon_id < 0 || icon_id >= ICON_MAX || !s) return 0;
     @autoreleasepool {
-        NSString *svg = [NSString stringWithContentsOfFile:[NSString stringWithUTF8String:svg_path]
-                                                  encoding:NSUTF8StringEncoding error:nil];
-        if (!svg) return 0;
-        const char *s = [svg UTF8String];
-        CGMutablePathRef path = CGPathCreateMutable();
+        // Parse optional viewBox="minX minY vbW vbH" (defaults to Tabler 0 0 24 24)
+        float vb_x = 0.0f, vb_y = 0.0f, vb_w = 24.0f, vb_h = 24.0f;
+        const char *vbp = strstr(s, "viewBox=\"");
+        if (vbp) {
+            const char *vp = vbp + 9;
+            float a = parse_num(&vp), b = parse_num(&vp), c = parse_num(&vp), d = parse_num(&vp);
+            if (c > 0.0f && d > 0.0f) { vb_x = a; vb_y = b; vb_w = c; vb_h = d; }
+        }
+        int svg_filled = (strstr(s, "fill=\"currentColor\"") != NULL) ||
+                         (strstr(s, "fill=\"#") != NULL && strstr(s, "stroke=\"currentColor\"") == NULL);
+
+        CGMutablePathRef stroke_path = CGPathCreateMutable();
+        CGMutablePathRef fill_path = CGPathCreateMutable();
         const char *cur = s;
         while ((cur = strstr(cur, "<path")) != NULL) {
             const char *end = strchr(cur, '>');
             if (!end) break;
             const char *snone = strstr(cur, "stroke=\"none\"");
-            if (!snone || snone > end) {
-                const char *dp = strstr(cur, "d=\"");
-                if (dp && dp < end) {
-                    dp += 3;
-                    const char *de = strchr(dp, '"');
-                    if (de && de < end) {
-                        size_t n = (size_t)(de - dp);
-                        char *tmp = (char *)malloc(n + 1);
-                        memcpy(tmp, dp, n); tmp[n] = '\0';
-                        add_svg_path_d(path, tmp);
-                        free(tmp);
-                    }
+            const char *pfill_cur = strstr(cur, "fill=\"currentColor\"");
+            int is_fill_only = (pfill_cur && pfill_cur < end) || (svg_filled && (!strstr(cur, "fill=\"none\"") || strstr(cur, "fill=\"none\"") > end));
+            int skip_stroke = (snone && snone < end);
+            const char *dp = strstr(cur, "d=\"");
+            if (dp && dp < end) {
+                dp += 3;
+                const char *de = strchr(dp, '"');
+                if (de && de < end) {
+                    size_t n = (size_t)(de - dp);
+                    char *tmp = (char *)malloc(n + 1);
+                    memcpy(tmp, dp, n); tmp[n] = '\0';
+                    if (is_fill_only) add_svg_path_d(fill_path, tmp);
+                    if (!skip_stroke && !svg_filled) add_svg_path_d(stroke_path, tmp);
+                    free(tmp);
                 }
             }
             cur = end + 1;
@@ -643,7 +667,43 @@ int64_t arca_native_load_svg_icon(int64_t handle, int64_t icon_id, const char *s
             const char *cxp = strstr(cur, "cx=\""); const char *cyp = strstr(cur, "cy=\""); const char *rp = strstr(cur, "r=\"");
             if (cxp && cyp && rp && cxp < end && cyp < end && rp < end) {
                 float cx = strtof(cxp + 4, NULL), cy = strtof(cyp + 4, NULL), r = strtof(rp + 3, NULL);
-                CGPathAddEllipseInRect(path, NULL, CGRectMake(cx - r, cy - r, r * 2, r * 2));
+                CGPathAddEllipseInRect(svg_filled ? fill_path : stroke_path, NULL, CGRectMake(cx - r, cy - r, r * 2, r * 2));
+            }
+            cur = end + 1;
+        }
+        cur = s;
+        while ((cur = strstr(cur, "<rect")) != NULL) {
+            const char *end = strchr(cur, '>'); if (!end) break;
+            const char *xp = strstr(cur, "x=\""); const char *yp = strstr(cur, "y=\"");
+            const char *wp = strstr(cur, "width=\""); const char *hp = strstr(cur, "height=\"");
+            const char *rxp = strstr(cur, "rx=\"");
+            if (xp && yp && wp && hp && xp < end && yp < end && wp < end && hp < end) {
+                float rx_v = strtof(xp + 3, NULL), ry_v = strtof(yp + 3, NULL);
+                float rw_v = strtof(wp + 7, NULL), rh_v = strtof(hp + 8, NULL);
+                float rad = (rxp && rxp < end) ? strtof(rxp + 4, NULL) : 0.0f;
+                CGMutablePathRef tgt = svg_filled ? fill_path : stroke_path;
+                if (rad > 0.0f) {
+                    CGPathAddRoundedRect(tgt, NULL, CGRectMake(rx_v, ry_v, rw_v, rh_v), rad, rad);
+                } else {
+                    CGPathAddRect(tgt, NULL, CGRectMake(rx_v, ry_v, rw_v, rh_v));
+                }
+            }
+            cur = end + 1;
+        }
+        cur = s;
+        while ((cur = strstr(cur, "<polyline")) != NULL) {
+            const char *end = strchr(cur, '>'); if (!end) break;
+            const char *pp = strstr(cur, "points=\"");
+            if (pp && pp < end) {
+                const char *p = pp + 8;
+                int first = 1;
+                while (p < end && *p != '"') {
+                    float px = parse_num(&p);
+                    float py = parse_num(&p);
+                    if (first) { CGPathMoveToPoint(stroke_path, NULL, px, py); first = 0; }
+                    else { CGPathAddLineToPoint(stroke_path, NULL, px, py); }
+                    while (p < end && (isspace((unsigned char)*p) || *p == ',')) p++;
+                }
             }
             cur = end + 1;
         }
@@ -653,8 +713,8 @@ int64_t arca_native_load_svg_icon(int64_t handle, int64_t icon_id, const char *s
             const char *x1p = strstr(cur, "x1=\""); const char *y1p = strstr(cur, "y1=\"");
             const char *x2p = strstr(cur, "x2=\""); const char *y2p = strstr(cur, "y2=\"");
             if (x1p && y1p && x2p && y2p && x1p < end && y1p < end && x2p < end && y2p < end) {
-                CGPathMoveToPoint(path, NULL, strtof(x1p + 4, NULL), strtof(y1p + 4, NULL));
-                CGPathAddLineToPoint(path, NULL, strtof(x2p + 4, NULL), strtof(y2p + 4, NULL));
+                CGPathMoveToPoint(stroke_path, NULL, strtof(x1p + 4, NULL), strtof(y1p + 4, NULL));
+                CGPathAddLineToPoint(stroke_path, NULL, strtof(x2p + 4, NULL), strtof(y2p + 4, NULL));
             }
             cur = end + 1;
         }
@@ -664,17 +724,30 @@ int64_t arca_native_load_svg_icon(int64_t handle, int64_t icon_id, const char *s
         CGContextRef ctx = CGBitmapContextCreate(buf, ICON_TILE, ICON_TILE, 8, ICON_TILE, cs, (CGBitmapInfo)kCGImageAlphaNone);
         CGContextSetAllowsAntialiasing(ctx, true);
         CGContextSetShouldAntialias(ctx, true);
-        CGContextTranslateCTM(ctx, 0, ICON_TILE);
-        CGContextScaleCTM(ctx, (CGFloat)ICON_TILE / 24.0, -(CGFloat)ICON_TILE / 24.0);
-        CGContextSetGrayStrokeColor(ctx, 1.0, 1.0);
-        CGContextSetLineWidth(ctx, 1.85);
-        CGContextSetLineCap(ctx, kCGLineCapRound);
-        CGContextSetLineJoin(ctx, kCGLineJoinRound);
-        CGContextAddPath(ctx, path);
-        CGContextStrokePath(ctx);
+        float vb_max = fmaxf(vb_w, vb_h);
+        float sc_x = (float)ICON_TILE / vb_max;
+        float pad_x = ((vb_max - vb_w) * 0.5f) * sc_x;
+        float pad_y = ((vb_max - vb_h) * 0.5f) * sc_x;
+        CGContextTranslateCTM(ctx, pad_x, (CGFloat)ICON_TILE - pad_y);
+        CGContextScaleCTM(ctx, sc_x, -sc_x);
+        CGContextTranslateCTM(ctx, -vb_x, -vb_y);
+        if (!CGPathIsEmpty(fill_path)) {
+            CGContextSetGrayFillColor(ctx, 1.0, 1.0);
+            CGContextAddPath(ctx, fill_path);
+            CGContextFillPath(ctx);
+        }
+        if (!CGPathIsEmpty(stroke_path)) {
+            CGContextSetGrayStrokeColor(ctx, 1.0, 1.0);
+            CGContextSetLineWidth(ctx, 1.85 * (vb_max / 24.0f));
+            CGContextSetLineCap(ctx, kCGLineCapRound);
+            CGContextSetLineJoin(ctx, kCGLineJoinRound);
+            CGContextAddPath(ctx, stroke_path);
+            CGContextStrokePath(ctx);
+        }
         CGContextRelease(ctx);
         CGColorSpaceRelease(cs);
-        CGPathRelease(path);
+        CGPathRelease(stroke_path);
+        CGPathRelease(fill_path);
 
         int col = (int)(icon_id % 16);
         int row = (int)(icon_id / 16);
@@ -691,6 +764,21 @@ int64_t arca_native_load_svg_icon(int64_t handle, int64_t icon_id, const char *s
         slot->u1 = (float)(ox + ICON_TILE) / (float)ICON_ATLAS_W;
         slot->v1 = (float)(oy + ICON_TILE) / (float)ICON_ATLAS_H;
         return 1;
+    }
+}
+
+int64_t arca_native_load_svg_icon_str(int64_t handle, int64_t icon_id, const char *svg_str) {
+    return load_svg_icon_from_str_internal((ArcaMetalWin *)(intptr_t)handle, icon_id, svg_str);
+}
+
+int64_t arca_native_load_svg_icon(int64_t handle, int64_t icon_id, const char *svg_path) {
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
+    if (!w || icon_id < 0 || icon_id >= ICON_MAX || !svg_path) return 0;
+    @autoreleasepool {
+        NSString *svg = [NSString stringWithContentsOfFile:[NSString stringWithUTF8String:svg_path]
+                                                  encoding:NSUTF8StringEncoding error:nil];
+        if (!svg) return 0;
+        return load_svg_icon_from_str_internal(w, icon_id, [svg UTF8String]);
     }
 }
 
@@ -723,6 +811,8 @@ int64_t arca_native_window_open(const char *title, int64_t width, int64_t height
         qd.colorAttachments[0].blendingEnabled = YES;
         qd.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
         qd.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+        qd.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorOne;
+        qd.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
         id<MTLRenderPipelineState> qpipe = [dev newRenderPipelineStateWithDescriptor:qd error:&err];
         if (!qpipe) return 0;
 
@@ -733,6 +823,8 @@ int64_t arca_native_window_open(const char *title, int64_t width, int64_t height
         gd.colorAttachments[0].blendingEnabled = YES;
         gd.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
         gd.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+        gd.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorOne;
+        gd.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
         id<MTLRenderPipelineState> gpipe = [dev newRenderPipelineStateWithDescriptor:gd error:&err];
         if (!gpipe) return 0;
 
@@ -743,6 +835,8 @@ int64_t arca_native_window_open(const char *title, int64_t width, int64_t height
         td.colorAttachments[0].blendingEnabled = YES;
         td.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
         td.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+        td.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorOne;
+        td.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
         id<MTLRenderPipelineState> tpipe = [dev newRenderPipelineStateWithDescriptor:td error:&err];
         if (!tpipe) return 0;
 
@@ -764,7 +858,7 @@ int64_t arca_native_window_open(const char *title, int64_t width, int64_t height
         layer.device = dev;
         layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
         layer.framebufferOnly = YES;
-        layer.maximumDrawableCount = 2;
+        layer.maximumDrawableCount = 3;
         layer.presentsWithTransaction = NO;
         layer.contentsScale = scale;
         layer.contentsGravity = kCAGravityTopLeft;
@@ -838,6 +932,9 @@ void arca_native_begin_frame(int64_t handle, int64_t clear_rgba) {
     w->op_count = 0;
     w->clip_depth = 0;
     w->frame_cursor = 0;
+    w->anim_active = 0;
+    w->caret_active = 0;
+    w->link_hit_count = 0;
     w->clear_rgba = (uint32_t)clear_rgba;
     NSRect b = w->window.contentView.bounds;
     float sc = w->window.backingScaleFactor > 0 ? (float)w->window.backingScaleFactor : 2.0f;
@@ -922,11 +1019,76 @@ static void emit_ctline(ArcaMetalWin *w, CTLineRef line, int face, int size_slot
     CFArrayRef runs = CTLineGetGlyphRuns(line);
     CFIndex runCount = CFArrayGetCount(runs);
     float sc = w->scale;
+    // First pass: emit subtle rounded pill backgrounds for inline `code` runs & track/underline hovered Markdown links
+    for (CFIndex r = 0; r < runCount; r++) {
+        CTRunRef run = (CTRunRef)CFArrayGetValueAtIndex(runs, r);
+        NSDictionary *attrs = (__bridge NSDictionary *)CTRunGetAttributes(run);
+        NSNumber *isCode = attrs[@"ArcaCodeBg"];
+        if (isCode && [isCode intValue] > 0) {
+            CGFloat asc = 0, desc = 0, lead = 0;
+            double rw = CTRunGetTypographicBounds(run, CFRangeMake(0, 0), &asc, &desc, &lead);
+            CGPoint pt = CGPointZero;
+            CTRunGetPositions(run, CFRangeMake(0, 1), &pt);
+            int is_light_pill = ([isCode intValue] == 2);
+            int64_t p_fill = is_light_pill ? (int64_t)0xEBEAE7FF : (int64_t)0x26253BFF;
+            int64_t p_bord = is_light_pill ? (int64_t)0xD6D3D1FF : (int64_t)0x383652FF;
+            arca_native_push_quad_ex(
+                (int64_t)(intptr_t)w,
+                (double)(x + (float)pt.x) - 2.5,
+                (double)(baseline_y - (float)asc) - 1.0,
+                rw + 5.0,
+                (double)(asc + desc) + 2.0,
+                4.0, 1.0, p_fill, p_bord
+            );
+        }
+        NSString *linkUrl = attrs[@"ArcaLinkURL"];
+        if (linkUrl && linkUrl.length > 0) {
+            CGFloat asc = 0, desc = 0, lead = 0;
+            double rw = CTRunGetTypographicBounds(run, CFRangeMake(0, 0), &asc, &desc, &lead);
+            CGPoint pt = CGPointZero;
+            CTRunGetPositions(run, CFRangeMake(0, 1), &pt);
+            float lx = x + (float)pt.x;
+            float ly = baseline_y - (float)asc - 1.0f;
+            float lw = (float)rw;
+            float lh = (float)(asc + desc) + 2.0f;
+            float cx0 = lx, cy0 = ly, cx1 = lx + lw, cy1 = ly + lh;
+            if (w->clip_depth > 0) {
+                float *cp = w->clip_stack[w->clip_depth - 1];
+                if (cx0 < cp[0]) cx0 = cp[0];
+                if (cy0 < cp[1]) cy0 = cp[1];
+                if (cx1 > cp[0] + cp[2]) cx1 = cp[0] + cp[2];
+                if (cy1 > cp[1] + cp[3]) cy1 = cp[1] + cp[3];
+            }
+            if (cx1 > cx0 && cy1 > cy0) {
+                if (w->link_hit_count < MAX_LINK_HITS) {
+                    LinkHit *lh_slot = &w->link_hits[w->link_hit_count++];
+                    lh_slot->x = cx0; lh_slot->y = cy0;
+                    lh_slot->w = cx1 - cx0; lh_slot->h = cy1 - cy0;
+                    const char *u8 = [linkUrl UTF8String];
+                    if (u8) { strncpy(lh_slot->url, u8, sizeof(lh_slot->url) - 1); lh_slot->url[sizeof(lh_slot->url) - 1] = '\0'; }
+                    else { lh_slot->url[0] = '\0'; }
+                }
+                if (w->ev_x >= cx0 && w->ev_x <= cx1 && w->ev_y >= cy0 && w->ev_y <= cy1) {
+                    NSNumber *colNum = attrs[@"ArcaRGBA"];
+                    uint32_t ucol = colNum ? (uint32_t)[colNum unsignedIntValue] : rgba;
+                    arca_native_push_quad((int64_t)(intptr_t)w, (double)lx, (double)(baseline_y + 1.5f), (double)lw, 1.0, 0.0, (int64_t)ucol);
+                    w->frame_cursor = 1;
+                }
+            }
+        }
+    }
+    // Second pass: emit glyphs
     for (CFIndex r = 0; r < runCount; r++) {
         CTRunRef run = (CTRunRef)CFArrayGetValueAtIndex(runs, r);
         CFDictionaryRef attrs = CTRunGetAttributes(run);
+        NSDictionary *nsAttrs = (__bridge NSDictionary *)attrs;
+        NSNumber *faceNum = nsAttrs[@"ArcaFace"];
+        NSNumber *colNum = nsAttrs[@"ArcaRGBA"];
+        int runFace = faceNum ? [faceNum intValue] : face;
+        uint32_t runRgba = colNum ? (uint32_t)[colNum unsignedIntValue] : rgba;
         CTFontRef runFont = (CTFontRef)CFDictionaryGetValue(attrs, kCTFontAttributeName);
-        if (!runFont) runFont = get_font(w, face, (double)size_slot * 0.5);
+        if (!runFont) runFont = get_font(w, runFace, (double)size_slot * 0.5);
+        int runSlot = runFont ? size_to_half_slot(CTFontGetSize(runFont)) : size_slot;
         CFIndex n = CTRunGetGlyphCount(run);
         if (n <= 0) continue;
         CGGlyph *gs = (CGGlyph *)malloc((size_t)n * sizeof(CGGlyph));
@@ -935,7 +1097,7 @@ static void emit_ctline(ArcaMetalWin *w, CTLineRef line, int face, int size_slot
         CTRunGetPositions(run, CFRangeMake(0, n), ps);
         for (CFIndex i = 0; i < n; i++) {
             if (w->glyph_count >= MAX_GLYPHS) break;
-            GlyphEntry *e = lookup_or_raster_glyph(w, runFont, face, size_slot, gs[i]);
+            GlyphEntry *e = lookup_or_raster_glyph(w, runFont, runFace, runSlot, gs[i]);
             if (!e || e->w == 0 || e->h == 0) continue;
             uint32_t idx = w->glyph_count++;
             GlyphInst *inst = &w->glyphs[idx];
@@ -947,7 +1109,7 @@ static void emit_ctline(ArcaMetalWin *w, CTLineRef line, int face, int size_slot
             inst->uv[1] = (float)e->ay / (float)ATLAS_H;
             inst->uv[2] = (float)(e->ax + e->w) / (float)ATLAS_W;
             inst->uv[3] = (float)(e->ay + e->h) / (float)ATLAS_H;
-            inst->rgba = rgba; inst->_p0 = inst->_p1 = inst->_p2 = 0;
+            inst->rgba = runRgba; inst->_p0 = inst->_p1 = inst->_p2 = 0;
             push_op_batch(w, OP_GLYPH, idx);
         }
         free(gs); free(ps);
@@ -1005,6 +1167,7 @@ static double layout_text_wrapped_internal(ArcaMetalWin *w, const char *text, do
         float cur_y = (float)y;
 
         for (NSString *para in paras) {
+            if (do_draw && cur_y > w->height + line_h * 2.0) break;
             if (para.length == 0) {
                 cur_y += (float)line_h;
                 continue;
@@ -1014,11 +1177,409 @@ static double layout_text_wrapped_internal(ArcaMetalWin *w, const char *text, do
             CFIndex len = (CFIndex)para.length;
             CFIndex pos = 0;
             while (pos < len) {
+                if (do_draw && cur_y > w->height + line_h * 2.0) break;
                 CFIndex cnt = CTTypesetterSuggestLineBreak(ts, pos, max_w);
                 if (cnt <= 0) cnt = 1;
                 if (do_draw && cur_y > -line_h * 2.0 && cur_y < w->height + line_h * 2.0) {
                     CTLineRef line = CTTypesetterCreateLine(ts, CFRangeMake(pos, cnt));
                     emit_ctline(w, line, (int)face, slot, (float)x, cur_y + (float)ascent, rgba);
+                    CFRelease(line);
+                }
+                pos += cnt;
+                cur_y += (float)line_h;
+            }
+            CFRelease(ts);
+        }
+        return (double)(cur_y - (float)y);
+    }
+}
+
+static NSAttributedString *build_rich_md_para(ArcaMetalWin *w, NSString *work, double effSize, int baseFace, uint32_t baseRgba, int headingMode) {
+    uint32_t br = (baseRgba >> 24) & 255u;
+    uint32_t bg = (baseRgba >> 16) & 255u;
+    uint32_t bb = (baseRgba >> 8) & 255u;
+    uint32_t luma = (br * 299u + bg * 587u + bb * 114u) / 1000u;
+    int isLight = (luma < 128u);
+
+    uint32_t boldRgba   = isLight ? 0x111114FFu : 0xF5F5FAFFu;
+    uint32_t italicRgba = isLight ? 0x57534EFFu : 0xC8C7DBFFu;
+    uint32_t codeRgba   = isLight ? 0x1E293BFFu : 0xE2E8F0FFu;
+    uint32_t linkRgba   = isLight ? 0x2563EBFFu : 0x60A5FAFFu;
+    int codeBgMode      = isLight ? 2 : 1;
+
+    CTFontRef regFont = get_font(w, headingMode ? 4 : baseFace, effSize);
+    CTFontRef boldFont = get_font(w, 4, effSize);
+    CTFontRef italicFont = get_font(w, 6, effSize);
+    CTFontRef monoFont = get_font(w, 3, effSize * 0.90);
+    NSDictionary *regAttrs = @{
+        (id)kCTFontAttributeName: (__bridge id)regFont,
+        @"ArcaFace": @(headingMode ? 4 : baseFace),
+        @"ArcaRGBA": @(headingMode ? boldRgba : baseRgba)
+    };
+    NSDictionary *boldAttrs = @{
+        (id)kCTFontAttributeName: (__bridge id)boldFont,
+        @"ArcaFace": @(4),
+        @"ArcaRGBA": @(boldRgba)
+    };
+    NSDictionary *italicAttrs = @{
+        (id)kCTFontAttributeName: (__bridge id)italicFont,
+        @"ArcaFace": @(6),
+        @"ArcaRGBA": @(italicRgba)
+    };
+    NSDictionary *boldItalicAttrs = @{
+        (id)kCTFontAttributeName: (__bridge id)italicFont,
+        @"ArcaFace": @(6),
+        @"ArcaRGBA": @(boldRgba)
+    };
+    NSDictionary *codeAttrs = @{
+        (id)kCTFontAttributeName: (__bridge id)monoFont,
+        @"ArcaFace": @(3),
+        @"ArcaRGBA": @(codeRgba),
+        @"ArcaCodeBg": @(codeBgMode)
+    };
+    NSDictionary *linkAttrs = @{
+        (id)kCTFontAttributeName: (__bridge id)get_font(w, 1, effSize),
+        @"ArcaFace": @(1),
+        @"ArcaRGBA": @(linkRgba)
+    };
+
+    NSMutableAttributedString *out = [[NSMutableAttributedString alloc] init];
+    NSUInteger len = work.length;
+    NSUInteger i = 0;
+    NSMutableString *buf = [NSMutableString string];
+    int inBold = 0;
+    int inItalic = 0;
+    int inCode = 0;
+
+    #define FLUSH_MD_BUF() do { \
+        if (buf.length > 0) { \
+            NSDictionary *a = inCode ? codeAttrs : ((inBold && inItalic) ? boldItalicAttrs : (inBold ? boldAttrs : (inItalic ? italicAttrs : regAttrs))); \
+            [out appendAttributedString:[[NSAttributedString alloc] initWithString:buf attributes:a]]; \
+            [buf setString:@""]; \
+        } \
+    } while (0)
+
+    while (i < len) {
+        unichar c = [work characterAtIndex:i];
+        // Markdown link: [label](url) -> render clean blue `label`
+        if (!inCode && c == '[') {
+            NSRange closeB = [work rangeOfString:@"](" options:0 range:NSMakeRange(i + 1, len - (i + 1))];
+            if (closeB.location != NSNotFound) {
+                NSUInteger urlStart = closeB.location + 2;
+                NSRange closeP = [work rangeOfString:@")" options:0 range:NSMakeRange(urlStart, len - urlStart)];
+                if (closeP.location != NSNotFound && closeB.location > i + 1) {
+                    FLUSH_MD_BUF();
+                    NSString *lbl = [work substringWithRange:NSMakeRange(i + 1, closeB.location - (i + 1))];
+                    NSString *urlStr = [work substringWithRange:NSMakeRange(urlStart, closeP.location - urlStart)];
+                    // Strip backticks inside link label cleanly
+                    if (lbl.length >= 2 && [lbl hasPrefix:@"`"] && [lbl hasSuffix:@"`"]) {
+                        lbl = [lbl substringWithRange:NSMakeRange(1, lbl.length - 2)];
+                    }
+                    NSMutableDictionary *la = [linkAttrs mutableCopy];
+                    la[@"ArcaLinkURL"] = urlStr;
+                    [out appendAttributedString:[[NSAttributedString alloc] initWithString:lbl attributes:la]];
+                    i = closeP.location + 1;
+                    continue;
+                }
+            }
+        }
+        // Bold toggle: **
+        if (!inCode && c == '*' && i + 1 < len && [work characterAtIndex:i + 1] == '*') {
+            FLUSH_MD_BUF();
+            inBold = !inBold;
+            i += 2;
+            continue;
+        }
+        // Italic toggle: * (works standalone AND nested inside bold, e.g. **1. Title *(note)***)
+        if (!inCode && c == '*') {
+            int nextNonSpace = (i + 1 < len && [work characterAtIndex:i + 1] != ' ');
+            int prevNonSpace = (i > 0 && [work characterAtIndex:i - 1] != ' ');
+            if (inItalic ? prevNonSpace : nextNonSpace) {
+                FLUSH_MD_BUF();
+                inItalic = !inItalic;
+                i += 1;
+                continue;
+            }
+        }
+        // Inline code toggle: `
+        if (c == '`') {
+            FLUSH_MD_BUF();
+            inCode = !inCode;
+            i += 1;
+            continue;
+        }
+        [buf appendFormat:@"%C", c];
+        i += 1;
+    }
+    FLUSH_MD_BUF();
+    #undef FLUSH_MD_BUF
+    return out;
+}
+
+double arca_native_draw_rich_text_wrapped(int64_t handle, const char *text, double x, double y, double max_w, double size, int64_t face, double line_h, int64_t rgba) {
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
+    if (!w || !text || !text[0] || max_w <= 10.0) return 0.0;
+    @autoreleasepool {
+        uint32_t ucol = (uint32_t)rgba;
+        uint32_t luma = (((ucol >> 24) & 255u) * 299u + ((ucol >> 16) & 255u) * 587u + ((ucol >> 8) & 255u) * 114u) / 1000u;
+        int isLight = (luma < 128u);
+        int64_t hrRgba = isLight ? (int64_t)0xE2E0DBFF : (int64_t)0x2E2C44FF;
+        int64_t bqRgba = isLight ? (int64_t)0x6366F199 : (int64_t)0x6366F1BB;
+        int64_t dotRgba = isLight ? (int64_t)0x78716CFF : (int64_t)0x94A3B8CC;
+
+        int slot = size_to_half_slot(size);
+        CTFontRef baseFont = get_font(w, (int)face, size);
+        NSString *ns = [NSString stringWithUTF8String:text];
+        if (!ns) return 0.0;
+        NSArray<NSString *> *paras = [ns componentsSeparatedByString:@"\n"];
+        CGFloat baseAscent = CTFontGetAscent(baseFont);
+        float cur_y = (float)y;
+
+        for (NSString *para in paras) {
+            if (cur_y > w->height + line_h * 2.0) break;
+            NSString *trimmed = [para stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+            if (trimmed.length == 0) {
+                cur_y += (float)(line_h * 0.62);
+                continue;
+            }
+            // Horizontal rule: --- / *** / ___
+            if ([trimmed isEqualToString:@"---"] || [trimmed isEqualToString:@"***"] || [trimmed isEqualToString:@"___"]) {
+                if (cur_y > -line_h && cur_y < w->height + line_h) {
+                    arca_native_push_quad(handle, x, (double)cur_y + line_h * 0.36, max_w, 1.0, 0.0, hrRgba);
+                }
+                cur_y += (float)(line_h * 0.78);
+                continue;
+            }
+
+            // Detect leading indentation, headings, blockquotes, and bullet lists
+            NSUInteger leadSpaces = 0;
+            while (leadSpaces < para.length && ([para characterAtIndex:leadSpaces] == ' ' || [para characterAtIndex:leadSpaces] == '\t')) {
+                leadSpaces++;
+            }
+            NSString *work = [para substringFromIndex:leadSpaces];
+            int headingMode = 0;
+            double effSize = size;
+            double effLineH = line_h;
+            double indentX = 0.0;
+            int bulletKind = 0; // 1 = filled dot, 2 = hollow circle, 3 = unchecked box, 4 = checked box
+            int isQuote = 0;
+
+            if ([work hasPrefix:@"#### "]) { work = [work substringFromIndex:5]; headingMode = 1; effSize = size + 1.0; effLineH = line_h + 2.0; }
+            else if ([work hasPrefix:@"### "]) { work = [work substringFromIndex:4]; headingMode = 1; effSize = size + 1.5; effLineH = line_h + 3.0; }
+            else if ([work hasPrefix:@"## "]) { work = [work substringFromIndex:3]; headingMode = 1; effSize = size + 2.5; effLineH = line_h + 4.5; }
+            else if ([work hasPrefix:@"# "]) { work = [work substringFromIndex:2]; headingMode = 1; effSize = size + 4.0; effLineH = line_h + 6.0; }
+            else if ([work hasPrefix:@"> "]) { work = [work substringFromIndex:2]; isQuote = 1; indentX = 14.0; }
+            else if ([work hasPrefix:@"- [ ] "] || [work hasPrefix:@"* [ ] "] || [work hasPrefix:@"• [ ] "]) {
+                work = [work substringFromIndex:6];
+                bulletKind = 3;
+                indentX = (leadSpaces >= 2) ? 38.0 : 22.0;
+            } else if ([work hasPrefix:@"- [x] "] || [work hasPrefix:@"- [X] "] || [work hasPrefix:@"* [x] "] || [work hasPrefix:@"* [X] "]) {
+                work = [work substringFromIndex:6];
+                bulletKind = 4;
+                indentX = (leadSpaces >= 2) ? 38.0 : 22.0;
+            } else if ([work hasPrefix:@"- "] || [work hasPrefix:@"* "] || [work hasPrefix:@"• "]) {
+                work = [work substringFromIndex:2];
+                if (leadSpaces >= 2) { bulletKind = 2; indentX = 36.0; }
+                else { bulletKind = 1; indentX = 18.0; }
+            }
+
+            if (headingMode && cur_y > (float)y + 2.0f) {
+                cur_y += 3.0f;
+            }
+
+            double effMaxW = max_w - indentX;
+            if (effMaxW < 30.0) effMaxW = 30.0;
+            CTFontRef lineFont = get_font(w, headingMode ? 4 : (int)face, effSize);
+            CGFloat ascent = headingMode ? CTFontGetAscent(lineFont) : baseAscent;
+            int effSlot = headingMode ? size_to_half_slot(effSize) : slot;
+
+            NSAttributedString *as = build_rich_md_para(w, work, effSize, (int)face, ucol, headingMode);
+            CTTypesetterRef ts = CTTypesetterCreateWithAttributedString((__bridge CFAttributedStringRef)as);
+            CFIndex len = (CFIndex)as.length;
+            CFIndex pos = 0;
+            float paraStartY = cur_y;
+            int firstLine = 1;
+            while (pos < len) {
+                if (cur_y > w->height + effLineH * 2.0) break;
+                CFIndex cnt = CTTypesetterSuggestLineBreak(ts, pos, effMaxW);
+                if (cnt <= 0) cnt = 1;
+                if (cur_y > -effLineH * 2.0) {
+                    if (firstLine && bulletKind == 1) {
+                        arca_native_push_quad(handle, x + 6.0, (double)cur_y + effLineH * 0.38, 4.2, 4.2, 2.1, dotRgba);
+                    } else if (firstLine && bulletKind == 2) {
+                        arca_native_push_quad_ex(handle, x + 23.0, (double)cur_y + effLineH * 0.38, 4.5, 4.5, 2.25, 1.1, 0, dotRgba);
+                    } else if (firstLine && bulletKind == 3) {
+                        double cbx = x + ((leadSpaces >= 2) ? 20.0 : 4.0);
+                        arca_native_push_quad_ex(handle, cbx, (double)cur_y + effLineH * 0.22, 11.5, 11.5, 2.5, 1.1, 0, dotRgba);
+                    } else if (firstLine && bulletKind == 4) {
+                        double cbx = x + ((leadSpaces >= 2) ? 20.0 : 4.0);
+                        arca_native_push_quad_ex(handle, cbx, (double)cur_y + effLineH * 0.22, 11.5, 11.5, 2.5, 1.0, (int64_t)0x6366F1FF, (int64_t)0x818CF8FF);
+                        arca_native_push_quad(handle, cbx + 3.2, (double)cur_y + effLineH * 0.22 + 5.0, 5.0, 1.6, 0.8, (int64_t)0xFFFFFFFF);
+                    }
+                    CTLineRef line = CTTypesetterCreateLine(ts, CFRangeMake(pos, cnt));
+                    emit_ctline(w, line, headingMode ? 4 : (int)face, effSlot, (float)(x + indentX), cur_y + (float)ascent, ucol);
+                    CFRelease(line);
+                }
+                firstLine = 0;
+                pos += cnt;
+                cur_y += (float)effLineH;
+            }
+            if (isQuote && cur_y > paraStartY && cur_y > -effLineH && paraStartY < w->height + effLineH) {
+                arca_native_push_quad(handle, x + 2.0, (double)paraStartY + 2.0, 2.5, (double)(cur_y - paraStartY) - 4.0, 1.25, bqRgba);
+            }
+            CFRelease(ts);
+        }
+        return (double)(cur_y - (float)y);
+    }
+}
+
+static int is_code_keyword(const char *s, size_t n) {
+    static const char *kws[] = {
+        "import", "from", "export", "function", "fn", "const", "let", "var", "mut",
+        "if", "else", "while", "for", "return", "struct", "class", "interface", "enum",
+        "extend", "impl", "pub", "match", "switch", "case", "default", "break", "continue",
+        "async", "await", "try", "catch", "throw", "new", "this", "self", "needs",
+        "true", "false", "null", "nil", "none", "package", "func", "type", "defer",
+        "go", "chan", "select", "def", "in", "not", "and", "or", "as", "extern", "static"
+    };
+    size_t cnt = sizeof(kws) / sizeof(kws[0]);
+    for (size_t i = 0; i < cnt; i++) {
+        if (strlen(kws[i]) == n && memcmp(s, kws[i], n) == 0) return 1;
+    }
+    return 0;
+}
+
+static int is_code_prim_type(const char *s, size_t n) {
+    static const char *tys[] = {
+        "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64",
+        "bool", "string", "void", "any", "int", "float", "char", "usize", "isize", "byte"
+    };
+    size_t cnt = sizeof(tys) / sizeof(tys[0]);
+    for (size_t i = 0; i < cnt; i++) {
+        if (strlen(tys[i]) == n && memcmp(s, tys[i], n) == 0) return 1;
+    }
+    return 0;
+}
+
+static NSAttributedString *build_syntax_code_line(ArcaMetalWin *w, const char *line_utf8, double size, int isLight) {
+    uint32_t c_ident   = isLight ? 0x1C1917FFu : 0xE2E8F0FFu;
+    uint32_t c_kw      = isLight ? 0x7E22CEFFu : 0xC678DDFFu;
+    uint32_t c_str     = isLight ? 0x15803DFFu : 0x98C379FFu;
+    uint32_t c_comment = isLight ? 0x78716CFFu : 0x6E738DFFu;
+    uint32_t c_type    = isLight ? 0xB45309FFu : 0xE5C07BFFu;
+    uint32_t c_fn      = isLight ? 0x1D4ED8FFu : 0x61AFEFFFu;
+    uint32_t c_num     = isLight ? 0xC2410CFFu : 0xD19A66FFu;
+    uint32_t c_punct   = isLight ? 0x57534EFFu : 0x94A3B8FFu;
+
+    CTFontRef monoFont = get_font(w, 3, size);
+    NSMutableAttributedString *out = [[NSMutableAttributedString alloc] init];
+    if (!line_utf8 || !line_utf8[0]) return out;
+
+    size_t len = strlen(line_utf8);
+    size_t i = 0;
+    while (i < len) {
+        size_t start = i;
+        uint32_t col = c_ident;
+        char c = line_utf8[i];
+
+        if ((c == '/' && i + 1 < len && (line_utf8[i + 1] == '/' || line_utf8[i + 1] == '*')) ||
+            (c == '#' && (i == 0 || line_utf8[i - 1] == ' ' || line_utf8[i - 1] == '\t'))) {
+            col = c_comment;
+            i = len;
+        } else if (c == '"' || c == '\'' || c == '`') {
+            char q = c;
+            i++;
+            while (i < len) {
+                if (line_utf8[i] == '\\' && i + 1 < len) { i += 2; continue; }
+                if (line_utf8[i] == q) { i++; break; }
+                i++;
+            }
+            col = c_str;
+        } else if (isdigit((unsigned char)c)) {
+            i++;
+            while (i < len && (isalnum((unsigned char)line_utf8[i]) || line_utf8[i] == '.' || line_utf8[i] == '_')) i++;
+            col = c_num;
+        } else if (isalpha((unsigned char)c) || c == '_') {
+            i++;
+            while (i < len && (isalnum((unsigned char)line_utf8[i]) || line_utf8[i] == '_')) i++;
+            size_t tlen = i - start;
+            if (is_code_keyword(line_utf8 + start, tlen)) {
+                col = c_kw;
+            } else if (is_code_prim_type(line_utf8 + start, tlen) || (isupper((unsigned char)c) && tlen > 1)) {
+                col = c_type;
+            } else {
+                size_t k = i;
+                while (k < len && line_utf8[k] == ' ') k++;
+                if (k < len && line_utf8[k] == '(') col = c_fn;
+                else col = c_ident;
+            }
+        } else if (isspace((unsigned char)c)) {
+            while (i < len && isspace((unsigned char)line_utf8[i])) i++;
+            col = c_ident;
+        } else {
+            i++;
+            while (i < len && !isalnum((unsigned char)line_utf8[i]) && line_utf8[i] != '_' &&
+                   !isspace((unsigned char)line_utf8[i]) && line_utf8[i] != '"' && line_utf8[i] != '\'' &&
+                   line_utf8[i] != '`' && !(line_utf8[i] == '/' && i + 1 < len && (line_utf8[i + 1] == '/' || line_utf8[i + 1] == '*'))) {
+                i++;
+            }
+            col = c_punct;
+        }
+
+        NSString *seg = [[NSString alloc] initWithBytes:(line_utf8 + start) length:(i - start) encoding:NSUTF8StringEncoding];
+        if (seg && seg.length > 0) {
+            NSDictionary *attrs = @{
+                (id)kCTFontAttributeName: (__bridge id)monoFont,
+                @"ArcaFace": @(3),
+                @"ArcaRGBA": @(col)
+            };
+            [out appendAttributedString:[[NSAttributedString alloc] initWithString:seg attributes:attrs]];
+        }
+    }
+    return out;
+}
+
+void arca_native_draw_code_line(int64_t handle, const char *text, double x, double y, double size, int64_t is_dark) {
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
+    if (!w || !text || !text[0]) return;
+    @autoreleasepool {
+        int slot = size_to_half_slot(size);
+        CTFontRef font = get_font(w, 3, size);
+        NSAttributedString *as = build_syntax_code_line(w, text, size, is_dark ? 0 : 1);
+        if (as.length == 0) return;
+        CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)as);
+        CGFloat ascent = CTFontGetAscent(font);
+        emit_ctline(w, line, 3, slot, (float)x, (float)y + (float)ascent, is_dark ? 0xE2E8F0FFu : 0x1C1917FFu);
+        CFRelease(line);
+    }
+}
+
+double arca_native_draw_code_wrapped(int64_t handle, const char *text, double x, double y, double max_w, double size, double line_h, int64_t is_dark) {
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
+    if (!w || !text || !text[0] || max_w <= 10.0) return 0.0;
+    @autoreleasepool {
+        int slot = size_to_half_slot(size);
+        CTFontRef font = get_font(w, 3, size);
+        NSString *ns = [NSString stringWithUTF8String:text];
+        if (!ns) return 0.0;
+        NSArray<NSString *> *paras = [ns componentsSeparatedByString:@"\n"];
+        CGFloat ascent = CTFontGetAscent(font);
+        float cur_y = (float)y;
+        uint32_t defCol = is_dark ? 0xE2E8F0FFu : 0x1C1917FFu;
+        for (NSString *para in paras) {
+            if (cur_y > w->height + line_h * 2.0) break;
+            if (para.length == 0) { cur_y += (float)line_h; continue; }
+            NSAttributedString *as = build_syntax_code_line(w, [para UTF8String], size, is_dark ? 0 : 1);
+            CTTypesetterRef ts = CTTypesetterCreateWithAttributedString((__bridge CFAttributedStringRef)as);
+            CFIndex len = (CFIndex)as.length;
+            CFIndex pos = 0;
+            while (pos < len) {
+                if (cur_y > w->height + line_h * 2.0) break;
+                CFIndex cnt = CTTypesetterSuggestLineBreak(ts, pos, max_w);
+                if (cnt <= 0) cnt = 1;
+                if (cur_y > -line_h * 2.0) {
+                    CTLineRef line = CTTypesetterCreateLine(ts, CFRangeMake(pos, cnt));
+                    emit_ctline(w, line, 3, slot, (float)x, cur_y + (float)ascent, defCol);
                     CFRelease(line);
                 }
                 pos += cnt;
@@ -1074,6 +1635,134 @@ double arca_native_measure_text_width(const char *text, double font_size) {
 
 void arca_native_set_cursor(int64_t kind);
 
+static void encode_frame_into_texture(ArcaMetalWin *w, id<MTLCommandBuffer> cmd, id<MTLTexture> tex) {
+    if (w->quad_count > 0) {
+        memcpy([w->quad_buf contents], w->quads, w->quad_count * sizeof(QuadInst));
+    }
+    if (w->glyph_count > 0) {
+        memcpy([w->glyph_buf contents], w->glyphs, w->glyph_count * sizeof(GlyphInst));
+    }
+    if (w->icon_inst_count > 0) {
+        memcpy([w->icon_buf contents], w->icon_insts, w->icon_inst_count * sizeof(GlyphInst));
+    }
+    if (w->tex_inst_count > 0) {
+        memcpy([w->tex_buf contents], w->tex_insts, w->tex_inst_count * sizeof(GlyphInst));
+    }
+    MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+    rp.colorAttachments[0].texture = tex;
+    rp.colorAttachments[0].loadAction = MTLLoadActionClear;
+    rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+    uint32_t c = w->clear_rgba;
+    rp.colorAttachments[0].clearColor = MTLClearColorMake(
+        ((c >> 24) & 255) / 255.0, ((c >> 16) & 255) / 255.0,
+        ((c >> 8) & 255) / 255.0, (c & 255) / 255.0
+    );
+    id<MTLRenderCommandEncoder> enc = [cmd renderCommandEncoderWithDescriptor:rp];
+    float vp[2] = { w->width, w->height };
+    NSUInteger dw = tex.width;
+    NSUInteger dh = tex.height;
+    MTLViewport mvp = { 0.0, 0.0, (double)dw, (double)dh, 0.0, 1.0 };
+    [enc setViewport:mvp];
+    MTLScissorRect full_sr = { 0, 0, dw, dh };
+    [enc setScissorRect:full_sr];
+    float sx_scale = (w->width > 0.5f) ? ((float)dw / w->width) : w->scale;
+    float sy_scale = (w->height > 0.5f) ? ((float)dh / w->height) : w->scale;
+    int clip_empty = 0;
+
+    for (uint32_t i = 0; i < w->op_count; i++) {
+        DrawOp *op = &w->ops[i];
+        if (op->kind == OP_CLIP) {
+            NSInteger sx = (NSInteger)floorf(op->cx * sx_scale);
+            NSInteger sy = (NSInteger)floorf(op->cy * sy_scale);
+            NSInteger sw = (NSInteger)ceilf(op->cw * sx_scale);
+            NSInteger sh = (NSInteger)ceilf(op->ch * sy_scale);
+            if (sx < 0) { sw += sx; sx = 0; }
+            if (sy < 0) { sh += sy; sy = 0; }
+            if (sx + sw > (NSInteger)dw) sw = (NSInteger)dw - sx;
+            if (sy + sh > (NSInteger)dh) sh = (NSInteger)dh - sy;
+            if (sw <= 0 || sh <= 0 || sx >= (NSInteger)dw || sy >= (NSInteger)dh) {
+                clip_empty = 1;
+            } else {
+                clip_empty = 0;
+                MTLScissorRect sr = { (NSUInteger)sx, (NSUInteger)sy, (NSUInteger)sw, (NSUInteger)sh };
+                [enc setScissorRect:sr];
+            }
+        } else if (!clip_empty && op->kind == OP_QUAD) {
+            [enc setRenderPipelineState:w->quad_pipe];
+            [enc setVertexBuffer:w->quad_buf offset:(NSUInteger)op->start * sizeof(QuadInst) atIndex:0];
+            [enc setVertexBytes:vp length:sizeof(vp) atIndex:1];
+            [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:op->count];
+        } else if (!clip_empty && op->kind == OP_GLYPH) {
+            [enc setRenderPipelineState:w->glyph_pipe];
+            [enc setVertexBuffer:w->glyph_buf offset:(NSUInteger)op->start * sizeof(GlyphInst) atIndex:0];
+            [enc setVertexBytes:vp length:sizeof(vp) atIndex:1];
+            [enc setFragmentTexture:w->glyph_atlas atIndex:0];
+            [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:op->count];
+        } else if (!clip_empty && op->kind == OP_ICON) {
+            [enc setRenderPipelineState:w->glyph_pipe];
+            [enc setVertexBuffer:w->icon_buf offset:(NSUInteger)op->start * sizeof(GlyphInst) atIndex:0];
+            [enc setVertexBytes:vp length:sizeof(vp) atIndex:1];
+            [enc setFragmentTexture:w->icon_atlas atIndex:0];
+            [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:op->count];
+        } else if (!clip_empty && op->kind == OP_TEX) {
+            if (op->tex_slot > 0 && op->tex_slot < TEX_MAX && w->textures[op->tex_slot]) {
+                [enc setRenderPipelineState:w->tex_pipe];
+                [enc setVertexBuffer:w->tex_buf offset:(NSUInteger)op->start * sizeof(GlyphInst) atIndex:0];
+                [enc setVertexBytes:vp length:sizeof(vp) atIndex:1];
+                [enc setFragmentTexture:w->textures[op->tex_slot] atIndex:0];
+                [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:op->count];
+            }
+        }
+    }
+    [enc endEncoding];
+}
+
+int64_t arca_native_render_png(int64_t handle, const char *path) {
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
+    if (!w || !path || !path[0]) { arca_scratch_end(); return 0; }
+    int64_t ok = 0;
+    @autoreleasepool {
+        NSUInteger pw = (NSUInteger)fmaxf(1.0f, roundf(w->width * w->scale));
+        NSUInteger ph = (NSUInteger)fmaxf(1.0f, roundf(w->height * w->scale));
+        MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:pw height:ph mipmapped:NO];
+        td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+        td.storageMode = MTLStorageModeShared;
+        id<MTLTexture> off = [w->device newTextureWithDescriptor:td];
+        if (off) {
+            id<MTLCommandBuffer> cmd = [w->queue commandBuffer];
+            encode_frame_into_texture(w, cmd, off);
+            [cmd commit];
+            [cmd waitUntilCompleted];
+            size_t bpr = pw * 4;
+            uint8_t *bgra = (uint8_t *)malloc(bpr * ph);
+            if (bgra) {
+                [off getBytes:bgra bytesPerRow:bpr fromRegion:MTLRegionMake2D(0, 0, pw, ph) mipmapLevel:0];
+                CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+                CGContextRef ctx = CGBitmapContextCreate(bgra, pw, ph, 8, bpr, cs,
+                    (CGBitmapInfo)(kCGBitmapByteOrder32Little | kCGImageAlphaNoneSkipFirst));
+                if (ctx) {
+                    CGImageRef img = CGBitmapContextCreateImage(ctx);
+                    if (img) {
+                        NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
+                        CGImageDestinationRef dst = CGImageDestinationCreateWithURL((__bridge CFURLRef)url, (__bridge CFStringRef)@"public.png", 1, NULL);
+                        if (dst) {
+                            CGImageDestinationAddImage(dst, img, NULL);
+                            ok = CGImageDestinationFinalize(dst) ? 1 : 0;
+                            CFRelease(dst);
+                        }
+                        CGImageRelease(img);
+                    }
+                    CGContextRelease(ctx);
+                }
+                CGColorSpaceRelease(cs);
+                free(bgra);
+            }
+        }
+    }
+    arca_scratch_end();
+    return ok;
+}
+
 void arca_native_end_frame(int64_t handle) {
     ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
     if (!w) return;
@@ -1084,96 +1773,37 @@ void arca_native_end_frame(int64_t handle) {
     @autoreleasepool {
         id<CAMetalDrawable> drawable = [w->layer nextDrawable];
         if (!drawable) { arca_scratch_end(); return; }
-
-        // Upload frame instance arrays to persistent shared GPU buffers
-        if (w->quad_count > 0) {
-            memcpy([w->quad_buf contents], w->quads, w->quad_count * sizeof(QuadInst));
-        }
-        if (w->glyph_count > 0) {
-            memcpy([w->glyph_buf contents], w->glyphs, w->glyph_count * sizeof(GlyphInst));
-        }
-        if (w->icon_inst_count > 0) {
-            memcpy([w->icon_buf contents], w->icon_insts, w->icon_inst_count * sizeof(GlyphInst));
-        }
-        if (w->tex_inst_count > 0) {
-            memcpy([w->tex_buf contents], w->tex_insts, w->tex_inst_count * sizeof(GlyphInst));
-        }
-
         id<MTLCommandBuffer> cmd = [w->queue commandBuffer];
-        MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
-        rp.colorAttachments[0].texture = drawable.texture;
-        rp.colorAttachments[0].loadAction = MTLLoadActionClear;
-        rp.colorAttachments[0].storeAction = MTLStoreActionStore;
-        uint32_t c = w->clear_rgba;
-        rp.colorAttachments[0].clearColor = MTLClearColorMake(
-            ((c >> 24) & 255) / 255.0, ((c >> 16) & 255) / 255.0,
-            ((c >> 8) & 255) / 255.0, (c & 255) / 255.0
-        );
-        id<MTLRenderCommandEncoder> enc = [cmd renderCommandEncoderWithDescriptor:rp];
-        float vp[2] = { w->width, w->height };
-        NSUInteger dw = drawable.texture.width;
-        NSUInteger dh = drawable.texture.height;
-        MTLViewport mvp = { 0.0, 0.0, (double)dw, (double)dh, 0.0, 1.0 };
-        [enc setViewport:mvp];
-        MTLScissorRect full_sr = { 0, 0, dw, dh };
-        [enc setScissorRect:full_sr];
-        float sx_scale = (w->width > 0.5f) ? ((float)dw / w->width) : w->scale;
-        float sy_scale = (w->height > 0.5f) ? ((float)dh / w->height) : w->scale;
-        int clip_empty = 0;
-
-        for (uint32_t i = 0; i < w->op_count; i++) {
-            DrawOp *op = &w->ops[i];
-            if (op->kind == OP_CLIP) {
-                NSInteger sx = (NSInteger)floorf(op->cx * sx_scale);
-                NSInteger sy = (NSInteger)floorf(op->cy * sy_scale);
-                NSInteger sw = (NSInteger)ceilf(op->cw * sx_scale);
-                NSInteger sh = (NSInteger)ceilf(op->ch * sy_scale);
-                if (sx < 0) { sw += sx; sx = 0; }
-                if (sy < 0) { sh += sy; sy = 0; }
-                if (sx + sw > (NSInteger)dw) sw = (NSInteger)dw - sx;
-                if (sy + sh > (NSInteger)dh) sh = (NSInteger)dh - sy;
-                if (sw <= 0 || sh <= 0 || sx >= (NSInteger)dw || sy >= (NSInteger)dh) {
-                    clip_empty = 1;
-                } else {
-                    clip_empty = 0;
-                    MTLScissorRect sr = { (NSUInteger)sx, (NSUInteger)sy, (NSUInteger)sw, (NSUInteger)sh };
-                    [enc setScissorRect:sr];
-                }
-            } else if (!clip_empty && op->kind == OP_QUAD) {
-                [enc setRenderPipelineState:w->quad_pipe];
-                [enc setVertexBuffer:w->quad_buf offset:(NSUInteger)op->start * sizeof(QuadInst) atIndex:0];
-                [enc setVertexBytes:vp length:sizeof(vp) atIndex:1];
-                [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:op->count];
-            } else if (!clip_empty && op->kind == OP_GLYPH) {
-                [enc setRenderPipelineState:w->glyph_pipe];
-                [enc setVertexBuffer:w->glyph_buf offset:(NSUInteger)op->start * sizeof(GlyphInst) atIndex:0];
-                [enc setVertexBytes:vp length:sizeof(vp) atIndex:1];
-                [enc setFragmentTexture:w->glyph_atlas atIndex:0];
-                [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:op->count];
-            } else if (!clip_empty && op->kind == OP_ICON) {
-                [enc setRenderPipelineState:w->glyph_pipe];
-                [enc setVertexBuffer:w->icon_buf offset:(NSUInteger)op->start * sizeof(GlyphInst) atIndex:0];
-                [enc setVertexBytes:vp length:sizeof(vp) atIndex:1];
-                [enc setFragmentTexture:w->icon_atlas atIndex:0];
-                [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:op->count];
-            } else if (!clip_empty && op->kind == OP_TEX) {
-                if (op->tex_slot > 0 && op->tex_slot < TEX_MAX && w->textures[op->tex_slot]) {
-                    [enc setRenderPipelineState:w->tex_pipe];
-                    [enc setVertexBuffer:w->tex_buf offset:(NSUInteger)op->start * sizeof(GlyphInst) atIndex:0];
-                    [enc setVertexBytes:vp length:sizeof(vp) atIndex:1];
-                    [enc setFragmentTexture:w->textures[op->tex_slot] atIndex:0];
-                    [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:op->count];
-                }
-            }
-        }
-        [enc endEncoding];
+        encode_frame_into_texture(w, cmd, drawable.texture);
         [cmd presentDrawable:drawable];
         [cmd commit];
     }
     arca_scratch_end();
 }
 
-// Event kinds: 0=http_wake, 1=close, 2=mouse_down, 3=mouse_up, 4=mouse_move, 5=scroll, 6=key_down, 7=resize, 8=mouse_drag, 9=right_mouse_down
+void arca_native_request_anim_frame(int64_t handle) {
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
+    if (w) w->anim_active = 1;
+}
+
+void arca_native_want_caret_blink(int64_t handle) {
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
+    if (w) w->caret_active = 1;
+}
+
+const char *arca_native_hit_link(int64_t handle, double mx, double my) {
+    ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
+    if (!w) return "";
+    for (int i = w->link_hit_count - 1; i >= 0; i--) {
+        LinkHit *lh = &w->link_hits[i];
+        if (mx >= lh->x && mx <= lh->x + lh->w && my >= lh->y && my <= lh->y + lh->h) {
+            return lh->url;
+        }
+    }
+    return "";
+}
+
+// Event kinds: 0=wake/anim_tick, 1=close, 2=mouse_down, 3=mouse_up, 4=mouse_move, 5=scroll, 6=key_down, 7=resize, 8=mouse_drag, 9=right_mouse_down
 int64_t arca_native_poll_event(int64_t handle) {
     ArcaMetalWin *w = (ArcaMetalWin *)(intptr_t)handle;
     if (!w || w->closed) return 1;
@@ -1184,8 +1814,11 @@ int64_t arca_native_poll_event(int64_t handle) {
             return 7;
         }
         float prev_w = w->width, prev_h = w->height;
+        NSDate *deadline = w->anim_active
+            ? [NSDate dateWithTimeIntervalSinceNow:0.012]
+            : (w->caret_active ? [NSDate dateWithTimeIntervalSinceNow:0.50] : [NSDate distantFuture]);
         while (1) {
-            NSEvent *ev = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate distantFuture] inMode:NSDefaultRunLoopMode dequeue:YES];
+            NSEvent *ev = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:deadline inMode:NSDefaultRunLoopMode dequeue:YES];
             if (!ev) return 0;
 
             NSEventType t = ev.type;
@@ -1212,9 +1845,12 @@ int64_t arca_native_poll_event(int64_t handle) {
                 w->ev_key = (int64_t)ev.keyCode;
                 if ((mods & 1) && ev.keyCode == 12) { w->closed = 1; return 1; } // Cmd+Q
                 NSString *chars = ev.characters;
-                if (chars && !(mods & 1) && !(mods & 8)) {
-                    const char *u = [chars UTF8String];
-                    if (u) { strncpy(w->ev_text, u, sizeof(w->ev_text) - 1); w->ev_text[sizeof(w->ev_text) - 1] = '\0'; }
+                if (chars && chars.length > 0 && !(mods & 1) && !(mods & 8)) {
+                    unichar c0 = [chars characterAtIndex:0];
+                    if (c0 >= 0x20 && c0 != 0x7F && (c0 < 0xF700 || c0 > 0xF8FF)) {
+                        const char *u = [chars UTF8String];
+                        if (u) { strncpy(w->ev_text, u, sizeof(w->ev_text) - 1); w->ev_text[sizeof(w->ev_text) - 1] = '\0'; }
+                    }
                 }
                 return 6;
             }
@@ -1229,22 +1865,57 @@ int64_t arca_native_poll_event(int64_t handle) {
             }
             if (t == NSEventTypeLeftMouseDown) { w->ev_clicks = (int64_t)ev.clickCount; return 2; }
             if (t == NSEventTypeLeftMouseUp)   return 3;
-            if (t == NSEventTypeLeftMouseDragged) return 8;
+            if (t == NSEventTypeLeftMouseDragged) {
+                NSEvent *latest = ev;
+                NSEvent *nxt = nil;
+                while ((nxt = [NSApp nextEventMatchingMask:NSEventMaskLeftMouseDragged untilDate:[NSDate distantPast] inMode:NSDefaultRunLoopMode dequeue:YES]) != nil) {
+                    latest = nxt;
+                }
+                NSPoint lpt = [latest locationInWindow];
+                w->ev_x = lpt.x;
+                w->ev_y = ch - lpt.y;
+                return 8;
+            }
             if (t == NSEventTypeRightMouseDown) { w->ev_clicks = (int64_t)ev.clickCount; return 9; }
             if (t == NSEventTypeMouseMoved) {
                 if (![w->window isKeyWindow]) continue;
-                if (pt.x < 0 || pt.y < 0 || pt.x > w->width || pt.y > ch) continue;
-                double now_ts = ev.timestamp;
-                if (now_ts - w->last_move_ts >= 0.05) {
+                // Drain any stacked mouse-moved events so pointer tracking has 0 queue lag
+                NSEvent *latest = ev;
+                NSEvent *nxt = nil;
+                while ((nxt = [NSApp nextEventMatchingMask:NSEventMaskMouseMoved untilDate:[NSDate distantPast] inMode:NSDefaultRunLoopMode dequeue:YES]) != nil) {
+                    latest = nxt;
+                }
+                NSPoint lpt = [latest locationInWindow];
+                if (lpt.x < 0 || lpt.y < 0 || lpt.x > w->width || lpt.y > ch) continue;
+                w->ev_x = lpt.x;
+                w->ev_y = ch - lpt.y;
+                double now_ts = latest.timestamp;
+                if (now_ts - w->last_move_ts >= 0.008) {
                     w->last_move_ts = now_ts;
                     return 4;
                 }
                 continue;
             }
             if (t == NSEventTypeScrollWheel) {
+                NSEventModifierFlags f = ev.modifierFlags;
+                int64_t mods = 0;
+                if (f & NSEventModifierFlagCommand) mods |= 1;
+                if (f & NSEventModifierFlagShift)   mods |= 2;
+                if (f & NSEventModifierFlagOption)  mods |= 4;
+                if (f & NSEventModifierFlagControl) mods |= 8;
+                w->ev_mods = mods;
                 double sc = ev.hasPreciseScrollingDeltas ? 1.0 : 18.0;
-                w->ev_dx = ev.scrollingDeltaX * sc;
-                w->ev_dy = ev.scrollingDeltaY * sc;
+                double sum_dx = ev.scrollingDeltaX * sc;
+                double sum_dy = ev.scrollingDeltaY * sc;
+                // Coalesce queued trackpad scroll events to eliminate scroll queue lag
+                NSEvent *nxt = nil;
+                while ((nxt = [NSApp nextEventMatchingMask:NSEventMaskScrollWheel untilDate:[NSDate distantPast] inMode:NSDefaultRunLoopMode dequeue:YES]) != nil) {
+                    double nsc = nxt.hasPreciseScrollingDeltas ? 1.0 : 18.0;
+                    sum_dx += nxt.scrollingDeltaX * nsc;
+                    sum_dy += nxt.scrollingDeltaY * nsc;
+                }
+                w->ev_dx = sum_dx;
+                w->ev_dy = sum_dy;
                 return 5;
             }
             // Ignore non-actionable AppKit internal events (keeps idle CPU at 0.0%)
@@ -1415,6 +2086,7 @@ void arca_native_set_cursor(int64_t kind) {
         else if (kind == 4) c = [NSCursor resizeLeftRightCursor];
         else if (kind == 5) c = [NSCursor resizeUpDownCursor];
         else if (kind == 6) c = [NSCursor openHandCursor];
+        else if (kind == 7) c = [NSCursor operationNotAllowedCursor];
         [c set];
     }
 }

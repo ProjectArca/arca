@@ -65,7 +65,9 @@ export struct TwStyle {
     underline: bool,
     hover_underline: bool,
 
-    cursor: i64
+    cursor: i64,
+    transition_ms: i64,
+    animate: i64
 }
 
 export function tw_empty(): TwStyle {
@@ -123,7 +125,9 @@ export function tw_empty(): TwStyle {
         truncate: false,
         underline: false,
         hover_underline: false,
-        cursor: 0
+        cursor: 0,
+        transition_ms: 0,
+        animate: 0
     }
 }
 
@@ -183,6 +187,8 @@ export function tw_merge(base: TwStyle, over: TwStyle): TwStyle {
         truncate: over.truncate || base.truncate,
         underline: over.underline || base.underline,
         hover_underline: over.hover_underline || base.hover_underline,
-        cursor: over.cursor != 0 ? over.cursor : base.cursor
+        cursor: over.cursor != 0 ? over.cursor : base.cursor,
+        transition_ms: over.transition_ms != 0 ? over.transition_ms : base.transition_ms,
+        animate: over.animate != 0 ? over.animate : base.animate
     }
 }

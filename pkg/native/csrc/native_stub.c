@@ -28,6 +28,9 @@ void arca_native_pop_clip(int64_t h) { (void)h; }
 int64_t arca_native_load_svg_icon(int64_t h, int64_t icon_id, const char *svg_path) {
     (void)h; (void)icon_id; (void)svg_path; return 0;
 }
+int64_t arca_native_load_svg_icon_str(int64_t h, int64_t icon_id, const char *svg_str) {
+    (void)h; (void)icon_id; (void)svg_str; return 0;
+}
 void arca_native_draw_icon(int64_t h, int64_t icon_id, double x, double y, double size, int64_t rgba) {
     (void)h; (void)icon_id; (void)x; (void)y; (void)size; (void)rgba;
 }
@@ -44,6 +47,10 @@ double arca_native_draw_text_wrapped(int64_t h, const char *text, double x, doub
     (void)h; (void)text; (void)x; (void)y; (void)max_w; (void)size; (void)face; (void)rgba;
     return line_h > 0.0 ? line_h : size * 1.4;
 }
+double arca_native_draw_rich_text_wrapped(int64_t h, const char *text, double x, double y, double max_w, double size, int64_t face, double line_h, int64_t rgba) {
+    (void)h; (void)text; (void)x; (void)y; (void)max_w; (void)size; (void)face; (void)rgba;
+    return line_h > 0.0 ? line_h : size * 1.4;
+}
 double arca_native_measure_text_wrapped(int64_t h, const char *text, double max_w, double size, int64_t face, double line_h) {
     (void)h; (void)text; (void)max_w; (void)face;
     return line_h > 0.0 ? line_h : size * 1.4;
@@ -57,6 +64,10 @@ double arca_native_measure_text_width_face(int64_t h, const char *text, double f
     return arca_native_measure_text_width(text, font_size);
 }
 void arca_native_end_frame(int64_t h) { (void)h; }
+int64_t arca_native_render_png(int64_t h, const char *path) { (void)h; (void)path; return 0; }
+void arca_native_request_anim_frame(int64_t h) { (void)h; }
+void arca_native_want_caret_blink(int64_t h) { (void)h; }
+const char *arca_native_hit_link(int64_t h, double mx, double my) { (void)h; (void)mx; (void)my; return ""; }
 
 // --- Events ---
 int64_t arca_native_poll_event(int64_t h) { (void)h; return 0; }

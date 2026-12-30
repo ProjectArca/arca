@@ -37,6 +37,7 @@ export function View(
     borderColor: i64 = 0,
     w: f64 = -1.0,
     h: f64 = -1.0,
+    tooltip: string = "",
     onClick: () -> void = noop,
     onDoubleClick: () -> void = noop,
     onRightClick: () -> void = noop,
@@ -51,6 +52,7 @@ export function View(
         children: children,
         active: active,
         disabled: disabled,
+        tooltip: tooltip,
         onClick: onClick,
         onDoubleClick: onDoubleClick,
         onRightClick: onRightClick
@@ -68,6 +70,7 @@ export function Row(
     borderColor: i64 = 0,
     w: f64 = -1.0,
     h: f64 = -1.0,
+    tooltip: string = "",
     onClick: () -> void = noop,
     onDoubleClick: () -> void = noop,
     onRightClick: () -> void = noop,
@@ -85,6 +88,7 @@ export function Row(
         children: children,
         active: active,
         disabled: disabled,
+        tooltip: tooltip,
         onClick: onClick,
         onDoubleClick: onDoubleClick,
         onRightClick: onRightClick
@@ -102,6 +106,7 @@ export function Col(
     borderColor: i64 = 0,
     w: f64 = -1.0,
     h: f64 = -1.0,
+    tooltip: string = "",
     onClick: () -> void = noop,
     onDoubleClick: () -> void = noop,
     onRightClick: () -> void = noop,
@@ -119,6 +124,7 @@ export function Col(
         children: children,
         active: active,
         disabled: disabled,
+        tooltip: tooltip,
         onClick: onClick,
         onDoubleClick: onDoubleClick,
         onRightClick: onRightClick
@@ -138,8 +144,10 @@ export function Scroll(
     className: string = "",
     tw: TwStyle = tw_empty(),
     key: string = "",
+    scrollX: f64 = 0.0,
     scrollY: f64 = 0.0,
     onScroll: (f64) -> void = noop_f64,
+    onScrollX: (f64) -> void = noop_f64,
     children: i64 = 0
 ): Element {
     const base = tw_empty()
@@ -153,8 +161,34 @@ export function Scroll(
         className: className,
         tw: merged,
         children: children,
+        scroll_x: scrollX,
         scroll_y: scrollY,
-        onScroll: onScroll
+        onScroll: onScroll,
+        onScrollX: onScrollX
+    )
+}
+
+export function HScroll(
+    className: string = "",
+    tw: TwStyle = tw_empty(),
+    key: string = "",
+    scrollX: f64 = 0.0,
+    onScrollX: (f64) -> void = noop_f64,
+    children: i64 = 0
+): Element {
+    const base = tw_empty()
+    base.display = 1
+    base.flex_dir = 1
+    base.overflow = 2
+    const merged = tw_merge(base, tw)
+    return el_create(
+        "HScroll",
+        key: key,
+        className: className,
+        tw: merged,
+        children: children,
+        scroll_x: scrollX,
+        onScrollX: onScrollX
     )
 }
 
@@ -306,6 +340,19 @@ export function Markdown(
     return el_create("Markdown", key: key, text: text, className: className, tw: tw_merge(base, tw))
 }
 
+export function CodeLine(
+    text: string = "",
+    className: string = "",
+    tw: TwStyle = tw_empty(),
+    key: string = ""
+): Element {
+    const base = tw_empty()
+    base.font_size = 12.5
+    base.font_family = 2
+    base.text_color = -15
+    return el_create("CodeLine", key: key, text: text, className: className, tw: tw_merge(base, tw))
+}
+
 export function CodeBlock(
     text: string = "",
     className: string = "",
@@ -340,6 +387,7 @@ export function Button(
     key: string = "",
     active: bool = false,
     disabled: bool = false,
+    tooltip: string = "",
     onClick: () -> void = noop,
     onRightClick: () -> void = noop,
     children: i64 = 0
@@ -357,8 +405,10 @@ export function Button(
     base.radius = 6.0
     base.bg = -9
     base.hover_bg = -7
+    base.active_bg = -8
     base.border_w = 1.0
     base.border_color = -19
+    base.focus_border_color = -12
     base.font_size = 12.0
     base.font_weight = 500
     base.text_color = -15
@@ -374,6 +424,7 @@ export function Button(
         children: children,
         active: active,
         disabled: disabled,
+        tooltip: tooltip,
         onClick: onClick,
         onRightClick: onRightClick
     )
@@ -391,6 +442,7 @@ export function IconButton(
     key: string = "",
     active: bool = false,
     disabled: bool = false,
+    tooltip: string = "",
     onClick: () -> void = noop,
     onRightClick: () -> void = noop
 ): Element {
@@ -400,6 +452,8 @@ export function IconButton(
     base.font_size = size
     base.radius = 6.0
     base.hover_bg = -7
+    base.active_bg = -8
+    base.focus_border_color = -12
     base.text_color = -16
     base.cursor = 1
     const merged = apply_overrides(tw_merge(base, tw), bgColor, fgColor, borderColor, -1.0, -1.0)
@@ -412,6 +466,7 @@ export function IconButton(
         tw: merged,
         active: active,
         disabled: disabled,
+        tooltip: tooltip,
         onClick: onClick,
         onRightClick: onRightClick
     )
@@ -439,6 +494,7 @@ export function Input(
     base.bg = -10
     base.border_w = 1.0
     base.border_color = focused ? -12 : -19
+    base.focus_border_color = -12
     base.font_size = 12.5
     base.text_color = -15
     base.cursor = 2
@@ -465,12 +521,13 @@ export function TextArea(
     key: string = "",
     focused: bool = false,
     disabled: bool = false,
+    scrollY: f64 = 0.0,
     onClick: () -> void = noop,
     onChange: (string) -> void = noop_str,
     onKeyDown: (i64) -> void = noop_i64
 ): Element {
     const base = tw_empty()
-    base.min_h = 84.0
+    base.min_h = 32.0
     base.pl = 10.0
     base.pr = 10.0
     base.pt = 8.0
@@ -479,6 +536,7 @@ export function TextArea(
     base.bg = -10
     base.border_w = 1.0
     base.border_color = focused ? -12 : -19
+    base.focus_border_color = -12
     base.font_size = 12.5
     base.text_color = -15
     base.cursor = 2
@@ -491,6 +549,7 @@ export function TextArea(
         tw: tw_merge(base, tw),
         focused: focused,
         disabled: disabled,
+        scroll_y: scrollY,
         onClick: onClick,
         onChange: onChange,
         onKeyDown: onKeyDown
@@ -537,8 +596,10 @@ export function Select(
     base.radius = 6.0
     base.bg = -9
     base.hover_bg = -7
+    base.active_bg = -8
     base.border_w = 1.0
     base.border_color = -19
+    base.focus_border_color = -12
     base.font_size = 12.0
     base.text_color = -15
     base.cursor = 1
