@@ -25,7 +25,8 @@ import {
     react_dispatch_key,
     react_dispatch_scroll,
     react_dispatch_scroll_x,
-    react_dispatch_drag
+    react_dispatch_drag,
+    react_dispatch_hover
 } from "react"
 import {
     Theme,
@@ -1144,6 +1145,23 @@ export function mount_app_desktop(
             mx = ev_x(win)
             my = ev_y(win)
             mm.set(4, mx); mm.set(5, my)
+            const boxes = react_layout_region(cur_tree, 0.0, 0.0, win_width(win), win_height(win))
+            let hi = boxes.len() - 1
+            while hi >= 0 {
+                const b = boxes.get(hi)
+                const in_clip = mx >= b.clip_x && mx <= b.clip_x + b.clip_w && my >= b.clip_y && my <= b.clip_y + b.clip_h
+                const in_box = mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h
+                if in_clip && in_box {
+                    const node = el_get(b.el_id)
+                    if !node.disabled {
+                        react_dispatch_hover(b.el_id)
+                    }
+                    if str_eq(node.tag, "Modal") || str_eq(node.tag, "ContextMenu") {
+                        break
+                    }
+                }
+                hi = hi - 1
+            }
             needs_paint = true
         } else if ev == 8 {
             mx = ev_x(win)
@@ -1245,9 +1263,24 @@ export function mount_app_desktop(
             my = ev_y(win)
             mm.set(4, mx); mm.set(5, my)
             const boxes = react_layout_region(cur_tree, 0.0, 0.0, win_width(win), win_height(win))
-            const hit = react_hit_test(boxes, mx, my)
-            if hit >= 0 && !el_get(hit).disabled {
-                react_dispatch_right_click(hit)
+            let ri = boxes.len() - 1
+            while ri >= 0 {
+                const b = boxes.get(ri)
+                const in_clip = mx >= b.clip_x && mx <= b.clip_x + b.clip_w && my >= b.clip_y && my <= b.clip_y + b.clip_h
+                const in_box = mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h
+                if in_clip && in_box {
+                    const node = el_get(b.el_id)
+                    if !node.disabled {
+                        react_dispatch_right_click(b.el_id)
+                        if react_is_dirty() {
+                            break
+                        }
+                    }
+                    if str_eq(node.tag, "Modal") || str_eq(node.tag, "ContextMenu") || str_eq(node.tag, "Popover") {
+                        break
+                    }
+                }
+                ri = ri - 1
             }
             needs_paint = true
         }

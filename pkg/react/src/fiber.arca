@@ -386,3 +386,10 @@ export function react_dispatch_drag(el_id: i64, dx: f64, dy: f64) {
     if node.disabled { return }
     node.on_drag(dx, dy)
 }
+
+export function react_dispatch_hover(el_id: i64) {
+    if el_id < 0 || el_id >= el_count() { return }
+    const node = el_get(el_id)
+    if node.disabled { return }
+    node.on_hover()
+}

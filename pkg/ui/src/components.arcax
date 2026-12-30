@@ -69,6 +69,7 @@ export function View(
     onDoubleClick: () -> void = noop,
     onRightClick: () -> void = noop,
     onDrag: (f64, f64) -> void = noop_f64_2,
+    onHover: () -> void = noop,
     children: i64 = 0
 ): Element {
     const merged = apply_pos_overrides(apply_overrides(tw, bgColor, fgColor, borderColor, w, h), left, top, right, bottom)
@@ -84,7 +85,8 @@ export function View(
         onClick: onClick,
         onDoubleClick: onDoubleClick,
         onRightClick: onRightClick,
-        onDrag: onDrag
+        onDrag: onDrag,
+        onHover: onHover
     )
 }
 
@@ -108,6 +110,7 @@ export function Row(
     onDoubleClick: () -> void = noop,
     onRightClick: () -> void = noop,
     onDrag: (f64, f64) -> void = noop_f64_2,
+    onHover: () -> void = noop,
     children: i64 = 0
 ): Element {
     const base = tw_empty()
@@ -126,7 +129,8 @@ export function Row(
         onClick: onClick,
         onDoubleClick: onDoubleClick,
         onRightClick: onRightClick,
-        onDrag: onDrag
+        onDrag: onDrag,
+        onHover: onHover
     )
 }
 
@@ -150,6 +154,7 @@ export function Col(
     onDoubleClick: () -> void = noop,
     onRightClick: () -> void = noop,
     onDrag: (f64, f64) -> void = noop_f64_2,
+    onHover: () -> void = noop,
     children: i64 = 0
 ): Element {
     const base = tw_empty()
@@ -168,7 +173,8 @@ export function Col(
         onClick: onClick,
         onDoubleClick: onDoubleClick,
         onRightClick: onRightClick,
-        onDrag: onDrag
+        onDrag: onDrag,
+        onHover: onHover
     )
 }
 
@@ -437,6 +443,7 @@ export function Button(
     tooltip: string = "",
     onClick: () -> void = noop,
     onRightClick: () -> void = noop,
+    onHover: () -> void = noop,
     children: i64 = 0
 ): Element {
     const base = tw_empty()
@@ -473,7 +480,8 @@ export function Button(
         disabled: disabled,
         tooltip: tooltip,
         onClick: onClick,
-        onRightClick: onRightClick
+        onRightClick: onRightClick,
+        onHover: onHover
     )
 }
 
@@ -491,7 +499,8 @@ export function IconButton(
     disabled: bool = false,
     tooltip: string = "",
     onClick: () -> void = noop,
-    onRightClick: () -> void = noop
+    onRightClick: () -> void = noop,
+    onHover: () -> void = noop
 ): Element {
     const base = tw_empty()
     base.w = size + 14.0
@@ -515,7 +524,8 @@ export function IconButton(
         disabled: disabled,
         tooltip: tooltip,
         onClick: onClick,
-        onRightClick: onRightClick
+        onRightClick: onRightClick,
+        onHover: onHover
     )
 }
 
@@ -689,6 +699,7 @@ export function Popover(
     right: f64 = -99999.0,
     bottom: f64 = -99999.0,
     onClick: () -> void = noop,
+    onHover: () -> void = noop,
     children: i64 = 0
 ): Element {
     const base = tw_empty()
@@ -701,7 +712,7 @@ export function Popover(
     base.radius = 10.0
     base.shadow = 3
     const merged = apply_pos_overrides(apply_overrides(tw_merge(base, tw), 0, 0, 0, w, h), left, top, right, bottom)
-    return el_create("Popover", className: className, tw: merged, children: children, onClick: onClick)
+    return el_create("Popover", className: className, tw: merged, children: children, onClick: onClick, onHover: onHover)
 }
 
 export function ContextMenu(

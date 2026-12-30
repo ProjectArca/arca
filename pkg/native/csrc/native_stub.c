@@ -158,11 +158,17 @@ int64_t arca_native_term_enter_raw(void) { return 0; }
 int64_t arca_native_term_leave_raw(void) { return 0; }
 int64_t arca_native_term_cols(void) { return 80; }
 int64_t arca_native_term_rows(void) { return 24; }
+int64_t arca_native_pty_spawn_cwd(const char *shell, const char *cwd, int64_t cols, int64_t rows) {
+    (void)shell; (void)cwd; (void)cols; (void)rows; return -1;
+}
 int64_t arca_native_pty_spawn(const char *shell, int64_t cols, int64_t rows) {
     (void)shell; (void)cols; (void)rows; return -1;
 }
 int64_t arca_native_pty_write(int64_t fd, const char *data) { (void)fd; (void)data; return -1; }
 const char *arca_native_pty_read(int64_t fd) { (void)fd; return ""; }
+int64_t arca_native_pty_feed(int64_t fd) { (void)fd; return 0; }
+const char *arca_native_pty_screen(int64_t fd) { (void)fd; return ""; }
+void arca_native_pty_clear(int64_t fd) { (void)fd; }
 int64_t arca_native_pty_resize(int64_t fd, int64_t cols, int64_t rows) { (void)fd; (void)cols; (void)rows; return 0; }
 void arca_native_pty_close(int64_t fd) { (void)fd; }
 int64_t arca_native_file_exists(const char *path) { (void)path; return 0; }

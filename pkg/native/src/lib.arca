@@ -82,8 +82,12 @@ extern function arca_native_term_leave_raw(): i64
 extern function arca_native_term_cols(): i64
 extern function arca_native_term_rows(): i64
 extern function arca_native_pty_spawn(shell: string, cols: i64, rows: i64): i64
+extern function arca_native_pty_spawn_cwd(shell: string, cwd: string, cols: i64, rows: i64): i64
 extern function arca_native_pty_write(fd: i64, data: string): i64
 extern function arca_native_pty_read(fd: i64): string
+extern function arca_native_pty_feed(fd: i64): i64
+extern function arca_native_pty_screen(fd: i64): string
+extern function arca_native_pty_clear(fd: i64)
 extern function arca_native_pty_resize(fd: i64, cols: i64, rows: i64): i64
 extern function arca_native_pty_close(fd: i64)
 extern function arca_native_file_exists(path: string): i64
@@ -188,8 +192,12 @@ export function term_leave_raw(): bool needs { Tty } { return arca_native_term_l
 export function term_cols(): i64 needs { Tty } { return arca_native_term_cols() }
 export function term_rows(): i64 needs { Tty } { return arca_native_term_rows() }
 export function pty_spawn(shell: string, cols: i64, rows: i64): i64 needs { Process, Tty } { return arca_native_pty_spawn(shell, cols, rows) }
+export function pty_spawn_cwd(shell: string, cwd: string, cols: i64, rows: i64): i64 needs { Process, Tty } { return arca_native_pty_spawn_cwd(shell, cwd, cols, rows) }
 export function pty_write(fd: i64, data: string): i64 needs { Process, Tty } { return arca_native_pty_write(fd, data) }
 export function pty_read(fd: i64): string needs { Process, Tty } { return arca_native_pty_read(fd) }
+export function pty_feed(fd: i64): bool needs { Process, Tty } { return arca_native_pty_feed(fd) != 0 }
+export function pty_screen(fd: i64): string needs { Process, Tty } { return arca_native_pty_screen(fd) }
+export function pty_clear(fd: i64) needs { Process, Tty } { arca_native_pty_clear(fd) }
 export function pty_resize(fd: i64, cols: i64, rows: i64): bool needs { Process, Tty } { return arca_native_pty_resize(fd, cols, rows) == 1 }
 export function pty_close(fd: i64) needs { Process, Tty } { arca_native_pty_close(fd) }
 export function file_exists(path: string): bool needs { Fs } { return arca_native_file_exists(path) == 1 }
