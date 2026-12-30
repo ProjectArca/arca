@@ -98,6 +98,14 @@ pub(crate) fn complete_items(
                 detail: format!("interface {}", name),
                 kind: "Interface",
             }),
+            Decl::Const { name, type_ann, .. } => items.push(CompletionItem {
+                label: name.clone(),
+                detail: match type_ann {
+                    Some(t) => format!("const {}: {}", name, t),
+                    None => format!("const {}", name),
+                },
+                kind: "Constant",
+            }),
             Decl::Fn(f) => {
                 items.push(CompletionItem {
                     label: f.name.clone(),

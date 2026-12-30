@@ -163,6 +163,7 @@ impl<'a> FnLowerCtx<'a> {
         val
     }
 
+    #[allow(dead_code)]
     pub(crate) fn val_type(&self, val: &AirValue) -> types::Type {
         match val {
             AirValue::ConstInt(_) => types::I64,

@@ -209,22 +209,12 @@ impl<'a> Parser<'a> {
 
         if is_const {
             if let Some(init_val) = init {
-                let ret_type = type_ann.unwrap_or(TypeAnnotation::Named("void".into()));
-                Some(Decl::Fn(FnDecl {
+                Some(Decl::Const {
                     name,
-                    type_params: Vec::new(),
-                    params: Vec::new(),
-                    param_defaults: Vec::new(),
-                    return_type: Some(ret_type),
-                    throws_type: None,
-                    needs: Vec::new(),
-                    body: BlockExpr {
-                        statements: Vec::new(),
-                        final_expr: Some(Box::new(init_val)),
-                        span: Span::new(start_span.start, end_span.end, start_span.start_loc, end_span.end_loc),
-                    },
+                    type_ann,
+                    value: init_val,
                     span: Span::new(start_span.start, end_span.end, start_span.start_loc, end_span.end_loc),
-                }))
+                })
             } else {
                 None
             }

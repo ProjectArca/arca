@@ -212,6 +212,12 @@ impl CodeGenerator {
                 let pn = self.reg_name(*ptr);
                 self.emit_ln(&format!("{} = *{};", tn, pn));
             }
+            AirInstruction::Cast { target, val, to_ty } => {
+                let tn = self.reg_name(*target);
+                let ct = self.type_to_c(to_ty);
+                let vs = self.emit_air_value_str(val);
+                self.emit_ln(&format!("{} = ({})({});", tn, ct, vs));
+            }
         }
     }
 

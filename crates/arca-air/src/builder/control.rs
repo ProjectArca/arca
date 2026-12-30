@@ -89,7 +89,7 @@ impl AirBuilder {
             HirExpr::Binary { left, right, .. } => {
                 Self::find_captured_var(left, var_map).or_else(|| Self::find_captured_var(right, var_map))
             }
-            HirExpr::Unary { expr, .. } | HirExpr::Borrow(expr) | HirExpr::Throw(expr) => {
+            HirExpr::Unary { expr, .. } | HirExpr::Cast { expr, .. } | HirExpr::Borrow(expr) | HirExpr::Throw(expr) => {
                 Self::find_captured_var(expr, var_map)
             }
             _ => None,
@@ -151,7 +151,7 @@ impl AirBuilder {
         ctx.current.push(AirInstruction::Call {
             target: Some(target),
             fn_name: "arca_scheduler_spawn".to_string(),
-            args: vec![AirValue::ConstString(wrapper_name), arg_val],
+            args: vec![AirValue::FnRef(wrapper_name), arg_val],
         });
         AirValue::Register(target)
     }

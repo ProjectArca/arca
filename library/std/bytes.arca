@@ -39,6 +39,18 @@ extern function arca_bytes_stamp_circle(h: i64, w: i64, hh: i64, cx: f64, cy: f6
 extern function arca_bytes_flood_fill(h: i64, w: i64, hh: i64, sx: i64, sy: i64, rgba: i64, tol: i64)
 extern function arca_bytes_get_pixel_rgba(h: i64, w: i64, hh: i64, x: i64, y: i64): i64
 extern function arca_bytes_blend_layer(dst_h: i64, src_h: i64, w: i64, hh: i64, opacity: f64, blend_mode: i64)
+extern function arca_bytes_clear(h: i64)
+extern function arca_bytes_is_empty(h: i64): i32
+extern function arca_bytes_cap(h: i64): i64
+extern function arca_bytes_reserve(h: i64, extra: i64): i32
+extern function arca_bytes_write_u32_le(h: i64, v: i64)
+extern function arca_bytes_read_u32_le(h: i64): u32
+extern function arca_bytes_write_i64_le(h: i64, v: i64)
+extern function arca_bytes_read_i64_le(h: i64): i64
+extern function arca_bytes_write_i64_be(h: i64, v: i64)
+extern function arca_bytes_read_i64_be(h: i64): i64
+extern function arca_bytes_find(h: i64, start: i64, needle: string): i64
+extern function arca_bytes_slice_str(h: i64, start: i64, end: i64): string
 
 export struct ByteBuf {
   handle: i64
@@ -205,6 +217,109 @@ extend ByteBuf {
 
   export function free(self) {
     arca_bytes_free(self.handle)
+  }
+
+  export function clear(self) {
+    arca_bytes_clear(self.handle)
+  }
+
+  export function is_empty(self): bool {
+    arca_bytes_is_empty(self.handle) != 0
+  }
+
+  export function cap(self): i64 {
+    arca_bytes_cap(self.handle)
+  }
+
+  export function reserve(self, extra: i64): bool {
+    arca_bytes_reserve(self.handle, extra) != 0
+  }
+
+  export function write_u32_le(self, v: i64) {
+    arca_bytes_write_u32_le(self.handle, v)
+  }
+
+  export function read_u32_le(self): u32 ! string {
+    const v = arca_bytes_read_u32_le(self.handle)
+    if arca_bytes_had_err(self.handle) != 0 { return fail("ByteBuf read_u32_le past end") }
+    v
+  }
+
+  export function write_i64_le(self, v: i64) {
+    arca_bytes_write_i64_le(self.handle, v)
+  }
+
+  export function read_i64_le(self): i64 ! string {
+    const v = arca_bytes_read_i64_le(self.handle)
+    if arca_bytes_had_err(self.handle) != 0 { return fail("ByteBuf read_i64_le past end") }
+    v
+  }
+
+  export function write_i64_be(self, v: i64) {
+    arca_bytes_write_i64_be(self.handle, v)
+  }
+
+  export function read_i64_be(self): i64 ! string {
+    const v = arca_bytes_read_i64_be(self.handle)
+    if arca_bytes_had_err(self.handle) != 0 { return fail("ByteBuf read_i64_be past end") }
+    v
+  }
+
+  export function find(self, start: i64, needle: string): i64 {
+    arca_bytes_find(self.handle, start, needle)
+  }
+
+  /// Extract `[start, end)` as a string allocated in the active scratch arena when inside
+  /// `scratch_begin()`/`scratch_end()`, avoiding per-slice heap leaks.
+  export function slice_str(self, start: i64, end: i64): string {
+    arca_bytes_slice_str(self.handle, start, end)
+  }
+}
+
+/// RAII-managed byte buffer that automatically frees its backing memory on scope exit.
+export struct OwnedBuf {
+  handle: i64
+}
+
+extend OwnedBuf {
+  export function new(): OwnedBuf {
+    OwnedBuf { handle: arca_bytes_new() }
+  }
+
+  export function with_capacity(cap: i64): OwnedBuf {
+    const h = arca_bytes_new()
+    if cap > 0 { arca_bytes_reserve(h, cap) }
+    OwnedBuf { handle: h }
+  }
+
+  export function len(self): i64 {
+    arca_bytes_len(self.handle)
+  }
+
+  export function clear(self) {
+    arca_bytes_clear(self.handle)
+  }
+
+  export function write_str(self, s: string) {
+    arca_bytes_write_str(self.handle, s)
+  }
+
+  export function find(self, start: i64, needle: string): i64 {
+    arca_bytes_find(self.handle, start, needle)
+  }
+
+  export function slice_str(self, start: i64, end: i64): string {
+    arca_bytes_slice_str(self.handle, start, end)
+  }
+
+  export function to_str(self): string {
+    arca_bytes_to_str(self.handle)
+  }
+
+  export function drop(self) {
+    if self.handle != 0 {
+      arca_bytes_free(self.handle)
+    }
   }
 }
 

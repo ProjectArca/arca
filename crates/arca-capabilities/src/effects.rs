@@ -116,6 +116,7 @@ impl EffectChecker {
                 Self::collect_expr_effects(right, fn_needs, provided, out);
             }
             HirExpr::Unary { expr: e, .. }
+            | HirExpr::Cast { expr: e, .. }
             | HirExpr::Member { object: e, .. }
             | HirExpr::Borrow(e)
             | HirExpr::Move(e)
@@ -256,6 +257,7 @@ impl EffectChecker {
                 Self::check_expr(caller_name, right, fn_needs, active, diags);
             }
             HirExpr::Unary { expr: e, .. }
+            | HirExpr::Cast { expr: e, .. }
             | HirExpr::Member { object: e, .. }
             | HirExpr::Borrow(e)
             | HirExpr::Move(e)
@@ -335,6 +337,7 @@ mod tests {
             enums: HashMap::new(),
             enum_payloads: HashMap::new(),
             functions,
+            consts: HashMap::new(),
             externs: vec![],
         };
         let diags = EffectChecker::check_program(&hir);
@@ -370,6 +373,7 @@ mod tests {
             enums: HashMap::new(),
             enum_payloads: HashMap::new(),
             functions,
+            consts: HashMap::new(),
             externs: vec![],
         };
         assert!(EffectChecker::check_program(&hir).is_empty());
@@ -409,6 +413,7 @@ mod tests {
             enums: HashMap::new(),
             enum_payloads: HashMap::new(),
             functions,
+            consts: HashMap::new(),
             externs: vec![],
         };
         assert!(EffectChecker::check_program(&hir).is_empty());

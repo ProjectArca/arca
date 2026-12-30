@@ -576,3 +576,113 @@ void arca_bytes_blend_layer(int64_t dst_h, int64_t src_h, int64_t w, int64_t hh,
         sp += 4;
     }
 }
+
+void arca_bytes_clear(int64_t h) {
+    ArcaByteBuf* b = (ArcaByteBuf*)(intptr_t)h;
+    if (!b) return;
+    b->len = 0;
+    b->pos = 0;
+    b->err = 0;
+}
+
+int32_t arca_bytes_is_empty(int64_t h) {
+    ArcaByteBuf* b = (ArcaByteBuf*)(intptr_t)h;
+    return (!b || b->len == 0) ? 1 : 0;
+}
+
+int64_t arca_bytes_cap(int64_t h) {
+    ArcaByteBuf* b = (ArcaByteBuf*)(intptr_t)h;
+    return b ? (int64_t)b->cap : 0;
+}
+
+int32_t arca_bytes_reserve(int64_t h, int64_t extra) {
+    ArcaByteBuf* b = (ArcaByteBuf*)(intptr_t)h;
+    if (!b || extra < 0) return 0;
+    return buf_reserve(b, (size_t)extra) ? 1 : 0;
+}
+
+void arca_bytes_write_u32_le(int64_t h, int64_t v) {
+    ArcaByteBuf* b = (ArcaByteBuf*)(intptr_t)h;
+    if (!b || !buf_reserve(b, 4)) return;
+    uint32_t u = (uint32_t)v;
+    b->data[b->len++] = (uint8_t)(u & 0xFF);
+    b->data[b->len++] = (uint8_t)((u >> 8) & 0xFF);
+    b->data[b->len++] = (uint8_t)((u >> 16) & 0xFF);
+    b->data[b->len++] = (uint8_t)((u >> 24) & 0xFF);
+}
+
+uint32_t arca_bytes_read_u32_le(int64_t h) {
+    ArcaByteBuf* b = (ArcaByteBuf*)(intptr_t)h;
+    if (!b || b->pos + 4 > b->len) { if (b) b->err = 1; return 0; }
+    uint32_t u = (uint32_t)b->data[b->pos]
+        | ((uint32_t)b->data[b->pos + 1] << 8)
+        | ((uint32_t)b->data[b->pos + 2] << 16)
+        | ((uint32_t)b->data[b->pos + 3] << 24);
+    b->pos += 4;
+    return u;
+}
+
+void arca_bytes_write_i64_le(int64_t h, int64_t v) {
+    ArcaByteBuf* b = (ArcaByteBuf*)(intptr_t)h;
+    if (!b || !buf_reserve(b, 8)) return;
+    uint64_t u = (uint64_t)v;
+    for (int i = 0; i < 8; i++) b->data[b->len++] = (uint8_t)((u >> (i * 8)) & 0xFF);
+}
+
+int64_t arca_bytes_read_i64_le(int64_t h) {
+    ArcaByteBuf* b = (ArcaByteBuf*)(intptr_t)h;
+    if (!b || b->pos + 8 > b->len) { if (b) b->err = 1; return 0; }
+    uint64_t u = 0;
+    for (int i = 0; i < 8; i++) u |= ((uint64_t)b->data[b->pos + (size_t)i]) << (i * 8);
+    b->pos += 8;
+    return (int64_t)u;
+}
+
+void arca_bytes_write_i64_be(int64_t h, int64_t v) {
+    ArcaByteBuf* b = (ArcaByteBuf*)(intptr_t)h;
+    if (!b || !buf_reserve(b, 8)) return;
+    uint64_t u = (uint64_t)v;
+    for (int i = 7; i >= 0; i--) b->data[b->len++] = (uint8_t)((u >> (i * 8)) & 0xFF);
+}
+
+int64_t arca_bytes_read_i64_be(int64_t h) {
+    ArcaByteBuf* b = (ArcaByteBuf*)(intptr_t)h;
+    if (!b || b->pos + 8 > b->len) { if (b) b->err = 1; return 0; }
+    uint64_t u = 0;
+    for (int i = 0; i < 8; i++) u = (u << 8) | (uint64_t)b->data[b->pos + (size_t)i];
+    b->pos += 8;
+    return (int64_t)u;
+}
+
+int64_t arca_bytes_find(int64_t h, int64_t start, const char* needle) {
+    ArcaByteBuf* b = (ArcaByteBuf*)(intptr_t)h;
+    if (!b || !needle) return -1;
+    size_t nlen = strlen(needle);
+    if (start < 0 || (size_t)start > b->len) return -1;
+    if (nlen == 0) return start;
+    if (nlen > b->len - (size_t)start) return -1;
+    const uint8_t* hay = b->data + (size_t)start;
+    size_t hlen = b->len - (size_t)start;
+    for (size_t i = 0; i + nlen <= hlen; i++) {
+        if (hay[i] == (uint8_t)needle[0] && memcmp(hay + i, needle, nlen) == 0) {
+            return start + (int64_t)i;
+        }
+    }
+    return -1;
+}
+
+const char* arca_bytes_slice_str(int64_t h, int64_t start, int64_t end) {
+    ArcaByteBuf* b = (ArcaByteBuf*)(intptr_t)h;
+    if (!b) return "";
+    if (start < 0) start = 0;
+    if (end < 0) end = 0;
+    if ((size_t)start > b->len) start = (int64_t)b->len;
+    if ((size_t)end > b->len) end = (int64_t)b->len;
+    if (end <= start) return "";
+    size_t n = (size_t)(end - start);
+    char* out = (char*)arca_scratch_alloc(n + 1);
+    if (!out) return "";
+    memcpy(out, b->data + (size_t)start, n);
+    out[n] = '\0';
+    return out;
+}

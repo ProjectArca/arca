@@ -43,6 +43,7 @@ fn private_helpers_infer_effects_while_exported_api_enforces_boundary() {
         enums: HashMap::new(),
         enum_payloads: HashMap::new(),
         functions,
+        consts: HashMap::new(),
         externs: vec![],
     };
 

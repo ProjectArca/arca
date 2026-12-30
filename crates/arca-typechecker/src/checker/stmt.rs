@@ -94,7 +94,7 @@ impl TypeChecker {
                 }
             }
             HirStmt::Defer(expr) | HirStmt::Expr(expr) => {
-                self.infer_expr(expr);
+                self.check_stmt_expr(expr, expected_ret);
             }
             HirStmt::Break | HirStmt::Continue => {}
             HirStmt::Assign { target, value } => {
@@ -179,5 +179,43 @@ impl TypeChecker {
                 }
             }
         }
+    }
+
+    /// Check an expression whose value is discarded (statement position or void block tail).
+    /// Allows `if/else` branches with different return types (e.g., `i64` vs `void`) without E0210.
+    pub(crate) fn check_stmt_expr(&mut self, expr: &arca_hir::HirExpr, expected_ret: &Type) {
+        match expr {
+            arca_hir::HirExpr::If { cond, then_branch, else_branch } => {
+                let cond_ty = self.infer_expr(cond);
+                if !cond_ty.is_assignable_to(&Type::Primitive(PrimitiveType::Bool)) {
+                    self.diagnostics.push(
+                        Diagnostic::error(format!("If condition must be of type 'bool', found '{}'", cond_ty))
+                            .with_code("E0209"),
+                    );
+                }
+                self.check_stmt_block(then_branch, expected_ret);
+                if let Some(else_expr) = else_branch {
+                    match &**else_expr {
+                        arca_hir::HirExpr::Block(b) => self.check_stmt_block(b, expected_ret),
+                        other => self.check_stmt_expr(other, expected_ret),
+                    }
+                }
+            }
+            arca_hir::HirExpr::Block(b) => self.check_stmt_block(b, expected_ret),
+            other => {
+                self.infer_expr(other);
+            }
+        }
+    }
+
+    fn check_stmt_block(&mut self, block: &arca_hir::HirBlock, expected_ret: &Type) {
+        self.env.push_scope();
+        for stmt in &block.statements {
+            self.check_stmt(stmt, expected_ret);
+        }
+        if let Some(fe) = &block.final_expr {
+            self.check_stmt_expr(fe, expected_ret);
+        }
+        self.env.pop_scope();
     }
 }

@@ -18,6 +18,7 @@ pub struct Lowerer {
     enums: HashMap<String, HashMap<String, i64>>,
     enum_payloads: HashMap<String, HashMap<String, TypeAnnotation>>,
     functions: HashMap<String, HirFn>,
+    consts: HashMap<String, HirConst>,
     externs: Vec<HirExternFn>,
 }
 
@@ -28,6 +29,7 @@ impl Lowerer {
             enums: HashMap::new(),
             enum_payloads: HashMap::new(),
             functions: HashMap::new(),
+            consts: HashMap::new(),
             externs: Vec::new(),
         }
     }
@@ -236,6 +238,21 @@ impl Lowerer {
         }
 
         for decl in &program.declarations {
+            if let Decl::Const { name, type_ann, value, .. } = unwrap_export(decl) {
+                let hir_val = self.lower_expr(value);
+                self.consts.insert(
+                    name.clone(),
+                    HirConst {
+                        name: name.clone(),
+                        is_exported: matches!(decl, Decl::Export { .. }),
+                        type_ann: type_ann.clone(),
+                        value: hir_val,
+                    },
+                );
+            }
+        }
+
+        for decl in &program.declarations {
             if let Decl::Extern { name, params, return_type, body, .. } = unwrap_export(decl) {
                 self.externs.push(HirExternFn {
                     name: name.clone(),
@@ -251,6 +268,7 @@ impl Lowerer {
             enums: self.enums,
             enum_payloads: self.enum_payloads,
             functions: self.functions,
+            consts: self.consts,
             externs: self.externs,
         }
     }
@@ -331,6 +349,10 @@ impl Lowerer {
             Expr::Unary { op, expr, .. } => HirExpr::Unary {
                 op: *op,
                 expr: Box::new(self.lower_expr(expr)),
+            },
+            Expr::Cast { expr, to_type, .. } => HirExpr::Cast {
+                expr: Box::new(self.lower_expr(expr)),
+                to_type: to_type.clone(),
             },
             Expr::Call { callee, type_args, args, arg_names, .. } => {
                 let callee_hir = self.lower_expr(callee);

@@ -242,3 +242,76 @@ const char* arca_i64_to_str_copy(int64_t n) {
     snprintf(tmp, sizeof(tmp), "%lld", (long long)n);
     return arca_str_copy(tmp);
 }
+
+/* Case-insensitive ASCII equality. */
+int32_t arca_str_eq_ci(const char* a, const char* b) {
+    if (!a || !b) return (a == b) ? 1 : 0;
+    while (*a && *b) {
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return 0;
+        a++;
+        b++;
+    }
+    return (*a == '\0' && *b == '\0') ? 1 : 0;
+}
+
+/* True when `s` is NULL, empty, or contains only ASCII whitespace. */
+int32_t arca_str_is_blank(const char* s) {
+    if (!s) return 1;
+    while (*s) {
+        if (*s != ' ' && *s != '\t' && *s != '\n' && *s != '\r' && *s != '\v' && *s != '\f') {
+            return 0;
+        }
+        s++;
+    }
+    return 1;
+}
+
+/* Strip `prefix` when present, otherwise return `s` unchanged. */
+const char* arca_str_strip_prefix(const char* s, const char* prefix) {
+    if (!s) return "";
+    if (!prefix || !*prefix) return s;
+    size_t plen = strlen(prefix);
+    if (strncmp(s, prefix, plen) == 0) return s + plen;
+    return s;
+}
+
+/* Strip `suffix` when present, otherwise return `s` unchanged. */
+const char* arca_str_strip_suffix(const char* s, const char* suffix) {
+    if (!s) return "";
+    if (!suffix || !*suffix) return s;
+    size_t slen = strlen(s);
+    size_t xlen = strlen(suffix);
+    if (xlen <= slen && memcmp(s + slen - xlen, suffix, xlen) == 0) {
+        return copy_bytes(s, slen - xlen);
+    }
+    return s;
+}
+
+/* Left-pad `s` with the first byte of `pad` (default space) up to `width` bytes. */
+const char* arca_str_pad_left(const char* s, int64_t width, const char* pad) {
+    if (!s) s = "";
+    size_t slen = strlen(s);
+    if (width <= 0 || (size_t)width <= slen || width > 65536) return s;
+    char ch = (pad && pad[0]) ? pad[0] : ' ';
+    size_t extra = (size_t)width - slen;
+    char* out = (char*)arca_scratch_alloc((size_t)width + 1);
+    if (!out) return s;
+    memset(out, (unsigned char)ch, extra);
+    memcpy(out + extra, s, slen + 1);
+    return out;
+}
+
+/* Right-pad `s` with the first byte of `pad` (default space) up to `width` bytes. */
+const char* arca_str_pad_right(const char* s, int64_t width, const char* pad) {
+    if (!s) s = "";
+    size_t slen = strlen(s);
+    if (width <= 0 || (size_t)width <= slen || width > 65536) return s;
+    char ch = (pad && pad[0]) ? pad[0] : ' ';
+    size_t extra = (size_t)width - slen;
+    char* out = (char*)arca_scratch_alloc((size_t)width + 1);
+    if (!out) return s;
+    memcpy(out, s, slen);
+    memset(out + slen, (unsigned char)ch, extra);
+    out[(size_t)width] = '\0';
+    return out;
+}

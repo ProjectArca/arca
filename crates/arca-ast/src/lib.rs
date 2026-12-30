@@ -190,6 +190,11 @@ pub enum Expr {
         expr: Box<Expr>,
         span: Span,
     },
+    Cast {
+        expr: Box<Expr>,
+        to_type: TypeAnnotation,
+        span: Span,
+    },
     Call {
         callee: Box<Expr>,
         type_args: Vec<TypeAnnotation>,
@@ -311,6 +316,7 @@ impl Expr {
             | Expr::Identifier { span, .. }
             | Expr::Binary { span, .. }
             | Expr::Unary { span, .. }
+            | Expr::Cast { span, .. }
             | Expr::Call { span, .. }
             | Expr::MemberAccess { span, .. }
             | Expr::NullCoalesce { span, .. }

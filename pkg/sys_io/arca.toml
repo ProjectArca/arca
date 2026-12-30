@@ -8,7 +8,7 @@ test_caps = []
 allow_ffi = true
 
 [c_sources]
-files_macos = ["csrc/arca_sys_io.c"]
+files_macos = ["csrc/arca_sys_io.c", "csrc/arca_http_fast.c"]
 flags_macos = ["-O3"]
-files_linux = ["csrc/arca_sys_io.c"]
+files_linux = ["csrc/arca_sys_io.c", "csrc/arca_http_fast.c"]
 flags_linux = ["-O3", "-D_GNU_SOURCE"]

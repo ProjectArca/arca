@@ -76,6 +76,7 @@ impl MonoCtx {
                 self.rewrite_expr(right, subs, env);
             }
             HirExpr::Unary { expr: inner, .. }
+            | HirExpr::Cast { expr: inner, .. }
             | HirExpr::Borrow(inner)
             | HirExpr::Move(inner)
             | HirExpr::TryPropagate(inner)

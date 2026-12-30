@@ -235,6 +235,7 @@ fn resolve_expr(
             resolve_expr(right, fn_specs, method_specs, fn_ret_structs, var_structs);
         }
         HirExpr::Unary { expr: e, .. }
+        | HirExpr::Cast { expr: e, .. }
         | HirExpr::Member { object: e, .. }
         | HirExpr::Borrow(e)
         | HirExpr::Move(e)

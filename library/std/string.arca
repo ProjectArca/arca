@@ -33,6 +33,15 @@ extern function arca_str_repeat_copy(s: string, n: i64): string
 extern function arca_str_insert_at(s: string, pos: i64, ins: string): string
 extern function arca_str_remove_range(s: string, start: i64, end: i64): string
 extern function arca_i64_to_str_copy(n: i64): string
+extern function arca_str_own(s: string): string
+extern function arca_str_retain(s: string): string
+extern function arca_str_release(s: string)
+extern function arca_str_eq_ci(a: string, b: string): i32
+extern function arca_str_is_blank(s: string): i32
+extern function arca_str_strip_prefix(s: string, prefix: string): string
+extern function arca_str_strip_suffix(s: string, suffix: string): string
+extern function arca_str_pad_left(s: string, width: i64, pad: string): string
+extern function arca_str_pad_right(s: string, width: i64, pad: string): string
 
 // Number of bytes in `s`.
 export function len(s: string): i64 {
@@ -191,4 +200,49 @@ export function compare(a: string, b: string): i32 {
 // The integer at the start of `s`, or 0 when there is none.
 export function parse_i64(s: string): i64 {
   arca_parse_i64(s)
+}
+
+// Promote a transient/scratch string into a ref-counted heap string (`ArcStr`).
+export function own(s: string): string {
+  arca_str_own(s)
+}
+
+// Increment reference count of an owned `ArcStr` (no-op for static/scratch strings).
+export function retain(s: string): string {
+  arca_str_retain(s)
+}
+
+// Decrement reference count of an owned `ArcStr` and free when it reaches zero.
+export function release(s: string) {
+  arca_str_release(s)
+}
+
+// Case-insensitive ASCII string equality.
+export function eq_ignore_case(a: string, b: string): bool {
+  arca_str_eq_ci(a, b) != 0
+}
+
+// True when `s` is empty or contains only ASCII whitespace.
+export function is_blank(s: string): bool {
+  arca_str_is_blank(s) != 0
+}
+
+// Remove `prefix` from the start of `s` when present.
+export function strip_prefix(s: string, prefix: string): string {
+  arca_str_strip_prefix(s, prefix)
+}
+
+// Remove `suffix` from the end of `s` when present.
+export function strip_suffix(s: string, suffix: string): string {
+  arca_str_strip_suffix(s, suffix)
+}
+
+// Left-pad `s` with the first byte of `pad` up to `width` bytes.
+export function pad_left(s: string, width: i64, pad: string): string {
+  arca_str_pad_left(s, width, pad)
+}
+
+// Right-pad `s` with the first byte of `pad` up to `width` bytes.
+export function pad_right(s: string, width: i64, pad: string): string {
+  arca_str_pad_right(s, width, pad)
 }

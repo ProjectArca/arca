@@ -288,6 +288,7 @@ fn inner_decl_span(decl: &Decl) -> Span {
         | Decl::Extend { span, .. }
         | Decl::Enum { span, .. }
         | Decl::Capability { span, .. }
+        | Decl::Const { span, .. }
         | Decl::Import { span, .. }
         | Decl::Export { span, .. }
         | Decl::Extern { span, .. } => *span,

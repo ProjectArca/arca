@@ -112,6 +112,31 @@ impl TypeChecker {
             self.env.functions.insert(ext.name.clone(), FnType { params: param_types, return_type: Box::new(ret_type) });
         }
 
+        // Register top-level `const` bindings as immutable global values (true value semantics).
+        for (name, c) in &hir.consts {
+            let declared = c.type_ann.as_ref().map(|ann| self.resolve_ast_type(ann));
+            let val_ty = self.infer_expr(&c.value);
+            let final_ty = if let Some(decl_ty) = declared {
+                if !val_ty.is_assignable_to(&decl_ty) {
+                    self.diagnostics.push(
+                        Diagnostic::error(format!(
+                            "Cannot assign type '{}' to const '{}' of type '{}'",
+                            val_ty, name, decl_ty
+                        ))
+                        .with_code("E0202"),
+                    );
+                }
+                decl_ty
+            } else {
+                match val_ty {
+                    Type::UntypedInt(_) => Type::Primitive(PrimitiveType::I32),
+                    Type::UntypedFloat(_) => Type::Primitive(PrimitiveType::F64),
+                    other => other,
+                }
+            };
+            self.env.insert_var_mut(name.clone(), final_ty, false);
+        }
+
         for hir_struct in hir.structs.values() {
             self.env.current_struct = Some(hir_struct.name.clone());
             let st_ty = self.env.structs.get(&hir_struct.name).cloned();
@@ -234,18 +259,21 @@ impl TypeChecker {
             self.check_stmt(stmt, expected_ret);
         }
         if let Some(final_expr) = &block.final_expr {
-            let final_ty = self.infer_expr(final_expr);
             let returns_nothing = matches!(expected_ret, Type::Primitive(PrimitiveType::Void));
-            if !returns_nothing
-                && !final_ty.is_assignable_to(expected_ret)
-                && !Self::diverges(final_expr)
-                && !matches!(block.statements.last(), Some(HirStmt::Return(_)))
-            {
-                self.diagnostics.push(
-                    Diagnostic::error(format!("Type mismatch: expected '{}', found '{}'", expected_ret, final_ty))
-                        .with_code("E0201")
-                        .with_hint(format!("Return a value of type '{}'", expected_ret)),
-                );
+            if returns_nothing {
+                self.check_stmt_expr(final_expr, expected_ret);
+            } else {
+                let final_ty = self.infer_expr(final_expr);
+                if !final_ty.is_assignable_to(expected_ret)
+                    && !Self::diverges(final_expr)
+                    && !matches!(block.statements.last(), Some(HirStmt::Return(_)))
+                {
+                    self.diagnostics.push(
+                        Diagnostic::error(format!("Type mismatch: expected '{}', found '{}'", expected_ret, final_ty))
+                            .with_code("E0201")
+                            .with_hint(format!("Return a value of type '{}'", expected_ret)),
+                    );
+                }
             }
         }
         self.env.pop_scope();

@@ -1,41 +1,102 @@
-// Arca Standard Allocators (std/alloc)
+// Arca Standard Allocators & Scoped Scratch Arena (std/alloc)
 
-extern function arca_arena_create(chunk_size: i64): i64
-extern function arca_arena_alloc(arena: i64, size: i64): i64
-extern function arca_arena_reset(arena: i64)
-extern function arca_arena_destroy(arena: i64)
-extern function arca_request_arena(): i64
+extern function arca_arena_create_h(chunk_size: i64): i64
+extern function arca_arena_alloc_h(arena: i64, size: i64): i64
+extern function arca_arena_strdup_h(arena: i64, s: string): string
+extern function arca_arena_reset_h(arena: i64)
+extern function arca_arena_destroy_h(arena: i64)
+extern function arca_request_arena_h(): i64
 extern function arca_request_arena_reset()
+extern function arca_scratch_begin()
+extern function arca_scratch_end()
+extern function arca_scratch_gen_i64(): i64
+extern function arca_mem_zero(ptr: i64, len: i64)
 
-struct Arena {
+/// Begin a scoped scratch allocation frame. Strings/slices allocated by `std/string`
+/// and `std/bytes` inside the frame are reclaimed in O(1) on matching `scratch_end()`.
+export function scratch_begin() {
+  arca_scratch_begin()
+}
+
+/// End the current scratch allocation frame and release transient memory.
+export function scratch_end() {
+  arca_scratch_end()
+}
+
+/// Monotonic generation counter incremented every time the scratch arena resets.
+export function scratch_gen(): i64 {
+  arca_scratch_gen_i64()
+}
+
+/// Reset the thread-local per-request arena without freeing its backing chunks.
+export function reset_request_arena() {
+  arca_request_arena_reset()
+}
+
+export struct Arena {
   handle: i64
   capacity: i64
 }
 
 extend Arena {
-  function new(): Arena {
-    Arena { handle: arca_arena_create(4096), capacity: 4096 }
+  export function new(): Arena {
+    Arena { handle: arca_arena_create_h(4096), capacity: 4096 }
   }
 
-  function alloc(self, size: i64): i64 {
-    arca_arena_alloc(self.handle, size)
+  export function with_capacity(chunk_size: i64): Arena {
+    const cap = if chunk_size > 0 { chunk_size } else { 4096 }
+    Arena { handle: arca_arena_create_h(cap), capacity: cap }
   }
 
-  function reset(self) {
-    arca_arena_reset(self.handle)
+  export function request_local(): Arena {
+    Arena { handle: arca_request_arena_h(), capacity: 16384 }
   }
 
-  function destroy(self) {
-    arca_arena_destroy(self.handle)
+  export function alloc(self, size: i64): i64 {
+    arca_arena_alloc_h(self.handle, size)
+  }
+
+  export function alloc_zero(self, size: i64): i64 {
+    const p = arca_arena_alloc_h(self.handle, size)
+    if p != 0 && size > 0 {
+      arca_mem_zero(p, size)
+    }
+    p
+  }
+
+  export function strdup(self, s: string): string {
+    arca_arena_strdup_h(self.handle, s)
+  }
+
+  export function reset(self) {
+    arca_arena_reset_h(self.handle)
+  }
+
+  export function destroy(self) {
+    arca_arena_destroy_h(self.handle)
   }
 }
 
-struct Pool {
+export struct Pool {
+  handle: i64
   block_size: i64
 }
 
 extend Pool {
-  function new(block_size: i64): Pool {
-    Pool { block_size: block_size }
+  export function new(block_size: i64): Pool {
+    const bs = if block_size > 0 { block_size } else { 64 }
+    Pool { handle: arca_arena_create_h(bs * 64), block_size: bs }
+  }
+
+  export function alloc(self): i64 {
+    arca_arena_alloc_h(self.handle, self.block_size)
+  }
+
+  export function reset(self) {
+    arca_arena_reset_h(self.handle)
+  }
+
+  export function destroy(self) {
+    arca_arena_destroy_h(self.handle)
   }
 }

@@ -55,11 +55,21 @@ pub(crate) fn lower_air_function(
             lctx.i32_regs.insert(*preg);
         }
         let el = lctx.layouts.layout_of_type(pty);
-        if el.is_aggregate {
-            lctx.agg_regs.insert(*preg, (el.struct_name.clone(), el.size));
-        }
         let pval = builder.block_params(entry_bb)[i + param_offset];
-        lctx.set_reg(builder, *preg, pval, cty);
+        if el.is_aggregate {
+            let sz = el.size.max(8);
+            let slot = builder.create_sized_stack_slot(StackSlotData::new(
+                StackSlotKind::ExplicitSlot,
+                sz,
+                align_shift(el.align),
+            ));
+            let dst = builder.ins().stack_addr(lctx.ptr_ty, slot, 0);
+            lctx.emit_memcpy(builder, dst, pval, sz)?;
+            lctx.agg_slots.insert(*preg, (slot, el.struct_name.clone(), sz));
+            lctx.agg_regs.insert(*preg, (el.struct_name.clone(), sz));
+        } else {
+            lctx.set_reg(builder, *preg, pval, cty);
+        }
     }
 
     // Pre-scan register types (strings, floats, i32, aggregates, error unions) across all basic blocks.
@@ -251,7 +261,9 @@ pub(crate) fn lower_air_function(
 
     for bb in &air_fn.blocks {
         let cl_bb = blocks[&bb.id];
-        builder.switch_to_block(cl_bb);
+        if builder.current_block() != Some(cl_bb) {
+            builder.switch_to_block(cl_bb);
+        }
         for instr in &bb.instructions {
             lower_instruction(builder, instr, lctx, &alloca_agg_override)?;
         }
@@ -306,6 +318,10 @@ fn lower_instruction(
             }
             if let Some((slot, sz)) = lctx.agg_slots.get(ptr).map(|(s, _, sz)| (*s, *sz)) {
                 let dst = builder.ins().stack_addr(lctx.ptr_ty, slot, 0);
+                if matches!(val, AirValue::ConstInt(0)) {
+                    lctx.emit_zero(builder, dst, sz)?;
+                    return Ok(());
+                }
                 let (src, _) = lctx.lower_val(builder, val)?;
                 lctx.emit_memcpy(builder, dst, src, sz)?;
                 return Ok(());
@@ -370,7 +386,15 @@ fn lower_instruction(
                 let (addr, _) = lctx.lower_val(builder, &AirValue::Register(*ptr))?;
                 builder.ins().load(sty, MemFlagsData::new(), addr, 0)
             };
-            lctx.set_reg(builder, *target, val, sty);
+            if matches!(ty, Type::Primitive(PrimitiveType::U8 | PrimitiveType::U16 | PrimitiveType::U32))
+                && sty.is_int()
+                && sty.bits() < 64
+            {
+                let ext = builder.ins().uextend(types::I64, val);
+                lctx.set_reg(builder, *target, ext, types::I64);
+            } else {
+                lctx.set_reg(builder, *target, val, sty);
+            }
         }
         AirInstruction::Binary { target, op, left, right } => {
             lower_binary(builder, *target, op, left, right, lctx)?;
@@ -475,6 +499,15 @@ fn lower_instruction(
             let (addr, _) = lctx.lower_val(builder, &AirValue::Register(*ptr))?;
             let val = builder.ins().load(types::I64, MemFlagsData::new(), addr, 0);
             lctx.set_reg(builder, *target, val, types::I64);
+        }
+        AirInstruction::Cast { target, val, to_ty } => {
+            let (v, vty) = lctx.lower_val(builder, val)?;
+            let target_cl = cl_type(to_ty, lctx.ptr_ty).unwrap_or(types::I64);
+            let coerced = lctx.coerce(builder, v, vty, target_cl);
+            if matches!(to_ty, Type::Primitive(PrimitiveType::String)) { lctx.str_regs.insert(*target); }
+            if target_cl == types::F64 || target_cl == types::F32 { lctx.float_regs.insert(*target); }
+            if target_cl == types::I32 { lctx.i32_regs.insert(*target); }
+            lctx.set_reg(builder, *target, coerced, target_cl);
         }
         AirInstruction::Call { target, fn_name, args } => {
             lower_call(builder, target, fn_name, args, lctx)?;
@@ -1181,8 +1214,9 @@ fn lower_intrinsic_call(
         "__arca_eu_unwrap" => {
             if let (Some(t), Some(a0)) = (target, args.first()) {
                 let (src, _) = lctx.lower_val(builder, a0)?;
-                let ok_v = builder.ins().load(types::I64, MemFlagsData::new(), src, LayoutTable::EU_OFF_OK);
-                lctx.set_reg(builder, *t, ok_v, types::I64);
+                let lty = if lctx.float_regs.contains(t) { types::F64 } else { types::I64 };
+                let ok_v = builder.ins().load(lty, MemFlagsData::new(), src, LayoutTable::EU_OFF_OK);
+                lctx.set_reg(builder, *t, ok_v, lty);
             }
             return Ok(true);
         }
@@ -1392,9 +1426,18 @@ fn lower_call(
             }
         } else if let (Some(t), Some(res)) = (target, builder.inst_results(call).first().copied()) {
             let rt = sig.returns.first().map(|r| r.value_type).unwrap_or(types::I64);
-            if rt == types::F64 { lctx.float_regs.insert(*t); }
-            if rt == types::I32 { lctx.i32_regs.insert(*t); }
-            lctx.set_reg(builder, *t, res, rt);
+            let is_unsigned_narrow = matches!(
+                lctx.fn_ret_types.get(fn_name),
+                Some(Type::Primitive(PrimitiveType::U8 | PrimitiveType::U16 | PrimitiveType::U32))
+            );
+            if is_unsigned_narrow && rt.is_int() && rt.bits() < 64 {
+                let ext = builder.ins().uextend(types::I64, res);
+                lctx.set_reg(builder, *t, ext, types::I64);
+            } else {
+                if rt == types::F64 { lctx.float_regs.insert(*t); }
+                if rt == types::I32 { lctx.i32_regs.insert(*t); }
+                lctx.set_reg(builder, *t, res, rt);
+            }
         }
         return Ok(());
     }
@@ -1466,9 +1509,18 @@ fn lower_call(
     if let Some(res) = lctx.call_c_import(builder, c_sym, &param_tys, ret_ty, &lowered)? {
         if let Some(t) = target {
             let rt = ret_ty.unwrap_or(types::I64);
-            if rt == types::F64 { lctx.float_regs.insert(*t); }
-            if rt == types::I32 { lctx.i32_regs.insert(*t); }
-            lctx.set_reg(builder, *t, res, rt);
+            let is_unsigned_narrow = matches!(
+                decl_sig.as_ref().and_then(|(_, r)| r.as_ref()),
+                Some(TypeAnnotation::Named(n)) if matches!(n.as_str(), "u8" | "u16" | "u32")
+            );
+            if is_unsigned_narrow && rt.is_int() && rt.bits() < 64 {
+                let ext = builder.ins().uextend(types::I64, res);
+                lctx.set_reg(builder, *t, ext, types::I64);
+            } else {
+                if rt == types::F64 { lctx.float_regs.insert(*t); }
+                if rt == types::I32 { lctx.i32_regs.insert(*t); }
+                lctx.set_reg(builder, *t, res, rt);
+            }
         }
     }
     Ok(())
@@ -1562,6 +1614,8 @@ fn lower_terminator(
             }
         }
         AirTerminator::Unreachable => {
+            let msg = lctx.intern_string(builder, "entered unreachable code")?;
+            let _ = lctx.call_c_import(builder, "arca_panic", &[lctx.ptr_ty], None, &[msg]);
             builder.ins().trap(TrapCode::unwrap_user(1));
         }
     }

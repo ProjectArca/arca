@@ -162,6 +162,17 @@ impl<'a> AirEvaluator<'a> {
                 };
                 regs.insert(*target, val);
             }
+            AirInstruction::Cast { target, val, to_ty } => {
+                let v = self.resolve_val(val, regs)?;
+                let cast_v = match (v, to_ty) {
+                    (Value::Int(i), arca_typechecker::Type::Primitive(arca_typechecker::PrimitiveType::F64 | arca_typechecker::PrimitiveType::F32)) => Value::Float(i as f64),
+                    (Value::Float(f), arca_typechecker::Type::Primitive(arca_typechecker::PrimitiveType::I8 | arca_typechecker::PrimitiveType::I16 | arca_typechecker::PrimitiveType::I32 | arca_typechecker::PrimitiveType::I64 | arca_typechecker::PrimitiveType::U8 | arca_typechecker::PrimitiveType::U16 | arca_typechecker::PrimitiveType::U32 | arca_typechecker::PrimitiveType::U64)) => Value::Int(f as i64),
+                    (Value::Bool(b), arca_typechecker::Type::Primitive(arca_typechecker::PrimitiveType::I8 | arca_typechecker::PrimitiveType::I16 | arca_typechecker::PrimitiveType::I32 | arca_typechecker::PrimitiveType::I64)) => Value::Int(if b { 1 } else { 0 }),
+                    (Value::Int(i), arca_typechecker::Type::Primitive(arca_typechecker::PrimitiveType::Bool)) => Value::Bool(i != 0),
+                    (other, _) => other,
+                };
+                regs.insert(*target, cast_v);
+            }
         }
         Ok(())
     }

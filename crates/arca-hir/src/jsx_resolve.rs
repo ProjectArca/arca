@@ -455,6 +455,7 @@ fn jsx_expr(
             jsx_expr(right, syms, targets, struct_defs, fn_ret_types, el_list_fns, var_types, el_list_vars, counter);
         }
         HirExpr::Unary { expr: e, .. }
+        | HirExpr::Cast { expr: e, .. }
         | HirExpr::Borrow(e)
         | HirExpr::Move(e)
         | HirExpr::TryPropagate(e)

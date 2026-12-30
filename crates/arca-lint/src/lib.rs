@@ -412,6 +412,7 @@ impl<'a> LintCtx<'a> {
                 self.check_expr(right, in_cond_or_loop, false);
             }
             Expr::Unary { expr: e, .. }
+            | Expr::Cast { expr: e, .. }
             | Expr::TryPropagate { expr: e, .. }
             | Expr::Throw { value: e, .. } => self.check_expr(e, in_cond_or_loop, false),
             Expr::MemberAccess { object, .. } => self.check_expr(object, in_cond_or_loop, false),
@@ -508,7 +509,7 @@ fn collect_used_in_expr(e: &Expr, out: &mut HashSet<String>) {
             collect_used_in_expr(left, out);
             collect_used_in_expr(right, out);
         }
-        Expr::Unary { expr: x, .. }
+        Expr::Unary { expr: x, .. } | Expr::Cast { expr: x, .. }
         | Expr::TryPropagate { expr: x, .. }
         | Expr::Throw { value: x, .. }
         | Expr::MemberAccess { object: x, .. } => collect_used_in_expr(x, out),

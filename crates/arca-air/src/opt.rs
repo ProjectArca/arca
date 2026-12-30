@@ -129,6 +129,9 @@ impl AirOptimizer {
                     *ptr = new_r;
                 }
             }
+            AirInstruction::Cast { val, .. } => {
+                *val = Self::resolve_copy(val, copies);
+            }
             _ => {}
         }
     }
@@ -249,6 +252,12 @@ impl AirOptimizer {
                             AirInstruction::Deref { ptr, .. } => {
                                 used_vals.insert(*ptr);
                                 loaded_or_escaped.insert(*ptr);
+                            }
+                            AirInstruction::Cast { val, .. } => {
+                                if let AirValue::Register(r) = val {
+                                    used_vals.insert(*r);
+                                    loaded_or_escaped.insert(*r);
+                                }
                             }
                             AirInstruction::Alloca { .. } => {}
                         }

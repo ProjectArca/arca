@@ -29,7 +29,33 @@ extern function arca_sys_poll_event_token(pid: i32, idx: i32): i64
 extern function arca_sys_poll_event_flags(pid: i32, idx: i32): i32
 
 extern function arca_sys_tcp_listen(host: string, port: i32, backlog: i32): i32
+extern function arca_sys_tcp_listen_reuseport(host: string, port: i32, backlog: i32): i32
 extern function arca_sys_sock_local_port(fd: i32): i32
+extern function arca_http_fast_validate_path(raw_path: string): string
+extern function arca_http_fast_parse_req(slot: i64, inbuf: i64, strip_prefix: string): i32
+extern function arca_http_fast_req_head_len(slot: i64): i64
+extern function arca_http_fast_req_method(slot: i64): string
+extern function arca_http_fast_req_target(slot: i64): string
+extern function arca_http_fast_req_path(slot: i64): string
+extern function arca_http_fast_req_query(slot: i64): string
+extern function arca_http_fast_req_keep_alive(slot: i64): i32
+extern function arca_http_fast_req_is_chunked(slot: i64): i32
+extern function arca_http_fast_req_content_length(slot: i64): i64
+extern function arca_http_fast_req_accept_gzip(slot: i64): i32
+extern function arca_http_fast_req_accept(slot: i64): string
+extern function arca_http_fast_req_has_private(slot: i64): i32
+extern function arca_http_fast_req_has_no_cache(slot: i64): i32
+extern function arca_http_fast_req_if_none_match(slot: i64): string
+extern function arca_http_fast_req_if_match(slot: i64): string
+extern function arca_http_fast_req_range(slot: i64): string
+extern function arca_http_fast_req_if_range(slot: i64): string
+extern function arca_http_fast_build_upstream(slot: i64, to_up: i64, extra_hdrs: string, bodybuf: i64)
+extern function arca_http_fast_parse_reply(slot: i64, upbuf: i64): i32
+extern function arca_http_fast_rep_head_len(slot: i64): i64
+extern function arca_http_fast_rep_http_status(slot: i64): i32
+extern function arca_http_fast_rep_is_chunked(slot: i64): i32
+extern function arca_http_fast_rep_content_length(slot: i64): i64
+extern function arca_http_fast_rep_close_upstream(slot: i64): i32
 extern function arca_sys_tcp_accept(listen_fd: i32): i32
 extern function arca_sys_unix_listen(path: string, backlog: i32): i32
 extern function arca_sys_unix_connect(path: string): i32
@@ -102,6 +128,7 @@ export function poll_event_flags(pid: i32, idx: i32): i32 { return arca_sys_poll
 
 // ─── Non-blocking Sockets ───
 export function tcp_listen(host: string, port: i32, backlog: i32): i32 { return arca_sys_tcp_listen(host, port, backlog) }
+export function tcp_listen_reuseport(host: string, port: i32, backlog: i32): i32 { return arca_sys_tcp_listen_reuseport(host, port, backlog) }
 export function sock_local_port(fd: i32): i32 { return arca_sys_sock_local_port(fd) }
 export function tcp_accept(listen_fd: i32): i32 { return arca_sys_tcp_accept(listen_fd) }
 export function unix_listen(path: string, backlog: i32): i32 { return arca_sys_unix_listen(path, backlog) }
@@ -136,3 +163,32 @@ export function clock_raw_ns(): i64 { return arca_sys_clock_raw_ns() }
 export function sleep_us(us: i64) { arca_sys_sleep_us(us) }
 export function stdout_write(s: string) { arca_sys_stdout_write(s) }
 export function stderr_write(s: string) { arca_sys_stderr_write(s) }
+
+// ─── Zero-Malloc HTTP/1.1 Fast Path (256 fixed client slots) ───
+export function http_fast_validate_path(raw_path: string): string { return arca_http_fast_validate_path(raw_path) }
+export function http_fast_parse_req(slot: i64, inbuf: i64, strip_prefix: string): i32 { return arca_http_fast_parse_req(slot, inbuf, strip_prefix) }
+export function http_fast_req_head_len(slot: i64): i64 { return arca_http_fast_req_head_len(slot) }
+export function http_fast_req_method(slot: i64): string { return arca_http_fast_req_method(slot) }
+export function http_fast_req_target(slot: i64): string { return arca_http_fast_req_target(slot) }
+export function http_fast_req_path(slot: i64): string { return arca_http_fast_req_path(slot) }
+export function http_fast_req_query(slot: i64): string { return arca_http_fast_req_query(slot) }
+export function http_fast_req_keep_alive(slot: i64): bool { return arca_http_fast_req_keep_alive(slot) != 0 }
+export function http_fast_req_is_chunked(slot: i64): bool { return arca_http_fast_req_is_chunked(slot) != 0 }
+export function http_fast_req_content_length(slot: i64): i64 { return arca_http_fast_req_content_length(slot) }
+export function http_fast_req_accept_gzip(slot: i64): bool { return arca_http_fast_req_accept_gzip(slot) != 0 }
+export function http_fast_req_accept(slot: i64): string { return arca_http_fast_req_accept(slot) }
+export function http_fast_req_has_private(slot: i64): bool { return arca_http_fast_req_has_private(slot) != 0 }
+export function http_fast_req_has_no_cache(slot: i64): bool { return arca_http_fast_req_has_no_cache(slot) != 0 }
+export function http_fast_req_if_none_match(slot: i64): string { return arca_http_fast_req_if_none_match(slot) }
+export function http_fast_req_if_match(slot: i64): string { return arca_http_fast_req_if_match(slot) }
+export function http_fast_req_range(slot: i64): string { return arca_http_fast_req_range(slot) }
+export function http_fast_req_if_range(slot: i64): string { return arca_http_fast_req_if_range(slot) }
+export function http_fast_build_upstream(slot: i64, to_up: i64, extra_hdrs: string, bodybuf: i64) {
+    arca_http_fast_build_upstream(slot, to_up, extra_hdrs, bodybuf)
+}
+export function http_fast_parse_reply(slot: i64, upbuf: i64): i32 { return arca_http_fast_parse_reply(slot, upbuf) }
+export function http_fast_rep_head_len(slot: i64): i64 { return arca_http_fast_rep_head_len(slot) }
+export function http_fast_rep_http_status(slot: i64): i32 { return arca_http_fast_rep_http_status(slot) }
+export function http_fast_rep_is_chunked(slot: i64): bool { return arca_http_fast_rep_is_chunked(slot) != 0 }
+export function http_fast_rep_content_length(slot: i64): i64 { return arca_http_fast_rep_content_length(slot) }
+export function http_fast_rep_close_upstream(slot: i64): bool { return arca_http_fast_rep_close_upstream(slot) != 0 }

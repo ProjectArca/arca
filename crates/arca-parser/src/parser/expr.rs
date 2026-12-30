@@ -15,7 +15,10 @@ impl<'a> Parser<'a> {
         let mut left = self.parse_prefix_expression()?;
 
         while self.current_token.kind != TokenKind::Semicolon {
-            let next_prec = if self.current_token.kind == TokenKind::Question {
+            let is_as_cast = matches!(&self.current_token.kind, TokenKind::Identifier(s) if s == "as");
+            let next_prec = if is_as_cast {
+                Precedence::Cast
+            } else if self.current_token.kind == TokenKind::Question {
                 if self.is_ternary_ahead() {
                     Precedence::Ternary
                 } else {
@@ -26,6 +29,18 @@ impl<'a> Parser<'a> {
             };
             if precedence >= next_prec {
                 break;
+            }
+            if is_as_cast {
+                let start = left.span();
+                self.advance(); // consume contextual `as`
+                let to_type = self.parse_type_annotation()?;
+                let end = self.current_token.span;
+                left = Expr::Cast {
+                    expr: Box::new(left),
+                    to_type,
+                    span: Span::new(start.start, end.end, start.start_loc, end.end_loc),
+                };
+                continue;
             }
             let operator = self.current_token.clone();
             left = match self.parse_infix_expression(left.clone()) {

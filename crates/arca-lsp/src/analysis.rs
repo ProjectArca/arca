@@ -292,6 +292,13 @@ pub(crate) fn semantic_hover(
                 Decl::Capability { name, .. } if *name == sym => {
                     return Some(HoverInfo { contents: format!("```arca\ninterface {}\n```", name) });
                 }
+                Decl::Const { name, type_ann, .. } if *name == sym => {
+                    let sig = match type_ann {
+                        Some(t) => format!("const {}: {}", name, t),
+                        None => format!("const {}", name),
+                    };
+                    return Some(HoverInfo { contents: format!("```arca\n{}\n```", sig) });
+                }
                 _ => {}
             }
         }

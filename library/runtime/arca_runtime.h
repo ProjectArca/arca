@@ -78,6 +78,10 @@ void arca_scratch_begin(void);
 void arca_scratch_end(void);
 void* arca_scratch_alloc(size_t n);
 uint64_t arca_scratch_gen(void);
+int64_t arca_scratch_gen_i64(void);
+const char* arca_str_own(const char* s);
+const char* arca_str_retain(const char* s);
+void arca_str_release(const char* s);
 const char* arca_fs_read_head_tail(const char* path, int64_t head_bytes, int64_t tail_bytes);
 int32_t arca_strcmp(const char* a, const char* b);
 int32_t arca_starts_with(const char* s, const char* prefix);
@@ -125,6 +129,7 @@ int64_t arca_timer_stop(int64_t timer);
 
 // std/env
 void arca_set_args(int argc, char** argv);
+void arca_panic(const char* msg);
 int32_t arca_env_argc(void);
 const char* arca_env_get(const char* name);
 int32_t arca_env_set(const char* name, const char* value);
@@ -193,6 +198,12 @@ void arca_arena_reset(void* arena_ptr);
 void arca_arena_destroy(void* arena_ptr);
 void* arca_request_arena(void);
 void arca_request_arena_reset(void);
+int64_t arca_arena_create_h(int64_t chunk_size);
+int64_t arca_arena_alloc_h(int64_t arena, int64_t size);
+const char* arca_arena_strdup_h(int64_t arena, const char* s);
+void arca_arena_reset_h(int64_t arena);
+void arca_arena_destroy_h(int64_t arena);
+int64_t arca_request_arena_h(void);
 
 // std/json
 const char* arca_json_stringify(const char* s);
@@ -470,3 +481,21 @@ void arca_bytes_stamp_circle(int64_t h, int64_t w, int64_t hh, double cx, double
 void arca_bytes_flood_fill(int64_t h, int64_t w, int64_t hh, int64_t sx, int64_t sy, int64_t rgba, int64_t tol);
 int64_t arca_bytes_get_pixel_rgba(int64_t h, int64_t w, int64_t hh, int64_t x, int64_t y);
 void arca_bytes_blend_layer(int64_t dst_h, int64_t src_h, int64_t w, int64_t hh, double opacity, int64_t blend_mode);
+void arca_bytes_clear(int64_t h);
+int32_t arca_bytes_is_empty(int64_t h);
+int64_t arca_bytes_cap(int64_t h);
+int32_t arca_bytes_reserve(int64_t h, int64_t extra);
+void arca_bytes_write_u32_le(int64_t h, int64_t v);
+uint32_t arca_bytes_read_u32_le(int64_t h);
+void arca_bytes_write_i64_le(int64_t h, int64_t v);
+int64_t arca_bytes_read_i64_le(int64_t h);
+void arca_bytes_write_i64_be(int64_t h, int64_t v);
+int64_t arca_bytes_read_i64_be(int64_t h);
+int64_t arca_bytes_find(int64_t h, int64_t start, const char* needle);
+const char* arca_bytes_slice_str(int64_t h, int64_t start, int64_t end);
+int32_t arca_str_eq_ci(const char* a, const char* b);
+int32_t arca_str_is_blank(const char* s);
+const char* arca_str_strip_prefix(const char* s, const char* prefix);
+const char* arca_str_strip_suffix(const char* s, const char* suffix);
+const char* arca_str_pad_left(const char* s, int64_t width, const char* pad);
+const char* arca_str_pad_right(const char* s, int64_t width, const char* pad);

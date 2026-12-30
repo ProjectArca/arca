@@ -86,6 +86,11 @@ pub enum AirInstruction {
         target: RegisterId,
         ptr: RegisterId,
     },
+    Cast {
+        target: RegisterId,
+        val: AirValue,
+        to_ty: Type,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

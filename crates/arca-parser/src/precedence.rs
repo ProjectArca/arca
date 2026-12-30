@@ -18,6 +18,7 @@ pub enum Precedence {
     Shift,        // <<, >>
     Additive,     // +, -
     Multiplicative, // *, /, %
+    Cast, // as Type
     Unary,        // !, -
     CallMember,   // (), ., ?., []
     Primary,

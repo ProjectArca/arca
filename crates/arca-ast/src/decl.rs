@@ -72,6 +72,12 @@ pub enum Decl {
         span: Span,
     },
     Fn(FnDecl),
+    Const {
+        name: String,
+        type_ann: Option<TypeAnnotation>,
+        value: crate::Expr,
+        span: Span,
+    },
     Extern {
         name: String,
         params: Vec<ParamDef>,

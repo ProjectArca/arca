@@ -93,3 +93,23 @@ void arca_request_arena_reset(void) {
         arca_arena_reset(g_tls_request_arena);
     }
 }
+
+/* Integer-handle ABI wrappers for C99 & Cranelift parity (`std/alloc`). */
+int64_t arca_arena_create_h(int64_t chunk_size) {
+    return (int64_t)(intptr_t)arca_arena_create(chunk_size > 0 ? (size_t)chunk_size : 4096);
+}
+int64_t arca_arena_alloc_h(int64_t arena, int64_t size) {
+    return (int64_t)(intptr_t)arca_arena_alloc((void*)(intptr_t)arena, size > 0 ? (size_t)size : 0);
+}
+const char* arca_arena_strdup_h(int64_t arena, const char* s) {
+    return arca_arena_strdup((void*)(intptr_t)arena, s);
+}
+void arca_arena_reset_h(int64_t arena) {
+    arca_arena_reset((void*)(intptr_t)arena);
+}
+void arca_arena_destroy_h(int64_t arena) {
+    arca_arena_destroy((void*)(intptr_t)arena);
+}
+int64_t arca_request_arena_h(void) {
+    return (int64_t)(intptr_t)arca_request_arena();
+}

@@ -87,6 +87,10 @@ uint64_t arca_scratch_gen(void) {
     return g_arca_scratch_gen;
 }
 
+int64_t arca_scratch_gen_i64(void) {
+    return (int64_t)g_arca_scratch_gen;
+}
+
 void arca_scratch_begin(void) {
     if (!g_arca_arena_base) {
         g_arca_arena_base = arca_arena_new_chunk(ARCA_SCRATCH_BASE_CAP);
@@ -506,9 +510,59 @@ const char* arca_current_dir(void) {
 static int g_arca_argc = 0;
 static char** g_arca_argv = NULL;
 
+#if (defined(__APPLE__) || (defined(__linux__) && defined(__GLIBC__)))
+#include <execinfo.h>
+#include <signal.h>
+#include <unistd.h>
+static void arca_crash_signal_handler(int sig) {
+    const char* msg = "\n[arca] fatal signal ";
+    ssize_t _w = write(STDERR_FILENO, msg, strlen(msg));
+    (void)_w;
+    char num[16];
+    int n = snprintf(num, sizeof(num), "%d (backtrace):\n", sig);
+    if (n > 0) {
+        _w = write(STDERR_FILENO, num, (size_t)n);
+        (void)_w;
+    }
+    void* frames[32];
+    int count = backtrace(frames, 32);
+    if (count > 0) backtrace_symbols_fd(frames, count, STDERR_FILENO);
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+static void arca_install_crash_handler(void) {
+    const char* dis = getenv("ARCA_NO_BACKTRACE");
+    if (dis && dis[0] == '1') return;
+    signal(SIGSEGV, arca_crash_signal_handler);
+    signal(SIGBUS, arca_crash_signal_handler);
+    signal(SIGILL, arca_crash_signal_handler);
+}
+#else
+static void arca_install_crash_handler(void) {}
+#endif
+
+void arca_panic(const char* msg) {
+    const char* prefix = "[arca] panic: ";
+    ssize_t _w = write(STDERR_FILENO, prefix, strlen(prefix));
+    (void)_w;
+    if (msg) {
+        _w = write(STDERR_FILENO, msg, strlen(msg));
+        (void)_w;
+    }
+    _w = write(STDERR_FILENO, "\n", 1);
+    (void)_w;
+#if (defined(__APPLE__) || (defined(__linux__) && defined(__GLIBC__)))
+    void* frames[32];
+    int count = backtrace(frames, 32);
+    if (count > 0) backtrace_symbols_fd(frames, count, STDERR_FILENO);
+#endif
+    exit(101);
+}
+
 void arca_set_args(int argc, char** argv) {
     g_arca_argc = argc;
     g_arca_argv = argv;
+    arca_install_crash_handler();
 }
 int32_t arca_env_argc(void) { return (int32_t)g_arca_argc; }
 const char* arca_env_args(int index) {

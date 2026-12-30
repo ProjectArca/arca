@@ -33,6 +33,7 @@ pub struct AirBuilder {
     pub(crate) extra_functions: HashMap<String, AirFunction>,
     pub(crate) spawn_counter: u32,
     pub(crate) fn_sigs: HashMap<String, FnSig>,
+    pub(crate) consts: HashMap<String, HirConst>,
     pub(crate) extern_sigs: HashMap<String, Option<TypeAnnotation>>,
     pub(crate) struct_names: HashSet<String>,
     pub(crate) struct_fields: HashMap<(String, String), String>,
@@ -49,7 +50,7 @@ impl AirBuilder {
             next_reg: 0, next_block: 0,
             known_struct_vars: HashMap::new(), enum_map: HashMap::new(), enum_payloads: HashMap::new(),
             extra_functions: HashMap::new(), spawn_counter: 0,
-            fn_sigs: HashMap::new(), extern_sigs: HashMap::new(),
+            fn_sigs: HashMap::new(), consts: HashMap::new(), extern_sigs: HashMap::new(),
             struct_names: HashSet::new(), struct_fields: HashMap::new(),
             struct_field_types: HashMap::new(), struct_field_order: HashMap::new(),
             param_structs: HashMap::new(),
@@ -200,6 +201,7 @@ impl AirBuilder {
     pub fn build_module(&mut self, hir: &HirProgram) -> AirModule {
         self.enum_map = hir.enums.clone();
         self.enum_payloads = hir.enum_payloads.clone();
+        self.consts = hir.consts.clone();
         self.collect_signatures(hir);
         let mut functions = HashMap::new();
         for (name, hir_fn) in &hir.functions {

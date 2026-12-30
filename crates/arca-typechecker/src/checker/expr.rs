@@ -67,6 +67,10 @@ impl TypeChecker {
                     UnaryOp::Neg => ty,
                 }
             }
+            HirExpr::Cast { expr, to_type } => {
+                let _ = self.infer_expr(expr);
+                self.resolve_ast_type(to_type)
+            }
             HirExpr::Call { callee, type_args, args, .. } => {
                 if let HirExpr::VarRef(name) = callee.as_ref() {
                     if !type_args.is_empty() {

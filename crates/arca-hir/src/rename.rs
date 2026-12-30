@@ -42,6 +42,19 @@ impl HirProgram {
                 Renamer { rename, scopes: Vec::new() }.function(m);
             }
         }
+        let consts = std::mem::take(&mut self.consts);
+        self.consts = consts
+            .into_iter()
+            .map(|(name, mut c)| {
+                if let Some(t) = &mut c.type_ann {
+                    rename_type(t, rename);
+                }
+                Renamer { rename, scopes: Vec::new() }.expr(&mut c.value);
+                let new_name = rename(&name).unwrap_or(name);
+                c.name = new_name.clone();
+                (new_name, c)
+            })
+            .collect();
         let functions = std::mem::take(&mut self.functions);
         self.functions = functions
             .into_iter()
@@ -219,6 +232,10 @@ impl<'a, F: Fn(&str) -> Option<String>> Renamer<'a, F> {
             }
             HirExpr::Unary { expr, .. } | HirExpr::Borrow(expr) | HirExpr::Move(expr) | HirExpr::Throw(expr)
             | HirExpr::TryPropagate(expr) => self.expr(expr),
+            HirExpr::Cast { expr, to_type } => {
+                self.expr(expr);
+                rename_type(to_type, self.rename);
+            }
             HirExpr::Call { callee, type_args, args, .. } => {
                 self.expr(callee);
                 for ta in type_args {

@@ -202,7 +202,8 @@ impl CodeGenerator {
             | AirInstruction::Binary { target, .. }
             | AirInstruction::FieldLoad { target, .. }
             | AirInstruction::Ref { target, .. }
-            | AirInstruction::Deref { target, .. } => Some(*target),
+            | AirInstruction::Deref { target, .. }
+            | AirInstruction::Cast { target, .. } => Some(*target),
             AirInstruction::Load { target, .. } => {
                 if self.copy_sources.contains_key(target) { None } else { Some(*target) }
             }

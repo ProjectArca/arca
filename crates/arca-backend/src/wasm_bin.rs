@@ -943,7 +943,8 @@ fn collect_all_regs(func: &AirFunction) -> Vec<RegisterId> {
                 | AirInstruction::StructInit { target, .. }
                 | AirInstruction::FieldLoad { target, .. }
                 | AirInstruction::Ref { target, .. }
-                | AirInstruction::Deref { target, .. } => touch(*target),
+                | AirInstruction::Deref { target, .. }
+                | AirInstruction::Cast { target, .. } => touch(*target),
                 AirInstruction::Call { target: Some(t), .. }
                 | AirInstruction::IndirectCall { target: Some(t), .. } => touch(*t),
                 _ => {}

@@ -199,6 +199,7 @@ impl CodeGenerator {
             }
             AirInstruction::Ref { .. } => "void*".to_string(),
             AirInstruction::Deref { .. } => "int64_t".to_string(),
+            AirInstruction::Cast { to_ty, .. } => self.type_to_c(to_ty),
             _ => "int64_t".to_string(),
         }
     }

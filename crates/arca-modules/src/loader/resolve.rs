@@ -214,6 +214,7 @@ pub(crate) fn declared_name(decl: &Decl) -> Option<String> {
         Decl::Struct { name, .. }
         | Decl::Enum { name, .. }
         | Decl::Capability { name, .. }
+        | Decl::Const { name, .. }
         | Decl::Extern { name, .. } => Some(name.clone()),
         Decl::Fn(f) => Some(f.name.clone()),
         Decl::Extend { .. } | Decl::Import { .. } | Decl::Export { .. } => None,
@@ -226,6 +227,7 @@ pub(crate) fn decl_span(decl: &Decl) -> Span {
         | Decl::Extend { span, .. }
         | Decl::Enum { span, .. }
         | Decl::Capability { span, .. }
+        | Decl::Const { span, .. }
         | Decl::Import { span, .. }
         | Decl::Export { span, .. }
         | Decl::Extern { span, .. } => *span,

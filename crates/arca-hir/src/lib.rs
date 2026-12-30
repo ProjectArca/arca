@@ -36,6 +36,10 @@ pub enum HirExpr {
         op: UnaryOp,
         expr: Box<HirExpr>,
     },
+    Cast {
+        expr: Box<HirExpr>,
+        to_type: TypeAnnotation,
+    },
     Call {
         callee: Box<HirExpr>,
         #[serde(default)]
@@ -180,6 +184,15 @@ pub struct HirExternFn {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HirConst {
+    pub name: String,
+    #[serde(default)]
+    pub is_exported: bool,
+    pub type_ann: Option<TypeAnnotation>,
+    pub value: HirExpr,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HirProgram {
     pub structs: HashMap<String, HirStruct>,
     pub enums: HashMap<String, HashMap<String, i64>>,
@@ -188,5 +201,7 @@ pub struct HirProgram {
     #[serde(default)]
     pub enum_payloads: HashMap<String, HashMap<String, TypeAnnotation>>,
     pub functions: HashMap<String, HirFn>,
+    #[serde(default)]
+    pub consts: HashMap<String, HirConst>,
     pub externs: Vec<HirExternFn>,
 }

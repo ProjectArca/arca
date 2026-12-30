@@ -45,6 +45,9 @@ impl AirBuilder {
                     if let Some(tag) = self.enum_map.values().find_map(|vmap| vmap.get(name).copied()) {
                         return AirValue::ConstInt(tag);
                     }
+                    if let Some(c) = self.consts.get(name).cloned() {
+                        return self.lower_expr(&c.value, ctx, var_map);
+                    }
                     if self.fn_sigs.contains_key(name) {
                         return self.lower_fn_thunk(name, ctx);
                     }
@@ -79,6 +82,14 @@ impl AirBuilder {
                 } else if is_float {
                     ctx.reg_types.insert(target, Type::Primitive(PrimitiveType::F64));
                 }
+                AirValue::Register(target)
+            }
+            HirExpr::Cast { expr, to_type } => {
+                let val = self.lower_expr(expr, ctx, var_map);
+                let ty = hir_type_to_air_type(to_type);
+                let target = self.fresh_reg();
+                ctx.current.push(AirInstruction::Cast { target, val, to_ty: ty.clone() });
+                ctx.reg_types.insert(target, ty);
                 AirValue::Register(target)
             }
             HirExpr::Call { callee, type_args, args, .. } => self.lower_call(callee, type_args, args, ctx, var_map),
@@ -431,7 +442,9 @@ impl AirBuilder {
             AirValue::ConstInt(0)
         } else {
             let ret_ty = self.declared_return_type(&normalized_name);
-            let is_void = matches!(ret_ty, Some(Type::Primitive(PrimitiveType::Void)));
+            let is_void = matches!(ret_ty, Some(Type::Primitive(PrimitiveType::Void)))
+                || matches!(self.extern_sigs.get(&normalized_name), Some(None))
+                || matches!(self.fn_sigs.get(&normalized_name), Some(s) if s.ret.is_none());
             let target = if is_void { None } else { Some(self.fresh_reg()) };
             ctx.current.push(AirInstruction::Call { target, fn_name: normalized_name, args: final_args });
             if let Some(target) = target {
@@ -840,6 +853,7 @@ fn collect_free_vars_expr(expr: &HirExpr, bound: &mut HashSet<String>, out: &mut
             collect_free_vars_expr(right, bound, out);
         }
         HirExpr::Unary { expr: e, .. }
+        | HirExpr::Cast { expr: e, .. }
         | HirExpr::Borrow(e)
         | HirExpr::Move(e)
         | HirExpr::TryPropagate(e)

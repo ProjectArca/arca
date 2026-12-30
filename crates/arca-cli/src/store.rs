@@ -74,6 +74,7 @@ impl VerdictStore {
     }
 
     /// Record a call edge `caller -> callee` for reaching-test invalidation.
+    #[allow(dead_code)]
     pub fn record_call_edge(&mut self, caller: &str, callee: &str) {
         let callers = self.reverse_deps.entry(callee.to_string()).or_default();
         if !callers.iter().any(|c| c == caller) {
@@ -82,6 +83,7 @@ impl VerdictStore {
     }
 
     /// Compute the transitive set of symbols/tests reachable from `changed` symbols.
+    #[allow(dead_code)]
     pub fn reaching_symbols(&self, changed: &[String]) -> HashSet<String> {
         let mut reached = HashSet::new();
         let mut queue = VecDeque::new();

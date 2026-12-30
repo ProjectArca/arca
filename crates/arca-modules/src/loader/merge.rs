@@ -57,6 +57,17 @@ pub(crate) fn merge(
         }
         into.functions.insert(name, f);
     }
+    for (name, c) in from.consts {
+        if let Some(first) = origin.insert(format!("const {}", name), label.to_string()) {
+            errors.push(LoadError::new(
+                &file.to_path_buf(),
+                Diagnostic::error(format!("const `{}` is defined twice: in {} and in {}", name, first, label))
+                    .with_code("E0406"),
+            ));
+            continue;
+        }
+        into.consts.insert(name, c);
+    }
     for (name, s) in from.structs {
         if let Some(first) = origin.insert(format!("struct {}", name), label.to_string()) {
             errors.push(LoadError::new(

@@ -263,6 +263,7 @@ impl ModuleLoader {
             enums: HashMap::new(),
             enum_payloads: HashMap::new(),
             functions: HashMap::new(),
+            consts: HashMap::new(),
             externs: Vec::new(),
         };
         let mut origin: HashMap<String, String> = HashMap::new();
@@ -274,6 +275,7 @@ impl ModuleLoader {
             let module = &modules[target_idx];
             let mut copy = Lowerer::new().lower_program_raw(&module.program);
             let names: HashSet<String> = copy.functions.keys()
+                .chain(copy.consts.keys())
                 .chain(copy.structs.keys()).chain(copy.enums.keys()).cloned().collect();
             let prefix = format!("{}.", ns.namespace);
             let b_map = &brought[target_idx];
@@ -296,9 +298,13 @@ impl ModuleLoader {
                 if let Some(f) = hir.functions.get_mut(exp_name) {
                     f.is_exported = true;
                 }
+                if let Some(c) = hir.consts.get_mut(exp_name) {
+                    c.is_exported = true;
+                }
             }
             let own = prefix_of(idx);
             let declared: HashSet<String> = hir.functions.keys()
+                .chain(hir.consts.keys())
                 .chain(hir.structs.keys()).chain(hir.enums.keys()).cloned().collect();
             let b_map = brought[idx].clone();
             hir.rename_symbols(&|n: &str| {

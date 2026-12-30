@@ -128,7 +128,7 @@ impl BorrowChecker {
                 self.check_expr(left);
                 self.check_expr(right);
             }
-            HirExpr::Unary { expr, .. } => {
+            HirExpr::Unary { expr, .. } | HirExpr::Cast { expr, .. } => {
                 self.check_expr(expr);
             }
             HirExpr::Call { callee, args, .. } => {

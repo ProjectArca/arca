@@ -1,5 +1,4 @@
 use arca_modules::PackageManifest;
-use std::fs;
 
 #[test]
 fn test_package_manifest_parsing() {

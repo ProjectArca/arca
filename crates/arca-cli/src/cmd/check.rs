@@ -219,6 +219,7 @@ pub fn front_end_loaded_or_exit(entry: &str) -> arca_modules::LoadedProgram {
     loaded
 }
 
+#[allow(dead_code)]
 pub fn front_end_or_exit(entry: &str) -> arca_hir::HirProgram {
     front_end_loaded_or_exit(entry).hir
 }

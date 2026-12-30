@@ -517,7 +517,11 @@ int32_t arca_sys_poll_wait(int32_t pid, int32_t timeout_ms) {
         int32_t fl = 0;
         if (evs[i].events & EPOLLIN) fl |= 1;
         if (evs[i].events & EPOLLOUT) fl |= 2;
+#ifdef EPOLLRDHUP
         if (evs[i].events & (EPOLLHUP | EPOLLERR | EPOLLRDHUP)) fl |= 4;
+#else
+        if (evs[i].events & (EPOLLHUP | EPOLLERR)) fl |= 4;
+#endif
         p->ev_flags[i] = fl;
     }
     p->last_count = n;
@@ -552,11 +556,27 @@ static int set_nb_cloexec(int fd) {
     return 0;
 }
 
+static int32_t arca_sys_tcp_listen_opts(const char *host, int32_t port, int32_t backlog, int reuseport);
+
 int32_t arca_sys_tcp_listen(const char *host, int32_t port, int32_t backlog) {
+    return arca_sys_tcp_listen_opts(host, port, backlog, 0);
+}
+
+int32_t arca_sys_tcp_listen_reuseport(const char *host, int32_t port, int32_t backlog) {
+    return arca_sys_tcp_listen_opts(host, port, backlog, 1);
+}
+static int32_t arca_sys_tcp_listen_opts(const char *host, int32_t port, int32_t backlog, int reuseport) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) { g_last_errno = errno; return -1; }
     int one = 1;
     setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+#ifdef SO_REUSEPORT
+    if (reuseport) {
+        setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, &one, sizeof(one));
+    }
+#else
+    (void)reuseport;
+#endif
     set_nb_cloexec(fd);
 
     struct sockaddr_in addr;

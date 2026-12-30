@@ -63,6 +63,7 @@ impl MonoCtx {
             },
             HirExpr::Unary { op: UnaryOp::Not, .. } => Some(TypeAnnotation::Named("bool".into())),
             HirExpr::Unary { expr: inner, .. } => self.infer_type(inner, env),
+            HirExpr::Cast { to_type, .. } => Some(to_type.clone()),
             HirExpr::Binary { op, left, .. } => match op {
                 BinaryOp::Equal
                 | BinaryOp::NotEqual
