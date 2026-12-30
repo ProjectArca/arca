@@ -53,6 +53,16 @@ impl<'a> Parser<'a> {
                             ),
                         }
                     }
+                } else {
+                    self.diagnostics.push(
+                        Diagnostic::error(format!(
+                            "Expected identifier in import list, found '{}'",
+                            self.current_token.kind
+                        ))
+                        .with_code("E0105")
+                        .with_span(self.current_token.span),
+                    );
+                    self.advance();
                 }
                 if self.current_token.kind == TokenKind::Comma {
                     self.advance();
@@ -123,6 +133,16 @@ impl<'a> Parser<'a> {
                             ),
                         }
                     }
+                } else {
+                    self.diagnostics.push(
+                        Diagnostic::error(format!(
+                            "Expected identifier in export list, found '{}'",
+                            self.current_token.kind
+                        ))
+                        .with_code("E0105")
+                        .with_span(self.current_token.span),
+                    );
+                    self.advance();
                 }
                 if self.current_token.kind == TokenKind::Comma {
                     self.advance();

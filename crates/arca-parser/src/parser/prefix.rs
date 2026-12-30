@@ -75,6 +75,8 @@ impl<'a> Parser<'a> {
             TokenKind::OpenParen => self.parse_paren_or_closure(token.span),
             TokenKind::OpenBracket => {
                 self.advance();
+                let prev_allow_struct = self.allow_struct_lit;
+                self.allow_struct_lit = true;
                 let mut elements = Vec::new();
                 while self.current_token.kind != TokenKind::CloseBracket && self.current_token.kind != TokenKind::Eof {
                     if let Some(elem) = self.parse_expression(Precedence::Lowest) {
@@ -86,6 +88,7 @@ impl<'a> Parser<'a> {
                         break;
                     }
                 }
+                self.allow_struct_lit = prev_allow_struct;
                 self.expect(TokenKind::CloseBracket);
                 Some(Expr::Array(elements))
             }
@@ -168,7 +171,8 @@ impl<'a> Parser<'a> {
             });
         }
 
-        if self.current_token.kind == TokenKind::OpenBrace
+        if self.allow_struct_lit
+            && self.current_token.kind == TokenKind::OpenBrace
             && name.chars().next().map_or(false, |c| c.is_uppercase())
         {
             return self.parse_struct_literal(name, span);
@@ -182,7 +186,8 @@ impl<'a> Parser<'a> {
 
             if let Some(type_args) = self.parse_generic_type_args() {
                 if self.diagnostics.len() == diag_len {
-                    if self.current_token.kind == TokenKind::OpenBrace
+                    if self.allow_struct_lit
+                        && self.current_token.kind == TokenKind::OpenBrace
                         && name.chars().next().map_or(false, |c| c.is_uppercase())
                     {
                         return self.parse_struct_literal_with_types(name, type_args, span);
@@ -301,7 +306,11 @@ impl<'a> Parser<'a> {
         self.current_token = saved_current;
         self.peek_token = saved_peek;
         self.advance();
-        let expr = self.parse_expression(Precedence::Lowest)?;
+        let prev = self.allow_struct_lit;
+        self.allow_struct_lit = true;
+        let expr = self.parse_expression(Precedence::Lowest);
+        self.allow_struct_lit = prev;
+        let expr = expr?;
         self.expect(TokenKind::CloseParen);
         Some(expr)
     }

@@ -24,6 +24,8 @@ impl<'a> Parser<'a> {
             }
         }
 
+        let prev_allow_struct = self.allow_struct_lit;
+        self.allow_struct_lit = true;
         let mut statements = Vec::new();
         let mut final_expr: Option<Box<Expr>> = None;
 
@@ -46,6 +48,7 @@ impl<'a> Parser<'a> {
                 self.advance();
             }
         }
+        self.allow_struct_lit = prev_allow_struct;
 
         if final_expr.is_none() {
             if let Some(Stmt::Expr { expr, has_semicolon: false, .. }) = statements.last() {
@@ -232,7 +235,7 @@ impl<'a> Parser<'a> {
             TokenKind::While => {
                 let start_span = self.current_token.span;
                 self.advance();
-                let cond = self.parse_expression(Precedence::Lowest)?;
+                let cond = self.parse_expr_no_struct_lit(Precedence::Lowest)?;
                 let body = self.parse_block_expr()?;
                 let end_span = body.span;
                 Some(Stmt::Expr {

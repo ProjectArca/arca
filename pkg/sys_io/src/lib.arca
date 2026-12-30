@@ -1,0 +1,138 @@
+/// First-party non-blocking OS I/O, kqueue/epoll poller, Unix domain sockets,
+/// safe `O_NOFOLLOW` static file I/O, `posix_spawn` supervision & zero-copy `SysBuf`.
+/// (`caps = ["Net", "Fs", "Process", "Clock", "Stdio"]`, `allow_ffi = true`)
+
+extern function arca_sys_last_errno(): i32
+
+extern function arca_sys_buf_new(initial_cap: i64): i64
+extern function arca_sys_buf_free(h: i64)
+extern function arca_sys_buf_clear(h: i64)
+extern function arca_sys_buf_len(h: i64): i64
+extern function arca_sys_buf_consume(h: i64, n: i64)
+extern function arca_sys_buf_append_str(h: i64, s: string): i64
+extern function arca_sys_buf_append_buf(dst: i64, src: i64, off: i64, len: i64): i64
+extern function arca_sys_buf_at(h: i64, idx: i64): i32
+extern function arca_sys_buf_find(h: i64, start: i64, needle: string): i64
+extern function arca_sys_buf_slice_str(h: i64, start: i64, end: i64): string
+extern function arca_sys_buf_equals_ci(h: i64, start: i64, end: i64, lit: string): i32
+extern function arca_sys_buf_read_fd(fd: i32, h: i64, max_bytes: i64): i64
+extern function arca_sys_buf_write_fd(fd: i32, h: i64, max_bytes: i64): i64
+extern function arca_sys_buf_writev2_fd(fd: i32, h1: i64, off1: i64, len1: i64, h2: i64, off2: i64, len2: i64): i64
+extern function arca_sys_buf_pread_fd(fd: i32, h: i64, max_bytes: i64, offset: i64): i64
+extern function arca_sys_buf_read_file_all(fd: i32, max_bytes: i64): i64
+
+extern function arca_sys_poll_create(): i32
+extern function arca_sys_poll_close(pid: i32)
+extern function arca_sys_poll_set(pid: i32, fd: i32, token: i64, mask: i32): i32
+extern function arca_sys_poll_wait(pid: i32, timeout_ms: i32): i32
+extern function arca_sys_poll_event_token(pid: i32, idx: i32): i64
+extern function arca_sys_poll_event_flags(pid: i32, idx: i32): i32
+
+extern function arca_sys_tcp_listen(host: string, port: i32, backlog: i32): i32
+extern function arca_sys_sock_local_port(fd: i32): i32
+extern function arca_sys_tcp_accept(listen_fd: i32): i32
+extern function arca_sys_unix_listen(path: string, backlog: i32): i32
+extern function arca_sys_unix_connect(path: string): i32
+extern function arca_sys_sock_error(fd: i32): i32
+extern function arca_sys_fd_close(fd: i32): i32
+extern function arca_sys_write_str_nb(fd: i32, s: string): i64
+
+extern function arca_sys_open_nofollow(path: string): i32
+extern function arca_sys_fstat_size(fd: i32): i64
+extern function arca_sys_fstat_ino(fd: i32): i64
+extern function arca_sys_fstat_dev(fd: i32): i64
+extern function arca_sys_fstat_mtime_ns(fd: i32): i64
+extern function arca_sys_stat_ino(path: string): i64
+extern function arca_sys_stat_mtime_ns(path: string): i64
+extern function arca_sys_unlink(path: string): i32
+extern function arca_sys_rename(src: string, dst: string): i32
+
+extern function arca_sys_signal_setup(): i32
+extern function arca_sys_signal_poll(): i32
+extern function arca_sys_pid(): i32
+extern function arca_sys_ppid(): i32
+extern function arca_sys_pid_alive(pid: i32): i32
+extern function arca_sys_spawn_fd3(exec_path: string, args_tab_sep: string, fd3: i32): i32
+extern function arca_sys_wait_nohang(pid: i32): i32
+extern function arca_sys_kill(pid: i32, sig: i32): i32
+extern function arca_sys_clock_raw_ns(): i64
+extern function arca_sys_sleep_us(us: i64)
+extern function arca_sys_stdout_write(s: string)
+extern function arca_sys_stderr_write(s: string)
+
+export function POLL_NONE(): i32 { return 0 }
+export function POLL_READ(): i32 { return 1 }
+export function POLL_WRITE(): i32 { return 2 }
+export function POLL_RW(): i32 { return 3 }
+export function POLL_HUP(): i32 { return 4 }
+
+export function last_errno(): i32 { return arca_sys_last_errno() }
+
+// ─── Binary-safe SysBuf ───
+export function buf_new(cap: i64): i64 { return arca_sys_buf_new(cap) }
+export function buf_free(h: i64) { arca_sys_buf_free(h) }
+export function buf_clear(h: i64) { arca_sys_buf_clear(h) }
+export function buf_len(h: i64): i64 { return arca_sys_buf_len(h) }
+export function buf_consume(h: i64, n: i64) { arca_sys_buf_consume(h, n) }
+export function buf_append_str(h: i64, s: string): i64 { return arca_sys_buf_append_str(h, s) }
+export function buf_append_buf(dst: i64, src: i64, off: i64, len: i64): i64 { return arca_sys_buf_append_buf(dst, src, off, len) }
+export function buf_at(h: i64, idx: i64): i32 { return arca_sys_buf_at(h, idx) }
+export function buf_find(h: i64, start: i64, needle: string): i64 { return arca_sys_buf_find(h, start, needle) }
+export function buf_slice_str(h: i64, start: i64, end: i64): string { return arca_sys_buf_slice_str(h, start, end) }
+export function buf_equals_ci(h: i64, start: i64, end: i64, lit: string): bool { return arca_sys_buf_equals_ci(h, start, end, lit) != 0 }
+export function buf_read_fd(fd: i32, h: i64, max_bytes: i64): i64 { return arca_sys_buf_read_fd(fd, h, max_bytes) }
+export function buf_write_fd(fd: i32, h: i64, max_bytes: i64): i64 { return arca_sys_buf_write_fd(fd, h, max_bytes) }
+export function buf_writev2_fd(fd: i32, h1: i64, off1: i64, len1: i64, h2: i64, off2: i64, len2: i64): i64 {
+    return arca_sys_buf_writev2_fd(fd, h1, off1, len1, h2, off2, len2)
+}
+export function buf_pread_fd(fd: i32, h: i64, max_bytes: i64, offset: i64): i64 {
+    return arca_sys_buf_pread_fd(fd, h, max_bytes, offset)
+}
+export function buf_read_file_all(fd: i32, max_bytes: i64): i64 {
+    return arca_sys_buf_read_file_all(fd, max_bytes)
+}
+
+// ─── Poller (kqueue / epoll) ───
+export function poll_create(): i32 { return arca_sys_poll_create() }
+export function poll_close(pid: i32) { arca_sys_poll_close(pid) }
+export function poll_set(pid: i32, fd: i32, token: i64, mask: i32): i32 { return arca_sys_poll_set(pid, fd, token, mask) }
+export function poll_wait(pid: i32, timeout_ms: i32): i32 { return arca_sys_poll_wait(pid, timeout_ms) }
+export function poll_event_token(pid: i32, idx: i32): i64 { return arca_sys_poll_event_token(pid, idx) }
+export function poll_event_flags(pid: i32, idx: i32): i32 { return arca_sys_poll_event_flags(pid, idx) }
+
+// ─── Non-blocking Sockets ───
+export function tcp_listen(host: string, port: i32, backlog: i32): i32 { return arca_sys_tcp_listen(host, port, backlog) }
+export function sock_local_port(fd: i32): i32 { return arca_sys_sock_local_port(fd) }
+export function tcp_accept(listen_fd: i32): i32 { return arca_sys_tcp_accept(listen_fd) }
+export function unix_listen(path: string, backlog: i32): i32 { return arca_sys_unix_listen(path, backlog) }
+export function unix_connect(path: string): i32 { return arca_sys_unix_connect(path) }
+export function sock_error(fd: i32): i32 { return arca_sys_sock_error(fd) }
+export function fd_close(fd: i32): i32 { return arca_sys_fd_close(fd) }
+export function write_str_nb(fd: i32, s: string): i64 { return arca_sys_write_str_nb(fd, s) }
+
+// ─── Safe Static File I/O ───
+export function open_nofollow(path: string): i32 { return arca_sys_open_nofollow(path) }
+export function fstat_size(fd: i32): i64 { return arca_sys_fstat_size(fd) }
+export function fstat_ino(fd: i32): i64 { return arca_sys_fstat_ino(fd) }
+export function fstat_dev(fd: i32): i64 { return arca_sys_fstat_dev(fd) }
+export function fstat_mtime_ns(fd: i32): i64 { return arca_sys_fstat_mtime_ns(fd) }
+export function stat_ino(path: string): i64 { return arca_sys_stat_ino(path) }
+export function stat_mtime_ns(path: string): i64 { return arca_sys_stat_mtime_ns(path) }
+export function unlink_path(path: string): i32 { return arca_sys_unlink(path) }
+export function rename_path(src: string, dst: string): i32 { return arca_sys_rename(src, dst) }
+
+// ─── Process, Signals, Clock & Stdio ───
+export function signal_setup(): i32 { return arca_sys_signal_setup() }
+export function signal_poll(): i32 { return arca_sys_signal_poll() }
+export function get_pid(): i32 { return arca_sys_pid() }
+export function get_ppid(): i32 { return arca_sys_ppid() }
+export function pid_alive(pid: i32): bool { return arca_sys_pid_alive(pid) != 0 }
+export function spawn_fd3(exec_path: string, args_tab_sep: string, fd3: i32): i32 {
+    return arca_sys_spawn_fd3(exec_path, args_tab_sep, fd3)
+}
+export function wait_nohang(pid: i32): i32 { return arca_sys_wait_nohang(pid) }
+export function kill_proc(pid: i32, sig: i32): i32 { return arca_sys_kill(pid, sig) }
+export function clock_raw_ns(): i64 { return arca_sys_clock_raw_ns() }
+export function sleep_us(us: i64) { arca_sys_sleep_us(us) }
+export function stdout_write(s: string) { arca_sys_stdout_write(s) }
+export function stderr_write(s: string) { arca_sys_stderr_write(s) }

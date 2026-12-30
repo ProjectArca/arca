@@ -61,17 +61,8 @@ impl ModuleLoader {
         })?;
         let root = match &dep_source {
             DependencySource::Arca => {
-                let mut found = manifest_dir.join("pkg").join(package);
-                let mut cur = Some(manifest_dir.as_path());
-                while let Some(d) = cur {
-                    let cand = d.join("pkg").join(package);
-                    if cand.is_dir() {
-                        found = cand;
-                        break;
-                    }
-                    cur = d.parent();
-                }
-                found
+                crate::resolve_arca_first_party_pkg(manifest_dir.as_path(), package)
+                    .unwrap_or_else(|| manifest_dir.join("pkg").join(package))
             }
             DependencySource::Path(path) => manifest_dir.join(path),
             DependencySource::Git { tag, .. } => {

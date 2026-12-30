@@ -253,6 +253,8 @@ impl<'a> Parser<'a> {
 
     pub(crate) fn parse_call_args(&mut self) -> (Vec<Expr>, Vec<Option<String>>, Span) {
         self.advance();
+        let prev_allow_struct = self.allow_struct_lit;
+        self.allow_struct_lit = true;
         let mut args = Vec::new();
         let mut arg_names = Vec::new();
         while self.current_token.kind != TokenKind::CloseParen
@@ -276,6 +278,7 @@ impl<'a> Parser<'a> {
                 self.advance();
             }
         }
+        self.allow_struct_lit = prev_allow_struct;
         let end_span = self.current_token.span;
         self.expect(TokenKind::CloseParen);
         (args, arg_names, end_span)

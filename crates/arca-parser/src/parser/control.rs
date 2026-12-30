@@ -14,7 +14,7 @@ impl<'a> Parser<'a> {
             self.advance();
             let pattern = self.parse_pattern()?;
             self.expect(TokenKind::Assign);
-            let value = self.parse_expression(Precedence::Lowest)?;
+            let value = self.parse_expr_no_struct_lit(Precedence::Lowest)?;
             let then_branch = self.parse_block_expr()?;
 
             let else_branch = if self.current_token.kind == TokenKind::Else {
@@ -53,7 +53,7 @@ impl<'a> Parser<'a> {
             });
         }
 
-        let cond = self.parse_expression(Precedence::Lowest)?;
+        let cond = self.parse_expr_no_struct_lit(Precedence::Lowest)?;
         let then_branch = self.parse_block_expr()?;
 
         let else_branch = if self.current_token.kind == TokenKind::Else {
@@ -80,7 +80,7 @@ impl<'a> Parser<'a> {
         let start_span = self.current_token.span;
         self.advance(); // match
 
-        let value = self.parse_expression(Precedence::Lowest)?;
+        let value = self.parse_expr_no_struct_lit(Precedence::Lowest)?;
         if !self.expect(TokenKind::OpenBrace) {
             return None;
         }
@@ -129,7 +129,7 @@ impl<'a> Parser<'a> {
         let start_span = self.current_token.span;
         self.advance(); // switch
 
-        let value = self.parse_expression(Precedence::Lowest)?;
+        let value = self.parse_expr_no_struct_lit(Precedence::Lowest)?;
         if !self.expect(TokenKind::OpenBrace) {
             return None;
         }

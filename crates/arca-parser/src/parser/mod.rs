@@ -13,6 +13,7 @@ mod stmt_var;
 mod struct_lit;
 mod types;
 
+use crate::precedence::Precedence;
 use arca_ast::*;
 use arca_diagnostics::Diagnostic;
 use arca_lexer::{Lexer, Token, TokenKind};
@@ -27,6 +28,7 @@ pub struct Parser<'a> {
     pub(crate) file_path: Option<String>,
     pub(crate) depth: usize,
     pub(crate) jsx_mode: bool,
+    pub(crate) allow_struct_lit: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -41,7 +43,16 @@ impl<'a> Parser<'a> {
             file_path: None,
             depth: 0,
             jsx_mode: false,
+            allow_struct_lit: true,
         }
+    }
+
+    pub(crate) fn parse_expr_no_struct_lit(&mut self, precedence: Precedence) -> Option<Expr> {
+        let prev = self.allow_struct_lit;
+        self.allow_struct_lit = false;
+        let res = self.parse_expression(precedence);
+        self.allow_struct_lit = prev;
+        res
     }
 
     pub fn with_jsx(mut self, enabled: bool) -> Self {

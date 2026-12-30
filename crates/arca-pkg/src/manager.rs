@@ -226,15 +226,7 @@ impl PackageManager {
                 if p.exists() { Some(p) } else { None }
             }
             DependencySource::Arca => {
-                let mut cur = Some(manifest_dir);
-                while let Some(d) = cur {
-                    let cand = d.join("pkg").join(dep_name);
-                    if cand.exists() {
-                        return Some(cand);
-                    }
-                    cur = d.parent();
-                }
-                None
+                arca_modules::resolve_arca_first_party_pkg(manifest_dir, dep_name)
             }
             DependencySource::Git { .. } => None,
         }
