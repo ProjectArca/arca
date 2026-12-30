@@ -1,0 +1,394 @@
+/// Pure sans-I/O core logic for `ffff` (Fork Fucking Fast File-manager in Arca).
+///
+/// Zero host I/O: handles relative line numbering, scroll window math, LS_COLORS
+/// parsing, entry styling, case-insensitive search filtering, Harpoon-style
+/// directory jump state, bash/zsh `cd` history extraction, and path formatting.
+
+import { ByteBuf } from "std/bytes"
+import { Dict } from "std/dict"
+import { List } from "std/list"
+import { extension, filename } from "std/path"
+import {
+    contains,
+    ends_with,
+    eq as str_eq,
+    find,
+    len,
+    lower,
+    repeat,
+    slice,
+    split,
+    split_count,
+    starts_with,
+    sub,
+    to_string,
+    trim
+} from "std/string"
+
+export struct SavedDirs {
+    dir1: string,
+    dir2: string
+}
+
+export function empty_saved_dirs(): SavedDirs {
+    return SavedDirs { dir1: "", dir2: "" }
+}
+
+/// Pad `text` on the left with ASCII spaces until at least `width` bytes wide.
+export function pad_left(text: string, width: i64): string {
+    const n = len(text)
+    if n >= width {
+        return text
+    }
+    return repeat(" ", width - n) + text
+}
+
+/// Vim-like line number: 1-based absolute on the cursor row, relative distance elsewhere.
+export function relative_line_number(index: i64, cursor: i64): i64 {
+    if index === cursor {
+        return index + 1
+    }
+    if index > cursor {
+        return index - cursor
+    }
+    return cursor - index
+}
+
+/// Format the 5-column + 1-space line number gutter matching `ffff`.
+export function format_line_number_cell(index: i64, cursor: i64, cursor_col: string): string {
+    const num_str = pad_left(to_string(relative_line_number(index, cursor)), 5) + " "
+    if index === cursor {
+        return `\x1b[1;3${cursor_col};7m${num_str}\x1b[m`
+    }
+    return `\x1b[90m${num_str}\x1b[m`
+}
+
+/// Compute the first visible item index using `ffff`'s centered scroll window.
+export function scroll_window_start(cursor: i64, total: i64, max_items: i64): i64 {
+    if max_items <= 0 || total <= max_items {
+        return 0
+    }
+    const half = max_items / 2
+    if cursor < half {
+        return 0
+    }
+    const last = total - 1
+    if last - cursor < half {
+        const start = total - max_items
+        if start < 0 {
+            return 0
+        }
+        return start
+    }
+    return cursor - half
+}
+
+/// Replace ASCII control characters (< 0x20 or 0x7F) with "^[" for terminal safety.
+export function sanitize_printable(text: string): string {
+    const buf = ByteBuf.from_str(text)
+    const n = buf.len()
+    let out = ""
+    let seg_start = 0
+    for (let i = 0; i < n; i++) {
+        const b = buf.at(i)
+        if b < 32 || b === 127 {
+            if i > seg_start {
+                out = out + sub(text, seg_start, i)
+            }
+            out = out + "^["
+            seg_start = i + 1
+        }
+    }
+    if seg_start === 0 {
+        return text
+    }
+    if seg_start < n {
+        out = out + sub(text, seg_start, n)
+    }
+    return out
+}
+
+/// Truncate a UTF-8 string to at most `max_len` bytes, adding "…" without splitting multibyte chars.
+export function truncate_name(text: string, max_len: i64): string {
+    if max_len <= 0 {
+        return ""
+    }
+    const n = len(text)
+    if n <= max_len {
+        return text
+    }
+    const buf = ByteBuf.from_str(text)
+    let cut = max_len
+    // Step back past any UTF-8 continuation bytes (10xxxxxx).
+    while cut > 0 && (buf.at(cut) >= 128 && buf.at(cut) < 192) {
+        cut = cut - 1
+    }
+    return sub(text, 0, cut) + "…"
+}
+
+/// Extract prefix before "%f" from a format template, or return `fallback`.
+export function format_prefix(tpl: string, fallback: string): string {
+    const idx = find(tpl, "%f")
+    if idx < 0 {
+        return fallback
+    }
+    return sub(tpl, 0, idx)
+}
+
+/// Extract suffix after "%f" from a format template, or return `fallback`.
+export function format_suffix(tpl: string, fallback: string): string {
+    const idx = find(tpl, "%f")
+    if idx < 0 {
+        return fallback
+    }
+    return slice(tpl, idx + 2)
+}
+
+/// Parse POSIX `LS_COLORS` ("di=01;34:*.png=01;35:...") into a lookup table.
+export function parse_ls_colors(raw: string): Dict<string> {
+    const map = Dict<string>.new()
+    if len(raw) === 0 {
+        return map
+    }
+    const count = split_count(raw, ":")
+    for (let i = 0; i < count; i++) {
+        const pair = split(raw, ":", i)
+        const eq_idx = find(pair, "=")
+        if eq_idx > 0 {
+            const key = sub(pair, 0, eq_idx)
+            const val = slice(pair, eq_idx + 1)
+            if len(val) > 0 {
+                if starts_with(key, "*.") {
+                    map.set(lower(key), val)
+                } else {
+                    map.set(key, val)
+                }
+            }
+        }
+    }
+    return map
+}
+
+/// Resolve the ANSI SGR code for a directory entry using `ffff`'s precedence rules.
+/// `kind` matches `ffff_lstat_kind`:
+/// 1=dir, 2=file, 3=exec, 4=symlink, 5=broken symlink, 6=block, 7=char, 8=fifo, 9=socket, 10=symlink-to-dir.
+export function resolve_entry_color(
+    kind: i64,
+    entry_name: string,
+    use_ls_colors: bool,
+    ls_colors: Dict<string>,
+    dir_col: string
+): string {
+    if kind === 1 || kind === 10 {
+        if use_ls_colors && ls_colors.has("di") {
+            return ls_colors.get("di")
+        }
+        return `1;3${dir_col}`
+    }
+    if kind === 6 {
+        if use_ls_colors && ls_colors.has("bd") {
+            return ls_colors.get("bd")
+        }
+        return "40;33;01"
+    }
+    if kind === 7 {
+        if use_ls_colors && ls_colors.has("cd") {
+            return ls_colors.get("cd")
+        }
+        return "40;33;01"
+    }
+    if kind === 3 {
+        if use_ls_colors && ls_colors.has("ex") {
+            return ls_colors.get("ex")
+        }
+        return "01;32"
+    }
+    if kind === 5 {
+        if use_ls_colors && ls_colors.has("mi") {
+            return ls_colors.get("mi")
+        }
+        return "01;31;7"
+    }
+    if kind === 4 {
+        if use_ls_colors && ls_colors.has("ln") {
+            return ls_colors.get("ln")
+        }
+        return "01;36"
+    }
+    if kind === 8 {
+        if use_ls_colors && ls_colors.has("pi") {
+            return ls_colors.get("pi")
+        }
+        return "40;33"
+    }
+    if kind === 9 {
+        if use_ls_colors && ls_colors.has("so") {
+            return ls_colors.get("so")
+        }
+        return "01;35"
+    }
+    if use_ls_colors {
+        const ext = extension(entry_name)
+        if len(ext) > 0 {
+            const key = "*" + lower(ext)
+            if ls_colors.has(key) {
+                return ls_colors.get(key)
+            }
+        }
+        if ls_colors.has("fi") {
+            return ls_colors.get("fi")
+        }
+    }
+    return "37"
+}
+
+/// Case-insensitive substring filter over paths (matching basename in normal mode, full entry in history mode).
+export function filter_entries(entries: List<string>, query: string, match_basename: bool): List<string> {
+    const out = List<string>.new()
+    const q = lower(query)
+    const n = entries.len()
+    for (let i = 0; i < n; i++) {
+        const item = entries.get(i)
+        if len(q) === 0 {
+            out.push(item)
+        } else {
+            const target = if match_basename { lower(filename(item)) } else { lower(item) }
+            if contains(target, q) {
+                out.push(item)
+            }
+        }
+    }
+    return out
+}
+
+/// Strip outer single or double quotes from a shell path token.
+function strip_quotes(s: string): string {
+    const t = trim(s)
+    const n = len(t)
+    if n >= 2 {
+        if (starts_with(t, "\"") && ends_with(t, "\"")) || (starts_with(t, "'") && ends_with(t, "'")) {
+            return sub(t, 1, n - 1)
+        }
+    }
+    return t
+}
+
+/// Extract a `cd <dir>` command from a bash or zsh history line, or "" if not a `cd` to an absolute/home path.
+export function extract_cd_history_entry(raw_line: string): string {
+    let line = trim(raw_line)
+    if len(line) === 0 {
+        return ""
+    }
+    // Support zsh extended history format: ": 1700000000:0;cd /foo/bar"
+    if starts_with(line, ": ") {
+        const semi = find(line, ";")
+        if semi >= 0 {
+            line = trim(slice(line, semi + 1))
+        }
+    }
+    if !starts_with(line, "cd ") {
+        return ""
+    }
+    const target = strip_quotes(trim(slice(line, 3)))
+    if len(target) === 0 {
+        return ""
+    }
+    if starts_with(target, "/") || starts_with(target, "~/") || str_eq(target, "~") {
+        return `cd ${target}`
+    }
+    return ""
+}
+
+/// Parse bash/zsh history content into deduplicated `cd <path>` entries, most recent first.
+export function parse_cd_history(content: string): List<string> {
+    const out = List<string>.new()
+    if len(content) === 0 {
+        return out
+    }
+    const seen = Dict<i32>.new()
+    const total = split_count(content, "\n")
+    // Walk backwards so most recent entries win.
+    let i = total - 1
+    while i >= 0 {
+        const entry = extract_cd_history_entry(split(content, "\n", i))
+        if len(entry) > 0 && !seen.has(entry) {
+            seen.set(entry, 1)
+            out.push(entry)
+        }
+        i = i - 1
+    }
+    return out
+}
+
+/// Harpoon-style directory jump (`'`): save dir1 -> save dir2 -> clear both.
+export function save_dir_step(saved: SavedDirs, cwd: string): SavedDirs {
+    if len(saved.dir1) === 0 {
+        return SavedDirs { dir1: cwd, dir2: saved.dir2 }
+    }
+    if len(saved.dir2) === 0 {
+        return SavedDirs { dir1: saved.dir1, dir2: cwd }
+    }
+    return SavedDirs { dir1: "", dir2: "" }
+}
+
+/// Human-readable status message for `save_dir_step`.
+export function save_dir_message(before: SavedDirs, cwd: string): string {
+    if len(before.dir1) === 0 {
+        return `Directory 1 saved: ${cwd}`
+    }
+    if len(before.dir2) === 0 {
+        return `Directory 2 saved: ${cwd}`
+    }
+    return "Saved directories cleared"
+}
+
+/// Harpoon-style jump (`;`): flip-flop between dir1 and dir2, or return "" if none saved.
+export function next_saved_dir(saved: SavedDirs, cwd: string): string {
+    if len(saved.dir1) > 0 && len(saved.dir2) > 0 {
+        if str_eq(cwd, saved.dir1) {
+            return saved.dir2
+        }
+        return saved.dir1
+    }
+    if len(saved.dir1) > 0 {
+        return saved.dir1
+    }
+    if len(saved.dir2) > 0 {
+        return saved.dir2
+    }
+    return ""
+}
+
+/// True if `path` has a supported archive extension for 7z extraction.
+export function is_archive_path(path: string): bool {
+    const low = lower(path)
+    return ends_with(low, ".zip") ||
+        ends_with(low, ".7z") ||
+        ends_with(low, ".rar") ||
+        ends_with(low, ".tar") ||
+        ends_with(low, ".gz") ||
+        ends_with(low, ".tgz") ||
+        ends_with(low, ".bz2") ||
+        ends_with(low, ".xz") ||
+        ends_with(low, ".cab") ||
+        ends_with(low, ".iso") ||
+        ends_with(low, ".lzma") ||
+        ends_with(low, ".rpm")
+}
+
+/// True if a `file -bI` MIME string represents a text/editable file.
+export function is_text_mime(mime: string): bool {
+    const low = lower(mime)
+    return starts_with(low, "text/") ||
+        contains(low, "x-empty") ||
+        contains(low, "json") ||
+        contains(low, "xml") ||
+        contains(low, "javascript") ||
+        contains(low, "toml") ||
+        contains(low, "yaml")
+}
+
+/// True if a `file -bI` MIME string represents an image.
+export function is_image_mime(mime: string): bool {
+    return starts_with(lower(trim(mime)), "image/")
+}

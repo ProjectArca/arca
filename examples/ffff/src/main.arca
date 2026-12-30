@@ -1,0 +1,1585 @@
+/// `ffff` — Fork Fucking Fast File-manager, ported to TS-native Arca.
+///
+/// Full interactive terminal file manager with Vim keybindings, relative line
+/// numbers, `LS_COLORS`, instant as-you-type search, Harpoon-style directory
+/// jumps (`'` / `;`), `.bash_history` / `.zsh_history` browser (`H`),
+/// bulk rename (`b`), `chafa` image viewer (`i`), `7z` archive/extract (`z`/`Z`),
+/// and CD-on-exit (`q`).
+
+import { Dict } from "std/dict"
+import { arg_count, args, current_dir, get as env_get, get_or as env_get_or, set as env_set } from "std/env"
+import { exists, is_dir, is_file, list_dir, mkdir_all, read as fs_read, remove as fs_remove, rename as fs_rename, write as fs_write } from "std/fs"
+import { List } from "std/list"
+import { name as os_name } from "std/os"
+import { filename, join as path_join, parent as path_parent, stem as path_stem } from "std/path"
+import { output as proc_output, run as proc_run } from "std/process"
+import {
+    eq as str_eq,
+    len,
+    parse_i64,
+    repeat,
+    slice,
+    split,
+    split_count,
+    starts_with,
+    sub,
+    to_string,
+    trim
+} from "std/string"
+import { assert_contains, assert_eq, assert_eq_str, assert_false, assert_true, report } from "std/testing"
+import {
+    SavedDirs,
+    empty_saved_dirs,
+    filter_entries,
+    format_line_number_cell,
+    format_prefix,
+    format_suffix,
+    is_archive_path,
+    is_image_mime,
+    is_text_mime,
+    next_saved_dir,
+    pad_left,
+    parse_cd_history,
+    parse_ls_colors,
+    relative_line_number,
+    resolve_entry_color,
+    sanitize_printable,
+    save_dir_message,
+    save_dir_step,
+    scroll_window_start,
+    truncate_name
+} from "./core"
+
+// POSIX TTY & filesystem metadata bridge (`csrc/tty_bridge.c`)
+extern function ffff_tty_is_tty(): i32
+extern function ffff_tty_enter_raw(): i32
+extern function ffff_tty_leave_raw(): i32
+extern function ffff_tty_rows(): i64
+extern function ffff_tty_cols(): i64
+extern function ffff_tty_take_resized(): i32
+extern function ffff_tty_was_terminated(): i32
+extern function ffff_tty_write(s: string)
+extern function ffff_tty_read_key(): string
+
+extern function ffff_chdir(path: string): i32
+extern function ffff_realpath(path: string): string
+extern function ffff_lstat_kind(path: string): i64
+extern function ffff_is_writable(path: string): i32
+extern function ffff_toggle_exec(path: string): i32
+extern function ffff_stat_summary(path: string): string
+extern function ffff_shell_quote(s: string): string
+
+struct Config {
+    home: string,
+    cache_dir: string,
+    cd_file: string,
+    cd_on_exit: bool,
+    trash_dir: string,
+    trash_cmd: string,
+    editor: string,
+    opener: string,
+    shell: string,
+    col_dir: string,
+    col_status_bg: string,
+    col_mark: string,
+    col_cursor: string,
+    col_status_fg: string,
+    file_pre: string,
+    file_post: string,
+    mark_pre: string,
+    mark_post: string,
+    use_ls_colors: bool,
+    initial_hidden: bool,
+    file_picker: bool,
+    is_macos: bool
+}
+
+function load_config(file_picker: bool): Config {
+    const home = env_get_or("HOME", "/")
+    const xdg_cache = env_get_or("XDG_CACHE_HOME", path_join(home, ".cache"))
+    const xdg_data = env_get_or("XDG_DATA_HOME", path_join(home, ".local/share"))
+    const cache_dir = path_join(xdg_cache, "fff")
+    const cd_file = env_get_or("FFF_CD_FILE", path_join(cache_dir, ".fff_d"))
+    const cd_on_exit = !str_eq(env_get_or("FFF_CD_ON_EXIT", "1"), "0")
+    const trash_dir = env_get_or("FFF_TRASH", path_join(xdg_data, "fff/trash"))
+    const trash_cmd = env_get("FFF_TRASH_CMD")
+    const visual = env_get("VISUAL")
+    const editor = if len(visual) > 0 { visual } else { env_get_or("EDITOR", "vi") }
+    const is_macos = str_eq(os_name(), "Darwin")
+    const default_opener = if is_macos { "open" } else { "xdg-open" }
+    const opener = env_get_or("FFF_OPENER", default_opener)
+    const shell = env_get_or("SHELL", "/bin/sh")
+
+    const file_fmt = env_get_or("FFF_FILE_FORMAT", "%f")
+    const mark_fmt = env_get_or("FFF_MARK_FORMAT", " %f*")
+    const ls_raw = env_get("LS_COLORS")
+    const use_ls_colors = !str_eq(env_get_or("FFF_LS_COLORS", "1"), "0") && len(ls_raw) > 0
+    const initial_hidden = str_eq(env_get_or("FFF_HIDDEN", "0"), "1")
+
+    return Config {
+        home: home,
+        cache_dir: cache_dir,
+        cd_file: cd_file,
+        cd_on_exit: cd_on_exit,
+        trash_dir: trash_dir,
+        trash_cmd: trash_cmd,
+        editor: editor,
+        opener: opener,
+        shell: shell,
+        col_dir: env_get_or("FFF_COL1", "2"),
+        col_status_bg: env_get_or("FFF_COL2", "7"),
+        col_mark: env_get_or("FFF_COL3", "6"),
+        col_cursor: env_get_or("FFF_COL4", "1"),
+        col_status_fg: env_get_or("FFF_COL5", "0"),
+        file_pre: format_prefix(file_fmt, ""),
+        file_post: format_suffix(file_fmt, ""),
+        mark_pre: format_prefix(mark_fmt, " "),
+        mark_post: format_suffix(mark_fmt, "*"),
+        use_ls_colors: use_ls_colors,
+        initial_hidden: initial_hidden,
+        file_picker: file_picker,
+        is_macos: is_macos
+    }
+}
+
+function enter_tui() {
+    ffff_tty_enter_raw()
+    // Alternate screen, disable line wrap, hide cursor, clear screen.
+    ffff_tty_write("\x1b[?1049h\x1b[?7l\x1b[?25l\x1b[2J\x1b[H")
+}
+
+function leave_tui() {
+    // Re-enable line wrap, show cursor, reset scroll region, restore main screen.
+    ffff_tty_write("\x1b[?7h\x1b[?25h\x1b[;r\x1b[?1049l")
+    ffff_tty_leave_raw()
+}
+
+function expand_tilde(path: string, home: string): string {
+    if str_eq(path, "~") {
+        return home
+    }
+    if starts_with(path, "~/") {
+        return path_join(home, slice(path, 2))
+    }
+    return path
+}
+
+function get_mime_type(path: string, is_macos: bool): string {
+    const flags = if is_macos { "-bIL" } else { "-biL" }
+    const q = ffff_shell_quote(path)
+    return trim(proc_output(`file ${flags} -- ${q} 2>/dev/null`))
+}
+
+function has_command(cmd: string): bool {
+    const q = ffff_shell_quote(cmd)
+    return proc_run(`command -v ${q} >/dev/null 2>&1`) === 0
+}
+
+/// Populate `out` with entries of `dir`, directories first, sorted alphabetically.
+function load_directory(dir: string, show_hidden: bool, out: List<string>) {
+    out.clear()
+    const raw = list_dir(dir)
+    if len(raw) === 0 {
+        return
+    }
+    const dirs = List<string>.new()
+    const files = List<string>.new()
+    const count = split_count(raw, "\n")
+    for (let i = 0; i < count; i++) {
+        const name = split(raw, "\n", i)
+        if len(name) === 0 {
+            continue
+        }
+        if !show_hidden && starts_with(name, ".") {
+            continue
+        }
+        const full = path_join(dir, name)
+        const kind = ffff_lstat_kind(full)
+        if kind === 1 || kind === 10 {
+            dirs.push(full)
+        } else {
+            files.push(full)
+        }
+    }
+    const dn = dirs.len()
+    for (let i = 0; i < dn; i++) {
+        out.push(dirs.get(i))
+    }
+    const fn_count = files.len()
+    for (let i = 0; i < fn_count; i++) {
+        out.push(files.get(i))
+    }
+}
+
+function copy_list(src: List<string>, dst: List<string>) {
+    dst.clear()
+    const n = src.len()
+    for (let i = 0; i < n; i++) {
+        dst.push(src.get(i))
+    }
+}
+
+function find_item_index(items: List<string>, target: string): i64 {
+    const n = items.len()
+    for (let i = 0; i < n; i++) {
+        if str_eq(items.get(i), target) {
+            return i
+        }
+    }
+    return 0
+}
+
+function mark_op_label(op: string): string {
+    if str_eq(op, "copy") { return "cp -iR" }
+    if str_eq(op, "move") { return "mv -i" }
+    if str_eq(op, "link") { return "ln -s" }
+    if str_eq(op, "trash") { return "trash" }
+    if str_eq(op, "bulk") { return "bulk_rename" }
+    return ""
+}
+
+/// Render the entire terminal frame in a single buffered write (zero flicker).
+function render_frame(
+    cfg: Config,
+    ls_colors: Dict<string>,
+    items: List<string>,
+    marked: Dict<i32>,
+    mark_op: string,
+    cwd: string,
+    cursor: i64,
+    history_mode: bool,
+    repeat_count: string,
+    status_override: string,
+    cmd_prompt: string
+) {
+    const rows = ffff_tty_rows()
+    const cols = ffff_tty_cols()
+    let max_items = rows - 2
+    if max_items < 1 {
+        max_items = 1
+    }
+    let max_file_len = cols - 8
+    if max_file_len < 8 {
+        max_file_len = 8
+    }
+
+    const total = items.len()
+    const win_start = scroll_window_start(cursor, total, max_items)
+
+    // Window title + hide cursor + home.
+    const title_cwd = if history_mode { "HISTORY" } else { cwd }
+    let frame = `\x1b]2;ffff: ${sanitize_printable(title_cwd)}\x1b\\\x1b[?25l\x1b[H`
+
+    for (let row = 0; row < max_items; row++) {
+        const idx = win_start + row
+        if row > 0 {
+            frame = frame + "\r\n"
+        }
+        if total === 0 && row === 0 {
+            frame = frame + `\x1b[90m    1 \x1b[m\x1b[2m(empty)\x1b[m\x1b[K`
+        } else if idx < total {
+            const full_path = items.get(idx)
+            const is_cur = idx === cursor
+            const is_marked = !history_mode && marked.has(full_path)
+
+            const gutter = format_line_number_cell(idx, cursor, cfg.col_cursor)
+            let display = if history_mode { full_path } else { filename(full_path) }
+            let suffix = ""
+            let color_code = "37"
+
+            if history_mode {
+                color_code = `1;3${cfg.col_dir}`
+            } else {
+                const kind = ffff_lstat_kind(full_path)
+                if kind === 1 || kind === 10 {
+                    suffix = "/"
+                }
+                color_code = resolve_entry_color(kind, display, cfg.use_ls_colors, ls_colors, cfg.col_dir)
+            }
+
+            display = truncate_name(sanitize_printable(display), max_file_len)
+
+            let style = `${cfg.file_pre}\x1b[${color_code}m`
+            if is_cur {
+                style = style + `\x1b[1;3${cfg.col_cursor};7m`
+            }
+            let item_suffix = suffix
+            if is_marked {
+                style = style + `\x1b[3${cfg.col_mark}m${cfg.mark_pre}`
+                item_suffix = item_suffix + cfg.mark_post
+            }
+
+            frame = frame + `${gutter}${style}${display}${item_suffix}${cfg.file_post}\x1b[m\x1b[K`
+        } else {
+            frame = frame + "\x1b[K"
+        }
+    }
+
+    // Status line (row = rows - 1).
+    let status_row = rows - 1
+    if status_row < 1 {
+        status_row = 1
+    }
+    const display_pos = if total === 0 { 0 } else { cursor + 1 }
+    const count_str = `(${display_pos}/${total})`
+    let mark_ui = ""
+    if !history_mode && marked.len() > 0 {
+        mark_ui = `[${marked.len()}] selected (${mark_op_label(mark_op)}) [p] -> `
+    }
+
+    let status_text = ""
+    if len(status_override) > 0 {
+        status_text = status_override
+    } else if len(repeat_count) > 0 {
+        status_text = `Line: ${repeat_count}`
+    } else if history_mode {
+        status_text = ` .bash_history directory index (${sanitize_printable(cwd)}) `
+    } else {
+        status_text = sanitize_printable(cwd)
+    }
+
+    const bar_text = truncate_name(`${count_str} ${mark_ui}${status_text}`, cols)
+    const pad_len = cols - len(bar_text)
+    const bar_pad = if pad_len > 0 { repeat(" ", pad_len) } else { "" }
+
+    frame = frame + `\x1b[${status_row};1H\x1b[3${cfg.col_status_fg};4${cfg.col_status_bg}m${bar_text}${bar_pad}\x1b[m`
+
+    // Command line (row = rows).
+    frame = frame + `\x1b[${rows};1H\x1b[2K`
+    if len(cmd_prompt) > 0 {
+        frame = frame + `${cmd_prompt}\x1b[?25h`
+    }
+
+    ffff_tty_write(frame)
+}
+
+/// Interactive command-line prompt at the bottom row.
+/// Supports typing, Backspace, `~` expansion, `TAB` completion, Escape cancel,
+/// live as-you-type search (`mode == "search"`), and single-key `[y/n]` confirmation (`mode == "yn"`).
+function prompt_line(
+    cfg: Config,
+    ls_colors: Dict<string>,
+    items: List<string>,
+    base_items: List<string>,
+    marked: Dict<i32>,
+    mark_op: string,
+    cwd: string,
+    cursor_in: i64,
+    history_mode: bool,
+    prompt_prefix: string,
+    mode: string
+): string {
+    let input = ""
+    let cursor = cursor_in
+    const comp_list = List<string>.new()
+    let comp_idx: i64 = 0
+    let needs_redraw = true
+
+    while true {
+        if needs_redraw {
+            render_frame(
+                cfg, ls_colors, items, marked, mark_op, cwd, cursor,
+                history_mode, "", "", `${prompt_prefix}${input}`
+            )
+            needs_redraw = false
+        }
+        const key = ffff_tty_read_key()
+        if len(key) === 0 {
+            continue
+        }
+        needs_redraw = true
+        if str_eq(key, "RESIZE") {
+            continue
+        }
+        if str_eq(key, "ESC") || str_eq(key, "CTRL_C") || str_eq(key, "EOF") {
+            if str_eq(mode, "search") {
+                copy_list(base_items, items)
+            }
+            return "__CANCEL__"
+        }
+        if str_eq(mode, "yn") {
+            if str_eq(key, "y") || str_eq(key, "Y") {
+                return "y"
+            }
+            if str_eq(key, "n") || str_eq(key, "N") || str_eq(key, "ENTER") {
+                return "n"
+            }
+            continue
+        }
+        if str_eq(key, "ENTER") {
+            return input
+        }
+        if str_eq(key, "BS") {
+            const n = len(input)
+            if n > 0 {
+                input = sub(input, 0, n - 1)
+            }
+            comp_list.clear()
+            comp_idx = 0
+        } else if str_eq(key, "TAB") && !str_eq(mode, "search") {
+            if comp_list.len() === 0 {
+                const expanded = expand_tilde(input, cfg.home)
+                let search_dir = cwd
+                let name_prefix = expanded
+                if starts_with(expanded, "/") {
+                    if is_dir(expanded) && starts_with(slice(expanded, len(expanded) - 1), "/") {
+                        search_dir = expanded
+                        name_prefix = ""
+                    } else {
+                        search_dir = path_parent(expanded)
+                        if len(search_dir) === 0 {
+                            search_dir = "/"
+                        }
+                        name_prefix = filename(expanded)
+                    }
+                }
+                const raw = list_dir(search_dir)
+                if len(raw) > 0 {
+                    const cnt = split_count(raw, "\n")
+                    for (let i = 0; i < cnt; i++) {
+                        const entry = split(raw, "\n", i)
+                        if len(entry) === 0 {
+                            continue
+                        }
+                        if len(name_prefix) === 0 || starts_with(entry, name_prefix) {
+                            const full = path_join(search_dir, entry)
+                            const kind = ffff_lstat_kind(full)
+                            if str_eq(mode, "dirs") && kind !== 1 && kind !== 10 {
+                                continue
+                            }
+                            if starts_with(expanded, "/") {
+                                comp_list.push(if kind === 1 || kind === 10 { full + "/" } else { full })
+                            } else {
+                                comp_list.push(if kind === 1 || kind === 10 { entry + "/" } else { entry })
+                            }
+                        }
+                    }
+                }
+            }
+            if comp_list.len() > 0 {
+                input = comp_list.get(comp_idx)
+                comp_idx = comp_idx + 1
+                if comp_idx >= comp_list.len() {
+                    comp_idx = 0
+                }
+            }
+        } else if len(key) === 1 || !is_special_key(key) {
+            if str_eq(key, "~") && !str_eq(mode, "search") && len(input) === 0 {
+                input = cfg.home
+            } else {
+                input = input + key
+            }
+            comp_list.clear()
+            comp_idx = 0
+        }
+
+        // Live search filtering on every keystroke!
+        if str_eq(mode, "search") {
+            const filtered = filter_entries(base_items, input, !history_mode)
+            copy_list(filtered, items)
+            cursor = 0
+        }
+    }
+    return input
+}
+
+function is_special_key(k: string): bool {
+    return str_eq(k, "UP") || str_eq(k, "DOWN") || str_eq(k, "LEFT") ||
+        str_eq(k, "RIGHT") || str_eq(k, "HOME") || str_eq(k, "END") ||
+        str_eq(k, "PGUP") || str_eq(k, "PGDN") || str_eq(k, "DEL") ||
+        str_eq(k, "ENTER") || str_eq(k, "BS") || str_eq(k, "TAB") ||
+        str_eq(k, "ESC") || str_eq(k, "CTRL_C") || str_eq(k, "EOF") ||
+        str_eq(k, "RESIZE")
+}
+
+function is_digit_key(k: string): bool {
+    return str_eq(k, "0") || str_eq(k, "1") || str_eq(k, "2") || str_eq(k, "3") ||
+        str_eq(k, "4") || str_eq(k, "5") || str_eq(k, "6") || str_eq(k, "7") ||
+        str_eq(k, "8") || str_eq(k, "9")
+}
+
+function load_cd_history_file(home: string): List<string> {
+    const bash_hist = path_join(home, ".bash_history")
+    const zsh_hist = path_join(home, ".zsh_history")
+    let content = ""
+    if is_file(bash_hist) {
+        content = fs_read(bash_hist)
+    }
+    let parsed = parse_cd_history(content)
+    if parsed.len() === 0 && is_file(zsh_hist) {
+        parsed = parse_cd_history(fs_read(zsh_hist))
+    }
+    return parsed
+}
+
+function execute_trash(cfg: Config, paths: List<string>): string {
+    const n = paths.len()
+    if n === 0 {
+        return ""
+    }
+    mkdir_all(cfg.trash_dir)
+    if len(cfg.trash_cmd) > 0 {
+        let cmd = cfg.trash_cmd
+        for (let i = 0; i < n; i++) {
+            cmd = `${cmd} ${ffff_shell_quote(paths.get(i))}`
+        }
+        leave_tui()
+        proc_run(cmd)
+        enter_tui()
+        return `Trashed ${n} item(s).`
+    }
+
+    let moved: i64 = 0
+    for (let i = 0; i < n; i++) {
+        const src = paths.get(i)
+        const base = filename(src)
+        let dst = path_join(cfg.trash_dir, base)
+        if exists(dst) {
+            let suffix_n: i64 = 1
+            while exists(`${dst}.${suffix_n}`) {
+                suffix_n = suffix_n + 1
+            }
+            dst = `${dst}.${suffix_n}`
+        }
+        if fs_rename(src, dst) === 0 {
+            moved = moved + 1
+        } else {
+            const rc = proc_run(`mv -f -- ${ffff_shell_quote(src)} ${ffff_shell_quote(dst)}`)
+            if rc === 0 {
+                moved = moved + 1
+            }
+        }
+    }
+    return `Trashed ${moved}/${n} item(s) to ${cfg.trash_dir}`
+}
+
+function execute_bulk_rename(cfg: Config, cwd: string, paths: List<string>): string {
+    const n = paths.len()
+    if n === 0 {
+        return ""
+    }
+    mkdir_all(cfg.cache_dir)
+    const rename_file = path_join(cfg.cache_dir, "bulk_rename")
+    let initial = ""
+    for (let i = 0; i < n; i++) {
+        initial = initial + filename(paths.get(i)) + "\n"
+    }
+    fs_write(rename_file, initial)
+
+    leave_tui()
+    proc_run(`${cfg.editor} ${ffff_shell_quote(rename_file)}`)
+
+    const edited = fs_read(rename_file)
+    const lines = List<string>.new()
+    const total = split_count(edited, "\n")
+    for (let i = 0; i < total; i++) {
+        const ln = split(edited, "\n", i)
+        if i === total - 1 && len(ln) === 0 {
+            continue
+        }
+        lines.push(ln)
+    }
+
+    if lines.len() !== n {
+        fs_remove(rename_file)
+        enter_tui()
+        return "error: Line mismatch in rename file. Doing nothing."
+    }
+
+    let renamed: i64 = 0
+    for (let i = 0; i < n; i++) {
+        const old_path = paths.get(i)
+        const new_name = trim(lines.get(i))
+        if len(new_name) === 0 {
+            continue
+        }
+        const new_path = path_join(cwd, new_name)
+        if !str_eq(old_path, new_path) {
+            if fs_rename(old_path, new_path) === 0 {
+                renamed = renamed + 1
+            }
+        }
+    }
+    fs_remove(rename_file)
+    enter_tui()
+    return `Bulk renamed ${renamed} item(s).`
+}
+
+function open_file_action(cfg: Config, path: string): i32 {
+    const mime = get_mime_type(path, cfg.is_macos)
+    if is_text_mime(mime) {
+        if cfg.file_picker {
+            mkdir_all(cfg.cache_dir)
+            fs_write(path_join(cfg.cache_dir, "opened_file"), path + "\n")
+            return 1 // signal exit
+        }
+        leave_tui()
+        proc_run(`${cfg.editor} ${ffff_shell_quote(path)}`)
+        enter_tui()
+        return 0
+    }
+    const q = ffff_shell_quote(path)
+    if cfg.is_macos {
+        proc_run(`open ${q} >/dev/null 2>&1 &`)
+    } else {
+        proc_run(`nohup ${cfg.opener} ${q} >/dev/null 2>&1 &`)
+    }
+    return 0
+}
+
+function view_image_chafa(cfg: Config, items: List<string>, start_idx: i64): i64 {
+    if start_idx < 0 || start_idx >= items.len() {
+        return start_idx
+    }
+    const first_path = items.get(start_idx)
+    if !is_file(first_path) {
+        return start_idx
+    }
+    const first_mime = get_mime_type(first_path, cfg.is_macos)
+    if !is_image_mime(first_mime) {
+        return start_idx
+    }
+    if !has_command("chafa") {
+        return -2
+    }
+
+    let img_idx = start_idx
+    const img_marked = Dict<i32>.new()
+    const total = items.len()
+    let needs_redraw = true
+
+    while true {
+        const cur_path = items.get(img_idx)
+        if needs_redraw {
+            const rows = ffff_tty_rows()
+            const cols = ffff_tty_cols()
+            let max_h = (rows * 95) / 100
+            if max_h < 4 {
+                max_h = 4
+            }
+
+            ffff_tty_write("\x1b[2J\x1b[H")
+            proc_run(`chafa --clear -d 0 --size=${cols}x${max_h} --scale=max ${ffff_shell_quote(cur_path)}`)
+
+            const status_row = if rows > 1 { rows - 1 } else { 1 }
+            let bar = cur_path
+            if img_marked.has(cur_path) {
+                bar = `[${img_marked.len()} marked for deletion, p=trash] ${cur_path}`
+            }
+            const bar_trim = truncate_name(`(${img_idx + 1}/${total}) ${bar}`, cols)
+            const pad_n = cols - len(bar_trim)
+            const pad = if pad_n > 0 { repeat(" ", pad_n) } else { "" }
+            ffff_tty_write(`\x1b[${status_row};1H\x1b[3${cfg.col_status_fg};4${cfg.col_status_bg}m${bar_trim}${pad}\x1b[m`)
+            needs_redraw = false
+        }
+
+        const k = ffff_tty_read_key()
+        if len(k) === 0 {
+            continue
+        }
+        needs_redraw = true
+        if str_eq(k, "RESIZE") {
+            continue
+        }
+        if str_eq(k, "j") || str_eq(k, "DOWN") {
+            if img_idx + 1 < total {
+                img_idx = img_idx + 1
+            }
+        } else if str_eq(k, "k") || str_eq(k, "UP") {
+            if img_idx > 0 {
+                img_idx = img_idx - 1
+            }
+        } else if str_eq(k, "d") {
+            if img_marked.has(cur_path) {
+                const _rm = img_marked.remove(cur_path)
+            } else {
+                img_marked.set(cur_path, 1)
+            }
+        } else if str_eq(k, "p") {
+            if img_marked.len() > 0 {
+                const to_trash = List<string>.new()
+                const mn = img_marked.len()
+                for (let i = 0; i < mn; i++) {
+                    to_trash.push(img_marked.key_at(i))
+                }
+                execute_trash(cfg, to_trash)
+                break
+            }
+        } else {
+            break
+        }
+    }
+    return img_idx
+}
+
+function extract_archive(path: string): string {
+    if !has_command("7z") {
+        return "Error: '7z' (7-Zip) is not installed."
+    }
+    if !is_file(path) {
+        return "Error: Select an archive file to extract."
+    }
+    if !is_archive_path(path) {
+        return `Error: Unsupported archive format: ${filename(path)}`
+    }
+    const dir = path_parent(path)
+    const out_dir = path_join(dir, path_stem(path))
+    mkdir_all(out_dir)
+    const rc = proc_run(`7z x ${ffff_shell_quote(path)} -o${ffff_shell_quote(out_dir)} >/dev/null 2>&1`)
+    if rc === 0 {
+        return `Extraction complete: ${filename(path)}`
+    }
+    return `Error: 7z extraction failed (code ${rc})`
+}
+
+function archive_directory(cwd: string, dir_path: string, archive_base: string): string {
+    if !has_command("7z") {
+        return "Error: '7z' (7-Zip) is not installed."
+    }
+    const archive_name = `${archive_base}.7z`
+    const archive_path = path_join(cwd, archive_name)
+    if exists(archive_path) {
+        return `Warning: '${archive_name}' already exists.`
+    }
+    if ffff_is_writable(cwd) === 0 {
+        return "Warning: No write access to directory."
+    }
+    const rc = proc_run(`7z a -mx=9 ${ffff_shell_quote(archive_path)} ${ffff_shell_quote(dir_path)} >/dev/null 2>&1`)
+    if rc === 0 {
+        return `Archiving complete: ${archive_name}`
+    }
+    return `Error: 7z archiving failed (code ${rc})`
+}
+
+function print_usage() {
+    console.log("ffff 2.2 (arca) — Fork Fucking Fast File-manager")
+    console.log("")
+    console.log("Usage: ffff [options] [directory]")
+    console.log("  -v, --version   Show version")
+    console.log("  -h, --help      Show this help")
+    console.log("  -p              File picker mode (writes chosen text file to cache)")
+    console.log("  --self-test     Run built-in unit & POSIX bridge verification")
+    console.log("")
+    console.log("Keybindings:")
+    console.log("  j/k, Up/Down    Scroll (prefix with [1-9] for Vim relative jumps)")
+    console.log("  h/l, Enter/BS   Parent / child dir or open file")
+    console.log("  g / G           Top / bottom")
+    console.log("  - / ~ / t / e   Previous dir / home / trash / refresh")
+    console.log("  : / / / . / !   Go to dir / live search / hidden files / shell")
+    console.log("  f / n / r / X   New file / mkdir / rename / toggle +x")
+    console.log("  x / i / z / Z   File attributes / chafa image / 7z extract / 7z archive")
+    console.log("  y/m/d/s/b (+SHIFT) Mark copy/move/trash/symlink/bulk-rename (p=run, c=clear)")
+    console.log("  ' / ; / H       Harpoon save dir / jump saved dir / cd history browser")
+    console.log("  q / Ctrl+C      Quit with CD-on-exit / quit without CD")
+}
+
+function run_self_test(): i32 {
+    // 1. Relative line numbers (Vim-like)
+    assert_eq(relative_line_number(0, 0), 1)
+    assert_eq(relative_line_number(4, 4), 5)
+    assert_eq(relative_line_number(2, 5), 3)
+    assert_eq(relative_line_number(9, 5), 4)
+    assert_eq_str(pad_left("5", 5), "    5")
+    assert_eq_str(pad_left("123456", 5), "123456")
+    assert_contains(format_line_number_cell(3, 3, "1"), "    4 ")
+    assert_contains(format_line_number_cell(1, 3, "1"), "    2 ")
+
+    // 2. Scroll window math
+    assert_eq(scroll_window_start(0, 10, 20), 0)
+    assert_eq(scroll_window_start(5, 100, 20), 0)
+    assert_eq(scroll_window_start(50, 100, 20), 40)
+    assert_eq(scroll_window_start(98, 100, 20), 80)
+
+    // 3. Sanitize & truncate
+    assert_eq_str(sanitize_printable("hello\x1bworld"), "hello^[world")
+    assert_eq_str(truncate_name("short.txt", 20), "short.txt")
+    assert_eq_str(truncate_name("abcdefghij", 5), "abcde…")
+
+    // 4. Format affixes
+    assert_eq_str(format_prefix(" %f*", " "), " ")
+    assert_eq_str(format_suffix(" %f*", "*"), "*")
+    assert_eq_str(format_prefix("> %f", ""), "> ")
+    assert_eq_str(format_suffix("> %f", ""), "")
+
+    // 5. LS_COLORS parsing & color precedence
+    const ls_map = parse_ls_colors("di=01;34:ex=01;32:*.rs=38;5;208:*.arca=01;35")
+    assert_eq_str(resolve_entry_color(1, "src", true, ls_map, "2"), "01;34")
+    assert_eq_str(resolve_entry_color(1, "src", false, ls_map, "2"), "1;32")
+    assert_eq_str(resolve_entry_color(2, "main.arca", true, ls_map, "2"), "01;35")
+    assert_eq_str(resolve_entry_color(2, "LIB.RS", true, ls_map, "2"), "38;5;208")
+    assert_eq_str(resolve_entry_color(5, "dead", true, ls_map, "2"), "01;31;7")
+
+    // 6. Search filtering
+    const sample = List<string>.new()
+    sample.push("/tmp/Alpha.txt")
+    sample.push("/tmp/beta.arca")
+    sample.push("/tmp/gamma.md")
+    const filtered = filter_entries(sample, "ARCA", true)
+    assert_eq(filtered.len(), 1)
+    assert_eq_str(filtered.get(0), "/tmp/beta.arca")
+
+    // 7. History parsing (bash + zsh extended, deduplicated most-recent-first)
+    const hist_raw = "ls -la\ncd /usr/local\ncd /tmp\n: 1700000001:0;cd ~/projects\ncd /usr/local\ncd relative_dir\n"
+    const hist = parse_cd_history(hist_raw)
+    assert_eq(hist.len(), 3)
+    assert_eq_str(hist.get(0), "cd /usr/local")
+    assert_eq_str(hist.get(1), "cd ~/projects")
+    assert_eq_str(hist.get(2), "cd /tmp")
+
+    // 8. Harpoon-style directory jump
+    let saved = empty_saved_dirs()
+    assert_eq_str(save_dir_message(saved, "/a"), "Directory 1 saved: /a")
+    saved = save_dir_step(saved, "/a")
+    assert_eq_str(next_saved_dir(saved, "/x"), "/a")
+    assert_eq_str(save_dir_message(saved, "/b"), "Directory 2 saved: /b")
+    saved = save_dir_step(saved, "/b")
+    assert_eq_str(next_saved_dir(saved, "/a"), "/b")
+    assert_eq_str(next_saved_dir(saved, "/b"), "/a")
+    assert_eq_str(save_dir_message(saved, "/c"), "Saved directories cleared")
+    saved = save_dir_step(saved, "/c")
+    assert_eq_str(next_saved_dir(saved, "/a"), "")
+
+    // 9. Archive & MIME helpers + C bridge shell quoting & lstat
+    assert_true(is_archive_path("backup.tar.gz"), "tar.gz is archive")
+    assert_true(is_archive_path("data.7z"), "7z is archive")
+    assert_false(is_archive_path("notes.txt"), "txt is not archive")
+    assert_true(is_text_mime("text/plain; charset=utf-8"), "text mime")
+    assert_true(is_image_mime("image/png; charset=binary"), "image mime")
+    assert_eq_str(ffff_shell_quote("a'b c"), "'a'\\''b c'")
+    const tmp_kind = ffff_lstat_kind("/tmp")
+    assert_true(tmp_kind === 1 || tmp_kind === 10, "/tmp is dir or symlink-to-dir")
+    assert_eq(ffff_lstat_kind(ffff_realpath("/tmp")), 1)
+    assert_contains(ffff_stat_summary("/tmp"), "Type/Mode:")
+
+    report("ffff")
+    return 0
+}
+
+function run_tui(start_dir: string, file_picker: bool): i32 {
+    if ffff_tty_is_tty() === 0 {
+        console.log("ffff: interactive terminal (TTY) required. Pass --self-test or --help for non-interactive use.")
+        return 1
+    }
+
+    const cfg = load_config(file_picker)
+    const ls_colors = parse_ls_colors(env_get("LS_COLORS"))
+
+    mkdir_all(cfg.cache_dir)
+    mkdir_all(cfg.trash_dir)
+
+    if len(start_dir) > 0 {
+        const expanded = expand_tilde(start_dir, cfg.home)
+        if is_dir(expanded) {
+            ffff_chdir(expanded)
+        }
+    }
+
+    let cwd = ffff_realpath(current_dir())
+    let old_cwd = cwd
+    let cursor: i64 = 0
+    let show_hidden = cfg.initial_hidden
+    let history_mode = false
+    let search_active = false
+    let repeat_count = ""
+    let mark_op = ""
+    let mark_dir = ""
+    let saved_dirs = empty_saved_dirs()
+    let status_msg = ""
+
+    // State saved while inside History Mode (`H`)
+    let pre_hist_cwd = cwd
+    let pre_hist_cursor: i64 = 0
+
+    const items = List<string>.new()
+    const all_items = List<string>.new()
+    const hist_full = List<string>.new()
+    const marked = Dict<i32>.new()
+
+    load_directory(cwd, show_hidden, all_items)
+    copy_list(all_items, items)
+
+    enter_tui()
+
+    let exit_with_cd = false
+    let running = true
+    let needs_redraw = true
+
+    while running {
+        if ffff_tty_was_terminated() !== 0 {
+            exit_with_cd = false
+            break
+        }
+
+        const total = items.len()
+        if total === 0 {
+            cursor = 0
+        } else if cursor >= total {
+            cursor = total - 1
+        } else if cursor < 0 {
+            cursor = 0
+        }
+
+        if needs_redraw {
+            render_frame(
+                cfg, ls_colors, items, marked, mark_op, cwd, cursor,
+                history_mode, repeat_count, status_msg, ""
+            )
+            needs_redraw = false
+        }
+
+        const key = ffff_tty_read_key()
+        if len(key) === 0 {
+            continue
+        }
+        needs_redraw = true
+        if str_eq(key, "RESIZE") {
+            continue
+        }
+        if str_eq(key, "CTRL_C") || str_eq(key, "EOF") {
+            exit_with_cd = false
+            break
+        }
+
+        // Clear transient status message on next keypress.
+        status_msg = ""
+
+        // ESC cancels pending Vim repeat count.
+        if str_eq(key, "ESC") {
+            repeat_count = ""
+            continue
+        }
+
+        // Accumulate Vim relative jump digits (`[0-9]`).
+        if is_digit_key(key) {
+            if len(repeat_count) < 6 {
+                repeat_count = repeat_count + key
+            }
+            continue
+        }
+
+        let step: i64 = 1
+        if len(repeat_count) > 0 {
+            step = parse_i64(repeat_count)
+            if step < 1 {
+                step = 1
+            }
+            repeat_count = ""
+        }
+
+        // Quit with CD-on-exit.
+        if str_eq(key, "q") {
+            exit_with_cd = true
+            running = false
+            continue
+        }
+
+        // Scroll down: j / Down Arrow.
+        if str_eq(key, "j") || str_eq(key, "DOWN") {
+            if total > 0 {
+                cursor = cursor + step
+                if cursor >= total {
+                    cursor = total - 1
+                }
+            }
+            continue
+        }
+
+        // Scroll up: k / Up Arrow.
+        if str_eq(key, "k") || str_eq(key, "UP") {
+            if total > 0 {
+                cursor = cursor - step
+                if cursor < 0 {
+                    cursor = 0
+                }
+            }
+            continue
+        }
+
+        // Page Down / Page Up.
+        if str_eq(key, "PGDN") {
+            if total > 0 {
+                let page = ffff_tty_rows() / 2
+                if page < 1 { page = 1 }
+                cursor = cursor + page
+                if cursor >= total { cursor = total - 1 }
+            }
+            continue
+        }
+        if str_eq(key, "PGUP") {
+            if total > 0 {
+                let page = ffff_tty_rows() / 2
+                if page < 1 { page = 1 }
+                cursor = cursor - page
+                if cursor < 0 { cursor = 0 }
+            }
+            continue
+        }
+
+        // Go to top / bottom: g / G.
+        if str_eq(key, "g") || str_eq(key, "HOME") {
+            cursor = 0
+            continue
+        }
+        if str_eq(key, "G") || str_eq(key, "END") {
+            if total > 0 {
+                cursor = total - 1
+            }
+            continue
+        }
+
+        // Open child dir or file: l / Right Arrow / Enter.
+        if str_eq(key, "l") || str_eq(key, "RIGHT") || str_eq(key, "ENTER") {
+            if total === 0 {
+                continue
+            }
+            const sel = items.get(cursor)
+            if history_mode {
+                if starts_with(sel, "cd ") {
+                    const target = expand_tilde(trim(slice(sel, 3)), cfg.home)
+                    if is_dir(target) && ffff_chdir(target) === 0 {
+                        old_cwd = pre_hist_cwd
+                        cwd = ffff_realpath(current_dir())
+                        history_mode = false
+                        search_active = false
+                        load_directory(cwd, show_hidden, all_items)
+                        copy_list(all_items, items)
+                        cursor = 0
+                    } else {
+                        status_msg = `error: Cannot access '${target}'`
+                    }
+                }
+                continue
+            }
+
+            const kind = ffff_lstat_kind(sel)
+            if kind === 1 || kind === 10 {
+                if ffff_chdir(sel) === 0 {
+                    old_cwd = cwd
+                    cwd = ffff_realpath(current_dir())
+                    search_active = false
+                    load_directory(cwd, show_hidden, all_items)
+                    copy_list(all_items, items)
+                    cursor = 0
+                } else {
+                    status_msg = `error: Cannot enter '${filename(sel)}'`
+                }
+            } else if is_file(sel) {
+                const should_exit = open_file_action(cfg, sel)
+                if should_exit !== 0 {
+                    exit_with_cd = false
+                    running = false
+                }
+            }
+            continue
+        }
+
+        // Go to parent dir: h / Left Arrow / Backspace.
+        if str_eq(key, "h") || str_eq(key, "LEFT") || str_eq(key, "BS") {
+            if history_mode {
+                history_mode = false
+                search_active = false
+                cwd = pre_hist_cwd
+                ffff_chdir(cwd)
+                load_directory(cwd, show_hidden, all_items)
+                copy_list(all_items, items)
+                cursor = pre_hist_cursor
+                continue
+            }
+            if search_active {
+                search_active = false
+                copy_list(all_items, items)
+                cursor = 0
+                continue
+            }
+            if !str_eq(cwd, "/") {
+                const child = cwd
+                let up = path_parent(cwd)
+                if len(up) === 0 {
+                    up = "/"
+                }
+                if ffff_chdir(up) === 0 {
+                    old_cwd = child
+                    cwd = ffff_realpath(current_dir())
+                    load_directory(cwd, show_hidden, all_items)
+                    copy_list(all_items, items)
+                    cursor = find_item_index(items, child)
+                }
+            }
+            continue
+        }
+
+        // Toggle hidden files: `.`
+        if str_eq(key, ".") {
+            if !history_mode {
+                show_hidden = !show_hidden
+                search_active = false
+                load_directory(cwd, show_hidden, all_items)
+                copy_list(all_items, items)
+                cursor = 0
+            }
+            continue
+        }
+
+        // Instant as-you-type search: `/`
+        if str_eq(key, "/") {
+            const base = if history_mode { hist_full } else { all_items }
+            const q = prompt_line(
+                cfg, ls_colors, items, base, marked, mark_op, cwd, cursor,
+                history_mode, "/", "search"
+            )
+            if str_eq(q, "__CANCEL__") {
+                search_active = false
+                cursor = 0
+            } else if items.len() === 0 {
+                copy_list(base, items)
+                search_active = false
+                cursor = 0
+                status_msg = `No matches for '${q}'`
+            } else if !history_mode && items.len() === 1 {
+                const only = items.get(0)
+                const kind = ffff_lstat_kind(only)
+                if kind === 1 || kind === 10 {
+                    if ffff_chdir(only) === 0 {
+                        old_cwd = cwd
+                        cwd = ffff_realpath(current_dir())
+                        search_active = false
+                        load_directory(cwd, show_hidden, all_items)
+                        copy_list(all_items, items)
+                        cursor = 0
+                    }
+                } else {
+                    search_active = true
+                    cursor = 0
+                }
+            } else {
+                search_active = true
+                cursor = 0
+            }
+            continue
+        }
+
+        // Go to dir by typing: `:`
+        if str_eq(key, ":") {
+            const reply = prompt_line(
+                cfg, ls_colors, items, all_items, marked, mark_op, cwd, cursor,
+                history_mode, "go to dir: ", "dirs"
+            )
+            if !str_eq(reply, "__CANCEL__") && len(reply) > 0 {
+                const target = expand_tilde(reply, cfg.home)
+                if is_dir(target) && ffff_chdir(target) === 0 {
+                    old_cwd = cwd
+                    cwd = ffff_realpath(current_dir())
+                    history_mode = false
+                    search_active = false
+                    load_directory(cwd, show_hidden, all_items)
+                    copy_list(all_items, items)
+                    cursor = 0
+                } else {
+                    status_msg = `warn: '${target}' is not a directory.`
+                }
+            }
+            continue
+        }
+
+        // Go to home (`~`), trash (`t`), previous dir (`-`), refresh (`e`).
+        if str_eq(key, "~") {
+            if ffff_chdir(cfg.home) === 0 {
+                old_cwd = cwd
+                cwd = ffff_realpath(current_dir())
+                history_mode = false
+                search_active = false
+                load_directory(cwd, show_hidden, all_items)
+                copy_list(all_items, items)
+                cursor = 0
+            }
+            continue
+        }
+        if str_eq(key, "t") {
+            mkdir_all(cfg.trash_dir)
+            if ffff_chdir(cfg.trash_dir) === 0 {
+                old_cwd = cwd
+                cwd = ffff_realpath(current_dir())
+                history_mode = false
+                search_active = false
+                load_directory(cwd, show_hidden, all_items)
+                copy_list(all_items, items)
+                cursor = 0
+            }
+            continue
+        }
+        if str_eq(key, "-") {
+            if len(old_cwd) > 0 && is_dir(old_cwd) && ffff_chdir(old_cwd) === 0 {
+                const prev = cwd
+                cwd = ffff_realpath(current_dir())
+                old_cwd = prev
+                history_mode = false
+                search_active = false
+                load_directory(cwd, show_hidden, all_items)
+                copy_list(all_items, items)
+                cursor = 0
+            }
+            continue
+        }
+        if str_eq(key, "e") {
+            if !history_mode {
+                search_active = false
+                load_directory(cwd, show_hidden, all_items)
+                copy_list(all_items, items)
+            }
+            continue
+        }
+
+        // Spawn interactive shell: `!`
+        if str_eq(key, "!") {
+            const level = parse_i64(env_get_or("FFF_LEVEL", "0")) + 1
+            env_set("FFF_LEVEL", to_string(level))
+            leave_tui()
+            ffff_chdir(cwd)
+            proc_run(cfg.shell)
+            enter_tui()
+            load_directory(cwd, show_hidden, all_items)
+            copy_list(all_items, items)
+            continue
+        }
+
+        // Harpoon-style directory jump: `'` (save/clear) & `;` (jump/flip-flop).
+        if str_eq(key, "'") {
+            if !history_mode {
+                status_msg = save_dir_message(saved_dirs, cwd)
+                saved_dirs = save_dir_step(saved_dirs, cwd)
+            }
+            continue
+        }
+        if str_eq(key, ";") {
+            const target = next_saved_dir(saved_dirs, cwd)
+            if len(target) > 0 && is_dir(target) && ffff_chdir(target) === 0 {
+                old_cwd = cwd
+                cwd = ffff_realpath(current_dir())
+                history_mode = false
+                search_active = false
+                load_directory(cwd, show_hidden, all_items)
+                copy_list(all_items, items)
+                cursor = 0
+            }
+            continue
+        }
+
+        // History directory browser: `H`
+        if str_eq(key, "H") {
+            if !history_mode {
+                pre_hist_cwd = cwd
+                pre_hist_cursor = cursor
+                const loaded = load_cd_history_file(cfg.home)
+                hist_full.clear()
+                if loaded.len() === 0 {
+                    hist_full.push("No history found")
+                } else {
+                    copy_list(loaded, hist_full)
+                }
+                copy_list(hist_full, items)
+                history_mode = true
+                search_active = false
+                cursor = 0
+            }
+            continue
+        }
+
+        // Remaining operations apply only in normal filesystem view.
+        if history_mode {
+            continue
+        }
+
+        // New directory: `n`
+        if str_eq(key, "n") {
+            const reply = prompt_line(
+                cfg, ls_colors, items, all_items, marked, mark_op, cwd, cursor,
+                false, "mkdir: ", "dirs"
+            )
+            if !str_eq(reply, "__CANCEL__") && len(reply) > 0 {
+                const target = path_join(cwd, reply)
+                if exists(target) {
+                    status_msg = `warn: '${reply}' already exists.`
+                } else if ffff_is_writable(cwd) === 0 {
+                    status_msg = "warn: no write access to dir."
+                } else {
+                    mkdir_all(target)
+                    load_directory(cwd, show_hidden, all_items)
+                    copy_list(all_items, items)
+                    cursor = find_item_index(items, target)
+                }
+            }
+            continue
+        }
+
+        // New file: `f`
+        if str_eq(key, "f") {
+            const reply = prompt_line(
+                cfg, ls_colors, items, all_items, marked, mark_op, cwd, cursor,
+                false, "mkfile: ", "normal"
+            )
+            if !str_eq(reply, "__CANCEL__") && len(reply) > 0 {
+                const target = path_join(cwd, reply)
+                if exists(target) {
+                    status_msg = `warn: '${reply}' already exists.`
+                } else if ffff_is_writable(cwd) === 0 {
+                    status_msg = "warn: no write access to dir."
+                } else {
+                    fs_write(target, "")
+                    load_directory(cwd, show_hidden, all_items)
+                    copy_list(all_items, items)
+                    cursor = find_item_index(items, target)
+                }
+            }
+            continue
+        }
+
+        // Rename item: `r`
+        if str_eq(key, "r") {
+            if total === 0 { continue }
+            const sel = items.get(cursor)
+            const reply = prompt_line(
+                cfg, ls_colors, items, all_items, marked, mark_op, cwd, cursor,
+                false, `rename ${filename(sel)}: `, "normal"
+            )
+            if !str_eq(reply, "__CANCEL__") && len(reply) > 0 {
+                const target = path_join(cwd, reply)
+                if exists(target) {
+                    status_msg = `warn: '${reply}' already exists.`
+                } else if fs_rename(sel, target) === 0 {
+                    load_directory(cwd, show_hidden, all_items)
+                    copy_list(all_items, items)
+                    cursor = find_item_index(items, target)
+                } else {
+                    status_msg = "warn: failed to rename file."
+                }
+            }
+            continue
+        }
+
+        // File attributes: `x`
+        if str_eq(key, "x") {
+            if total === 0 { continue }
+            const sel = items.get(cursor)
+            const info = ffff_stat_summary(sel)
+            const mime = get_mime_type(sel, cfg.is_macos)
+            const rows = ffff_tty_rows()
+            const cols = ffff_tty_cols()
+            const status_row = if rows > 1 { rows - 1 } else { 1 }
+            const bar = truncate_name(`Attributes: ${sel}  (press any key to return)`, cols)
+            const pad_n = cols - len(bar)
+            const pad = if pad_n > 0 { repeat(" ", pad_n) } else { "" }
+            ffff_tty_write(`\x1b[2J\x1b[H${info}MIME:        ${mime}\r\n\x1b[${status_row};1H\x1b[3${cfg.col_status_fg};4${cfg.col_status_bg}m${bar}${pad}\x1b[m`)
+            while true {
+                const k = ffff_tty_read_key()
+                if len(k) > 0 && !str_eq(k, "RESIZE") {
+                    break
+                }
+            }
+            continue
+        }
+
+        // Toggle executable flag: `X`
+        if str_eq(key, "X") {
+            if total === 0 { continue }
+            const sel = items.get(cursor)
+            const res = ffff_toggle_exec(sel)
+            if res === 1 {
+                status_msg = "Set executable."
+            } else if res === 0 {
+                status_msg = "Unset executable."
+            } else {
+                status_msg = "warn: cannot toggle executable on this item."
+            }
+            continue
+        }
+
+        // Display image with chafa: `i`
+        if str_eq(key, "i") {
+            if total === 0 { continue }
+            const next_idx = view_image_chafa(cfg, items, cursor)
+            if next_idx === -2 {
+                status_msg = "error: Couldn't find 'chafa', is it installed?"
+            } else {
+                load_directory(cwd, show_hidden, all_items)
+                copy_list(all_items, items)
+                if next_idx >= 0 && next_idx < items.len() {
+                    cursor = next_idx
+                }
+            }
+            continue
+        }
+
+        // Extract archive with 7z: `z`
+        if str_eq(key, "z") {
+            if total === 0 { continue }
+            const sel = items.get(cursor)
+            status_msg = extract_archive(sel)
+            load_directory(cwd, show_hidden, all_items)
+            copy_list(all_items, items)
+            continue
+        }
+
+        // Archive directory with 7z: `Z`
+        if str_eq(key, "Z") {
+            if total === 0 { continue }
+            const sel = items.get(cursor)
+            if is_dir(sel) {
+                const reply = prompt_line(
+                    cfg, ls_colors, items, all_items, marked, mark_op, cwd, cursor,
+                    false, "Archive name: ", "normal"
+                )
+                if !str_eq(reply, "__CANCEL__") && len(reply) > 0 {
+                    status_msg = archive_directory(cwd, sel, reply)
+                    load_directory(cwd, show_hidden, all_items)
+                    copy_list(all_items, items)
+                }
+            } else {
+                status_msg = "warn: Select a directory to archive."
+            }
+            continue
+        }
+
+        // Mark single item: y/m/d/s/b
+        if str_eq(key, "y") || str_eq(key, "m") || str_eq(key, "d") || str_eq(key, "s") || str_eq(key, "b") {
+            if total === 0 { continue }
+            if !str_eq(cwd, mark_dir) {
+                marked.clear()
+                mark_dir = cwd
+            }
+            const sel = items.get(cursor)
+            if marked.has(sel) {
+                const _rm = marked.remove(sel)
+            } else {
+                marked.set(sel, 1)
+            }
+            if str_eq(key, "y") { mark_op = "copy" }
+            else if str_eq(key, "m") { mark_op = "move" }
+            else if str_eq(key, "d") { mark_op = "trash" }
+            else if str_eq(key, "s") { mark_op = "link" }
+            else if str_eq(key, "b") { mark_op = "bulk" }
+            continue
+        }
+
+        // Mark all items: Y/M/D/S/B
+        if str_eq(key, "Y") || str_eq(key, "M") || str_eq(key, "D") || str_eq(key, "S") || str_eq(key, "B") {
+            if total === 0 { continue }
+            if !str_eq(cwd, mark_dir) {
+                marked.clear()
+                mark_dir = cwd
+            }
+            if marked.len() === total {
+                marked.clear()
+            } else {
+                marked.clear()
+                for (let i = 0; i < total; i++) {
+                    marked.set(items.get(i), 1)
+                }
+            }
+            if str_eq(key, "Y") { mark_op = "copy" }
+            else if str_eq(key, "M") { mark_op = "move" }
+            else if str_eq(key, "D") { mark_op = "trash" }
+            else if str_eq(key, "S") { mark_op = "link" }
+            else if str_eq(key, "B") { mark_op = "bulk" }
+            continue
+        }
+
+        // Clear all marks: `c`
+        if str_eq(key, "c") {
+            marked.clear()
+            mark_op = ""
+            continue
+        }
+
+        // Execute marked operation: `p`
+        if str_eq(key, "p") {
+            const mlen = marked.len()
+            if mlen === 0 {
+                continue
+            }
+            if ffff_is_writable(cwd) === 0 && !str_eq(mark_op, "trash") {
+                status_msg = "warn: no write access to dir."
+                continue
+            }
+            const targets = List<string>.new()
+            for (let i = 0; i < mlen; i++) {
+                targets.push(marked.key_at(i))
+            }
+
+            if str_eq(mark_op, "trash") {
+                const ans = prompt_line(
+                    cfg, ls_colors, items, all_items, marked, mark_op, cwd, cursor,
+                    false, `trash [${mlen}] items? [y/n]: `, "yn"
+                )
+                if str_eq(ans, "y") {
+                    status_msg = execute_trash(cfg, targets)
+                    marked.clear()
+                    load_directory(cwd, show_hidden, all_items)
+                    copy_list(all_items, items)
+                }
+            } else if str_eq(mark_op, "bulk") {
+                status_msg = execute_bulk_rename(cfg, cwd, targets)
+                marked.clear()
+                load_directory(cwd, show_hidden, all_items)
+                copy_list(all_items, items)
+            } else {
+                let prog = "cp -iR"
+                if str_eq(mark_op, "move") { prog = "mv -i" }
+                else if str_eq(mark_op, "link") { prog = "ln -s" }
+
+                let cmd = prog
+                for (let i = 0; i < mlen; i++) {
+                    cmd = `${cmd} ${ffff_shell_quote(targets.get(i))}`
+                }
+                cmd = `${cmd} .`
+
+                leave_tui()
+                ffff_chdir(cwd)
+                console.log(`ffff: Running ${prog}`)
+                proc_run(cmd)
+                enter_tui()
+
+                marked.clear()
+                load_directory(cwd, show_hidden, all_items)
+                copy_list(all_items, items)
+            }
+            continue
+        }
+    }
+
+    leave_tui()
+
+    if exit_with_cd && cfg.cd_on_exit {
+        mkdir_all(path_parent(cfg.cd_file))
+        fs_write(cfg.cd_file, cwd + "\n")
+    }
+
+    return 0
+}
+
+function main(): i32 {
+    const argc = arg_count()
+    let file_picker = false
+    let start_dir = ""
+
+    for (let i = 1; i < argc; i++) {
+        const a = args(i)
+        if str_eq(a, "-v") || str_eq(a, "--version") {
+            console.log("ffff 2.2 (arca)")
+            return 0
+        }
+        if str_eq(a, "-h") || str_eq(a, "--help") {
+            print_usage()
+            return 0
+        }
+        if str_eq(a, "--self-test") {
+            return run_self_test()
+        }
+        if str_eq(a, "-p") {
+            file_picker = true
+        } else {
+            start_dir = a
+        }
+    }
+
+    return run_tui(start_dir, file_picker)
+}
