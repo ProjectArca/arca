@@ -120,6 +120,21 @@ int64_t arca_sys_buf_len(int64_t h) {
     return (int64_t)(b->tail - b->head);
 }
 
+const uint8_t *arca_sys_buf_data(int64_t h) {
+    SysBuf *b = (SysBuf *)(intptr_t)h;
+    if (!b || !b->data) return NULL;
+    return b->data + b->head;
+}
+
+int64_t arca_sys_buf_append_bytes(int64_t h, const uint8_t *src, int64_t len) {
+    SysBuf *b = (SysBuf *)(intptr_t)h;
+    if (!b || !src || len <= 0) return 0;
+    if (!sysbuf_ensure_tail(b, (size_t)len)) return -1;
+    memcpy(b->data + b->tail, src, (size_t)len);
+    b->tail += (size_t)len;
+    return len;
+}
+
 void arca_sys_buf_consume(int64_t h, int64_t n) {
     SysBuf *b = (SysBuf *)(intptr_t)h;
     if (!b || n <= 0) return;
@@ -186,6 +201,10 @@ int64_t arca_sys_buf_find(int64_t h, int64_t start, const char *needle) {
     return (int64_t)(found - (b->data + b->head));
 }
 
+#define ARCA_SLICE_RING_CAP (256 * 1024)
+static char g_slice_ring[ARCA_SLICE_RING_CAP];
+static size_t g_slice_ring_pos = 0;
+
 const char *arca_sys_buf_slice_str(int64_t h, int64_t start, int64_t end) {
     SysBuf *b = (SysBuf *)(intptr_t)h;
     if (!b) return "";
@@ -196,10 +215,20 @@ const char *arca_sys_buf_slice_str(int64_t h, int64_t start, int64_t end) {
     if ((size_t)end > blen) end = (int64_t)blen;
     if (end <= start) return "";
     size_t n = (size_t)(end - start);
-    char *out = (char *)malloc(n + 1);
-    if (!out) return "";
+    if (n + 1 >= ARCA_SLICE_RING_CAP) {
+        char *out = (char *)malloc(n + 1);
+        if (!out) return "";
+        memcpy(out, b->data + b->head + (size_t)start, n);
+        out[n] = '\0';
+        return out;
+    }
+    if (g_slice_ring_pos + n + 1 > ARCA_SLICE_RING_CAP) {
+        g_slice_ring_pos = 0;
+    }
+    char *out = g_slice_ring + g_slice_ring_pos;
     memcpy(out, b->data + b->head + (size_t)start, n);
     out[n] = '\0';
+    g_slice_ring_pos += n + 1;
     return out;
 }
 
