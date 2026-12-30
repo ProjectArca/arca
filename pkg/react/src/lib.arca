@@ -15,6 +15,10 @@ export {
     Element,
     ElementNode,
     Fragment,
+    For,
+    mapRange,
+    mapSlice,
+    mapStrings,
     el_empty,
     el_text,
     el_create,
@@ -31,7 +35,8 @@ export {
     noop_str,
     noop_bool,
     noop_i64,
-    noop_f64
+    noop_f64,
+    noop_f64_2
 } from "./element"
 
 export {
@@ -51,7 +56,8 @@ export {
     react_dispatch_toggle,
     react_dispatch_key,
     react_dispatch_scroll,
-    react_dispatch_scroll_x
+    react_dispatch_scroll_x,
+    react_dispatch_drag
 } from "./fiber"
 
 export {

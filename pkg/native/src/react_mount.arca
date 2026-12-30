@@ -12,7 +12,9 @@ import { now_ms } from "std/time"
 import {
     Element,
     el_get,
+    el_count,
     react_render,
+    react_flush_effects,
     react_is_dirty,
     react_mark_dirty,
     react_dispatch_click,
@@ -22,7 +24,8 @@ import {
     react_dispatch_toggle,
     react_dispatch_key,
     react_dispatch_scroll,
-    react_dispatch_scroll_x
+    react_dispatch_scroll_x,
+    react_dispatch_drag
 } from "react"
 import {
     Theme,
@@ -33,6 +36,7 @@ import {
     react_layout_region,
     react_hit_test,
     react_scroll_hit_test,
+    react_box_index_for,
     react_tooltip_hit_test,
     hit_rect,
     anim_begin_frame,
@@ -52,6 +56,9 @@ import {
     render_png,
     request_anim_frame,
     want_caret_blink,
+    hit_rendered_link,
+    clipboard_read,
+    clipboard_write,
     push_quad,
     push_quad_ex,
     push_clip,
@@ -124,6 +131,34 @@ function slot_hit_zones(): i64 { return 47 }
 function slot_hit_keys(): i64 { return 48 }
 function slot_tip_state_ms(): i64 { return 49 }
 function slot_tip_state_txt(): i64 { return 50 }
+function slot_mount_metrics(): i64 { return 51 }
+
+function ensure_mount_metrics(): HeapList<f64> {
+    const h = rt_slot_get(slot_mount_metrics())
+    if h != 0 {
+        return HeapList<f64>.from_handle(h)
+    }
+    const list = HeapList<f64>.new()
+    // [0]=scroll_max_y, [1]=scroll_max_x, [2]=win_w, [3]=win_h, [4]=mx, [5]=my
+    list.push(0.0); list.push(0.0); list.push(1280.0); list.push(840.0); list.push(-1.0); list.push(-1.0)
+    rt_slot_set(slot_mount_metrics(), list.handle)
+    return list
+}
+
+/// Exact max vertical scroll (`max(0, content_h - view_h)`) of the `<Scroll>`/`<TextArea>` currently receiving `onScroll`.
+export function react_scroll_max_y(): f64 {
+    return ensure_mount_metrics().get(0)
+}
+
+/// Exact max horizontal scroll (`max(0, content_w - view_w)`) of the `<HScroll>` currently receiving `onScrollX`.
+export function react_scroll_max_x(): f64 {
+    return ensure_mount_metrics().get(1)
+}
+
+export function react_win_w(): f64 { return ensure_mount_metrics().get(2) }
+export function react_win_h(): f64 { return ensure_mount_metrics().get(3) }
+export function react_mouse_x(): f64 { return ensure_mount_metrics().get(4) }
+export function react_mouse_y(): f64 { return ensure_mount_metrics().get(5) }
 
 function ensure_tip_list(): HeapList<DeferredTooltip> {
     const h = rt_slot_get(slot_deferred_tip())
@@ -927,6 +962,294 @@ export function mount_app_ex(
             flush_react_tooltip(win, theme)
             end_frame(win)
             needs_paint = false
+        }
+    }
+
+    window_close(win)
+}
+
+/// Render one Retina 2x frame of a desktop `.arcax` app offscreen to PNG (supports dynamic theme + `on_init`).
+export function capture_app_desktop_png(
+    root: () -> Element,
+    title: string,
+    width: i64,
+    height: i64,
+    out_path: string,
+    get_theme: () -> Theme = () => dark_theme(),
+    icon_lookup: (string) -> i64 = (_name: string) => -1,
+    on_init: (i64) -> void = (_win: i64) => {}
+): bool needs { Ui, Fs } {
+    const win = window_open(title, width, height)
+    if win == 0 { return false }
+    on_init(win)
+    const mm = ensure_mount_metrics()
+    const ww = win_width(win)
+    const wh = win_height(win)
+    mm.set(2, ww); mm.set(3, wh)
+    const theme = get_theme()
+    const cur_tree = react_render(root)
+    react_flush_effects()
+    begin_frame(win, theme.bg)
+    begin_react_tooltips()
+    const boxes = react_layout_region(cur_tree, 0.0, 0.0, ww, wh)
+    const _ = paint_boxes(win, boxes, -1.0, -1.0, false, theme, icon_lookup)
+    flush_react_tooltip(win, theme)
+    const ok = render_png(win, out_path)
+    window_close(win)
+    return ok
+}
+
+/// Benchmark `frame_count` full React render + Flexbox layout + Metal GPU paint frames.
+export function bench_app_desktop(
+    root: () -> Element,
+    title: string,
+    width: i64,
+    height: i64,
+    frame_count: i64,
+    get_theme: () -> Theme = () => dark_theme(),
+    icon_lookup: (string) -> i64 = (_name: string) => -1,
+    on_init: (i64) -> void = (_win: i64) => {}
+): i64 needs { Ui } {
+    const win = window_open(title, width, height)
+    if win == 0 { return 0 }
+    on_init(win)
+    const mm = ensure_mount_metrics()
+    const ww = win_width(win)
+    const wh = win_height(win)
+    mm.set(2, ww); mm.set(3, wh)
+    const t0 = now_ms()
+    let f: i64 = 0
+    while f < frame_count {
+        const theme = get_theme()
+        const cur_tree = react_render(root)
+        begin_frame(win, theme.bg)
+        begin_react_tooltips()
+        const boxes = react_layout_region(cur_tree, 0.0, 0.0, ww, wh)
+        const _ = paint_boxes(win, boxes, -1.0, -1.0, false, theme, icon_lookup)
+        flush_react_tooltip(win, theme)
+        end_frame(win)
+        f = f + 1
+    }
+    const elapsed = now_ms() - t0
+    window_close(win)
+    return elapsed
+}
+
+/// Production Desktop Mount for full-featured `.arcax` React + Tailwind apps (ForgeADE-class):
+/// - Dynamic `get_theme()` (live Dark/Midnight/Light theme switching)
+/// - `on_tick(win)` for async SSE/ACP streams, PTY, watchers (0% idle CPU when inactive!)
+/// - `on_global_key(win, key, mods, text)` for app-wide shortcuts (`⌘K`, `⌘1..5`, `Esc`, etc.)
+/// - `on_link_click(url)` for glyph-exact clickable Markdown file/web links
+/// - Exact Flexbox `react_scroll_max_y()` / `react_scroll_max_x()` bounds for every `<Scroll>` / `<TextArea>`
+/// - Full focused `<Input>` / `<TextArea>` editing (Backspace, Shift+Enter newline, Enter `onKeyDown`, `⌘V` paste)
+export function mount_app_desktop(
+    root: () -> Element,
+    title: string,
+    width: i64,
+    height: i64,
+    get_theme: () -> Theme = () => dark_theme(),
+    icon_lookup: (string) -> i64 = (_name: string) => -1,
+    on_init: (i64) -> void = (_win: i64) => {},
+    on_tick: (i64) -> bool = (_win: i64) => false,
+    on_global_key: (i64, i64, i64, string) -> bool = (_w: i64, _k: i64, _m: i64, _t: string) => false,
+    on_link_click: (string) -> bool = (_url: string) => false
+) needs { Ui, Clipboard } {
+    const win = window_open(title, width, height)
+    if win == 0 { return }
+    on_init(win)
+
+    const mm = ensure_mount_metrics()
+    mm.set(2, win_width(win))
+    mm.set(3, win_height(win))
+
+    let running = true
+    let mx = -1.0
+    let my = -1.0
+    let mouse_down = false
+    let drag_el_id = -1
+    let drag_key = ""
+    let drag_last_x = 0.0
+    let drag_last_y = 0.0
+    let cur_tree = react_render(root)
+    react_flush_effects()
+    let needs_paint = true
+
+    while running {
+        if on_tick(win) {
+            needs_paint = true
+        }
+        if react_is_dirty() {
+            cur_tree = react_render(root)
+            react_flush_effects()
+            needs_paint = true
+        }
+        if needs_paint {
+            const _dt = anim_begin_frame(now_ms())
+            const ww = win_width(win)
+            const wh = win_height(win)
+            mm.set(2, ww); mm.set(3, wh); mm.set(4, mx); mm.set(5, my)
+            const theme = get_theme()
+            begin_frame(win, theme.bg)
+            begin_react_tooltips()
+            const boxes = react_layout_region(cur_tree, 0.0, 0.0, ww, wh)
+            const _ = paint_boxes(win, boxes, mx, my, mouse_down, theme, icon_lookup)
+            flush_react_tooltip(win, theme)
+            end_frame(win)
+            needs_paint = false
+            if anim_is_active() {
+                request_anim_frame(win)
+            }
+        }
+
+        const ev = poll_event(win)
+        if ev == 0 {
+            needs_paint = true
+        } else if ev == 1 {
+            running = false
+        } else if ev == 2 {
+            mx = ev_x(win)
+            my = ev_y(win)
+            mm.set(4, mx); mm.set(5, my)
+            mouse_down = true
+            let link_handled = false
+            const clicked_link = hit_rendered_link(win, mx, my)
+            if str_len(clicked_link) > 0 {
+                link_handled = on_link_click(clicked_link)
+            }
+            if !link_handled {
+                const boxes = react_layout_region(cur_tree, 0.0, 0.0, win_width(win), win_height(win))
+                const hit = react_hit_test(boxes, mx, my)
+                if hit >= 0 && !el_get(hit).disabled {
+                    drag_el_id = hit
+                    drag_key = el_get(hit).key
+                    drag_last_x = mx
+                    drag_last_y = my
+                    if ev_clicks(win) >= 2 {
+                        react_dispatch_double_click(hit)
+                    } else {
+                        react_dispatch_click(hit)
+                    }
+                }
+            }
+            needs_paint = true
+        } else if ev == 3 {
+            mx = ev_x(win)
+            my = ev_y(win)
+            mm.set(4, mx); mm.set(5, my)
+            mouse_down = false
+            drag_el_id = -1
+            drag_key = ""
+            needs_paint = true
+        } else if ev == 4 {
+            mx = ev_x(win)
+            my = ev_y(win)
+            mm.set(4, mx); mm.set(5, my)
+            needs_paint = true
+        } else if ev == 8 {
+            mx = ev_x(win)
+            my = ev_y(win)
+            mm.set(4, mx); mm.set(5, my)
+            if drag_el_id >= 0 {
+                const ddx = mx - drag_last_x
+                const ddy = my - drag_last_y
+                drag_last_x = mx
+                drag_last_y = my
+                let target_id = drag_el_id
+                if str_len(drag_key) > 0 {
+                    const ec = el_count()
+                    let ki = 0
+                    while ki < ec {
+                        if str_eq(el_get(ki).key, drag_key) {
+                            target_id = ki
+                            break
+                        }
+                        ki = ki + 1
+                    }
+                }
+                if target_id >= 0 && target_id < el_count() && (ddx != 0.0 || ddy != 0.0) {
+                    react_dispatch_drag(target_id, ddx, ddy)
+                }
+            }
+            needs_paint = true
+        } else if ev == 5 {
+            const dx = ev_dx(win)
+            const dy = ev_dy(win)
+            const mods = ev_mods(win)
+            const boxes = react_layout_region(cur_tree, 0.0, 0.0, win_width(win), win_height(win))
+            const s_hit = react_scroll_hit_test(boxes, mx, my)
+            const hit = s_hit >= 0 ? s_hit : react_hit_test(boxes, mx, my)
+            if hit >= 0 {
+                const bidx = react_box_index_for(boxes, hit)
+                if bidx >= 0 {
+                    const bx = boxes.get(bidx)
+                    const max_y = bx.content_h > bx.h ? (bx.content_h - bx.h) : 0.0
+                    const max_x = bx.content_w > bx.w ? (bx.content_w - bx.w) : 0.0
+                    mm.set(0, max_y)
+                    mm.set(1, max_x)
+                }
+                const shift_down = ((mods / 2) % 2) == 1
+                if shift_down && dy != 0.0 {
+                    react_dispatch_scroll_x(hit, dy)
+                } else {
+                    if dy != 0.0 { react_dispatch_scroll(hit, dy) }
+                    if dx != 0.0 { react_dispatch_scroll_x(hit, dx) }
+                }
+            }
+            needs_paint = true
+        } else if ev == 6 {
+            const key = ev_key(win)
+            const mods = ev_mods(win)
+            const txt = ev_text(win)
+            const consumed = on_global_key(win, key, mods, txt)
+            if !consumed {
+                const is_cmd = (mods % 2) == 1
+                const is_shift = ((mods / 2) % 2) == 1
+                const boxes = react_layout_region(cur_tree, 0.0, 0.0, win_width(win), win_height(win))
+                let bi = boxes.len() - 1
+                while bi >= 0 {
+                    const node = el_get(boxes.get(bi).el_id)
+                    if node.focused && (str_eq(node.tag, "Input") || str_eq(node.tag, "TextArea")) {
+                        if key == 51 {
+                            const cur_len = str_len(node.value)
+                            if cur_len > 0 {
+                                react_dispatch_change(node.id, str_left(node.value, cur_len - 1))
+                            }
+                        } else if is_cmd && key == 8 {
+                            const _cp = clipboard_write(node.value)
+                        } else if is_cmd && key == 0 {
+                            react_dispatch_change(node.id, "")
+                        } else if is_cmd && key == 9 {
+                            const clip = clipboard_read()
+                            if str_len(clip) > 0 {
+                                react_dispatch_change(node.id, node.value + clip)
+                            }
+                        } else if (key == 36 || key == 76) && is_shift && str_eq(node.tag, "TextArea") {
+                            react_dispatch_change(node.id, node.value + "\n")
+                        } else if key == 36 || key == 76 || key == 53 || key == 48 || key == 125 || key == 126 {
+                            react_dispatch_key(node.id, key)
+                        } else if !is_cmd && str_len(txt) > 0 {
+                            react_dispatch_change(node.id, node.value + txt)
+                        }
+                        break
+                    }
+                    bi = bi - 1
+                }
+            }
+            needs_paint = true
+        } else if ev == 7 {
+            mm.set(2, win_width(win))
+            mm.set(3, win_height(win))
+            needs_paint = true
+        } else if ev == 9 {
+            mx = ev_x(win)
+            my = ev_y(win)
+            mm.set(4, mx); mm.set(5, my)
+            const boxes = react_layout_region(cur_tree, 0.0, 0.0, win_width(win), win_height(win))
+            const hit = react_hit_test(boxes, mx, my)
+            if hit >= 0 && !el_get(hit).disabled {
+                react_dispatch_right_click(hit)
+            }
+            needs_paint = true
         }
     }
 

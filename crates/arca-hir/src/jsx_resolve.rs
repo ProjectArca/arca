@@ -338,7 +338,7 @@ fn jsx_expr(
                     None => (true, false, false),
                 };
                 let all_text_like = child_exprs.iter().all(|c| {
-                    !is_element_expr(c, fn_ret_types)
+                    !is_element_expr(c, fn_ret_types, var_types)
                         && !is_list_expr(c)
                         && !is_el_list_handle_expr(c, el_list_vars, el_list_fns)
                 });
@@ -352,7 +352,7 @@ fn jsx_expr(
                     args.push(children_to_string_expr(child_exprs));
                     arg_names.push(Some("label".to_string()));
                 } else if has_children {
-                    let mut ch_expr = children_to_list_expr(child_exprs, syms, fn_ret_types, el_list_vars, el_list_fns, counter);
+                    let mut ch_expr = children_to_list_expr(child_exprs, syms, fn_ret_types, var_types, el_list_vars, el_list_fns, counter);
                     // For `<Ctx.Provider value={v}>children</Ctx.Provider>`, push `value` onto `Ctx`'s
                     // context stack BEFORE evaluating `children` and pop right after so `useContext(Ctx)`
                     // inside children observes the provided value!
@@ -555,8 +555,16 @@ fn is_el_list_handle_expr(
     }
 }
 
-fn is_element_expr(e: &HirExpr, fn_ret_types: &HashMap<String, Option<TypeAnnotation>>) -> bool {
+fn is_element_expr(
+    e: &HirExpr,
+    fn_ret_types: &HashMap<String, Option<TypeAnnotation>>,
+    var_types: &HashMap<String, TypeAnnotation>,
+) -> bool {
     match e {
+        HirExpr::VarRef(n) => matches!(
+            var_types.get(n),
+            Some(TypeAnnotation::Named(tn)) if tn == "Element" || tn.ends_with("_Element")
+        ),
         HirExpr::Call { callee, .. } => match callee.as_ref() {
             HirExpr::VarRef(n) => {
                 if let Some(Some(TypeAnnotation::Named(rt))) = fn_ret_types.get(n) {
@@ -573,7 +581,7 @@ fn is_element_expr(e: &HirExpr, fn_ret_types: &HashMap<String, Option<TypeAnnota
         HirExpr::If { then_branch, .. } => then_branch
             .final_expr
             .as_deref()
-            .map_or(false, |fe| is_element_expr(fe, fn_ret_types)),
+            .map_or(false, |fe| is_element_expr(fe, fn_ret_types, var_types)),
         HirExpr::ForIn { .. } => true,
         _ => false,
     }
@@ -610,6 +618,7 @@ fn children_to_list_expr(
     children: Vec<HirExpr>,
     syms: &ReactRuntimeSyms,
     fn_ret_types: &HashMap<String, Option<TypeAnnotation>>,
+    var_types: &HashMap<String, TypeAnnotation>,
     el_list_vars: &HashSet<String>,
     el_list_fns: &HashSet<String>,
     counter: &mut usize,
@@ -687,7 +696,7 @@ fn children_to_list_expr(
                     arg_names: Vec::new(),
                 }));
             }
-            other if !is_element_expr(&other, fn_ret_types) => {
+            other if !is_element_expr(&other, fn_ret_types, var_types) => {
                 // Non-Element expression inside container (e.g. `<Row>{count}</Row>`): convert via Template + el_text
                 let str_val = HirExpr::Template(vec![HirTemplatePart::Expr(other)]);
                 let text_el = HirExpr::Call {

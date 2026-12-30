@@ -13,16 +13,39 @@ import {
     noop_str,
     noop_bool,
     noop_i64,
-    noop_f64
+    noop_f64,
+    noop_f64_2
 } from "react"
 
-function apply_overrides(base: TwStyle, bgColor: i64, fgColor: i64, borderColor: i64, w: f64, h: f64): TwStyle {
+function apply_overrides(
+    base: TwStyle,
+    bgColor: i64,
+    fgColor: i64,
+    borderColor: i64,
+    w: f64,
+    h: f64
+): TwStyle {
     const out = base
     if bgColor != 0 { out.bg = bgColor }
     if fgColor != 0 { out.text_color = fgColor }
     if borderColor != 0 { out.border_color = borderColor }
     if w >= 0.0 { out.w = w }
     if h >= 0.0 { out.h = h }
+    return out
+}
+
+function apply_pos_overrides(
+    base: TwStyle,
+    left: f64,
+    top: f64,
+    right: f64,
+    bottom: f64
+): TwStyle {
+    const out = base
+    if left > -99990.0 { out.left = left }
+    if top > -99990.0 { out.top = top }
+    if right > -99990.0 { out.right = right }
+    if bottom > -99990.0 { out.bottom = bottom }
     return out
 }
 
@@ -37,13 +60,18 @@ export function View(
     borderColor: i64 = 0,
     w: f64 = -1.0,
     h: f64 = -1.0,
+    left: f64 = -99999.0,
+    top: f64 = -99999.0,
+    right: f64 = -99999.0,
+    bottom: f64 = -99999.0,
     tooltip: string = "",
     onClick: () -> void = noop,
     onDoubleClick: () -> void = noop,
     onRightClick: () -> void = noop,
+    onDrag: (f64, f64) -> void = noop_f64_2,
     children: i64 = 0
 ): Element {
-    const merged = apply_overrides(tw, bgColor, fgColor, borderColor, w, h)
+    const merged = apply_pos_overrides(apply_overrides(tw, bgColor, fgColor, borderColor, w, h), left, top, right, bottom)
     return el_create(
         "View",
         key: key,
@@ -55,7 +83,8 @@ export function View(
         tooltip: tooltip,
         onClick: onClick,
         onDoubleClick: onDoubleClick,
-        onRightClick: onRightClick
+        onRightClick: onRightClick,
+        onDrag: onDrag
     )
 }
 
@@ -70,16 +99,21 @@ export function Row(
     borderColor: i64 = 0,
     w: f64 = -1.0,
     h: f64 = -1.0,
+    left: f64 = -99999.0,
+    top: f64 = -99999.0,
+    right: f64 = -99999.0,
+    bottom: f64 = -99999.0,
     tooltip: string = "",
     onClick: () -> void = noop,
     onDoubleClick: () -> void = noop,
     onRightClick: () -> void = noop,
+    onDrag: (f64, f64) -> void = noop_f64_2,
     children: i64 = 0
 ): Element {
     const base = tw_empty()
     base.display = 1
     base.flex_dir = 1
-    const merged = apply_overrides(tw_merge(base, tw), bgColor, fgColor, borderColor, w, h)
+    const merged = apply_pos_overrides(apply_overrides(tw_merge(base, tw), bgColor, fgColor, borderColor, w, h), left, top, right, bottom)
     return el_create(
         "Row",
         key: key,
@@ -91,7 +125,8 @@ export function Row(
         tooltip: tooltip,
         onClick: onClick,
         onDoubleClick: onDoubleClick,
-        onRightClick: onRightClick
+        onRightClick: onRightClick,
+        onDrag: onDrag
     )
 }
 
@@ -106,16 +141,21 @@ export function Col(
     borderColor: i64 = 0,
     w: f64 = -1.0,
     h: f64 = -1.0,
+    left: f64 = -99999.0,
+    top: f64 = -99999.0,
+    right: f64 = -99999.0,
+    bottom: f64 = -99999.0,
     tooltip: string = "",
     onClick: () -> void = noop,
     onDoubleClick: () -> void = noop,
     onRightClick: () -> void = noop,
+    onDrag: (f64, f64) -> void = noop_f64_2,
     children: i64 = 0
 ): Element {
     const base = tw_empty()
     base.display = 1
     base.flex_dir = 2
-    const merged = apply_overrides(tw_merge(base, tw), bgColor, fgColor, borderColor, w, h)
+    const merged = apply_pos_overrides(apply_overrides(tw_merge(base, tw), bgColor, fgColor, borderColor, w, h), left, top, right, bottom)
     return el_create(
         "Col",
         key: key,
@@ -127,7 +167,8 @@ export function Col(
         tooltip: tooltip,
         onClick: onClick,
         onDoubleClick: onDoubleClick,
-        onRightClick: onRightClick
+        onRightClick: onRightClick,
+        onDrag: onDrag
     )
 }
 
@@ -144,8 +185,12 @@ export function Scroll(
     className: string = "",
     tw: TwStyle = tw_empty(),
     key: string = "",
+    w: f64 = -1.0,
+    h: f64 = -1.0,
     scrollX: f64 = 0.0,
     scrollY: f64 = 0.0,
+    onClick: () -> void = noop,
+    onRightClick: () -> void = noop,
     onScroll: (f64) -> void = noop_f64,
     onScrollX: (f64) -> void = noop_f64,
     children: i64 = 0
@@ -154,7 +199,7 @@ export function Scroll(
     base.display = 1
     base.flex_dir = 2
     base.overflow = 2
-    const merged = tw_merge(base, tw)
+    const merged = apply_overrides(tw_merge(base, tw), 0, 0, 0, w, h)
     return el_create(
         "Scroll",
         key: key,
@@ -163,6 +208,8 @@ export function Scroll(
         children: children,
         scroll_x: scrollX,
         scroll_y: scrollY,
+        onClick: onClick,
+        onRightClick: onRightClick,
         onScroll: onScroll,
         onScrollX: onScrollX
     )
@@ -524,7 +571,8 @@ export function TextArea(
     scrollY: f64 = 0.0,
     onClick: () -> void = noop,
     onChange: (string) -> void = noop_str,
-    onKeyDown: (i64) -> void = noop_i64
+    onKeyDown: (i64) -> void = noop_i64,
+    onScroll: (f64) -> void = noop_f64
 ): Element {
     const base = tw_empty()
     base.min_h = 32.0
@@ -552,7 +600,8 @@ export function TextArea(
         scroll_y: scrollY,
         onClick: onClick,
         onChange: onChange,
-        onKeyDown: onKeyDown
+        onKeyDown: onKeyDown,
+        onScroll: onScroll
     )
 }
 
@@ -633,6 +682,13 @@ export function Modal(
 export function Popover(
     className: string = "",
     tw: TwStyle = tw_empty(),
+    w: f64 = -1.0,
+    h: f64 = -1.0,
+    left: f64 = -99999.0,
+    top: f64 = -99999.0,
+    right: f64 = -99999.0,
+    bottom: f64 = -99999.0,
+    onClick: () -> void = noop,
     children: i64 = 0
 ): Element {
     const base = tw_empty()
@@ -644,12 +700,19 @@ export function Popover(
     base.border_color = -20
     base.radius = 10.0
     base.shadow = 3
-    return el_create("Popover", className: className, tw: tw_merge(base, tw), children: children)
+    const merged = apply_pos_overrides(apply_overrides(tw_merge(base, tw), 0, 0, 0, w, h), left, top, right, bottom)
+    return el_create("Popover", className: className, tw: merged, children: children, onClick: onClick)
 }
 
 export function ContextMenu(
     className: string = "",
     tw: TwStyle = tw_empty(),
+    w: f64 = -1.0,
+    h: f64 = -1.0,
+    left: f64 = -99999.0,
+    top: f64 = -99999.0,
+    right: f64 = -99999.0,
+    bottom: f64 = -99999.0,
     children: i64 = 0
 ): Element {
     const base = tw_empty()
@@ -665,7 +728,8 @@ export function ContextMenu(
     base.border_color = -20
     base.radius = 8.0
     base.shadow = 4
-    return el_create("ContextMenu", className: className, tw: tw_merge(base, tw), children: children)
+    const merged = apply_pos_overrides(apply_overrides(tw_merge(base, tw), 0, 0, 0, w, h), left, top, right, bottom)
+    return el_create("ContextMenu", className: className, tw: merged, children: children)
 }
 
 export function Tooltip(

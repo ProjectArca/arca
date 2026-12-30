@@ -740,7 +740,18 @@ impl AirBuilder {
         });
         self.fn_sigs.insert(cname.clone(), crate::builder::FnSig { params: param_anns, ret: ret_ann });
         let param_registers = cctx.param_regs.clone();
-        let blocks = cctx.finish_all(AirTerminator::Ret(if is_void { None } else { Some(ret_val) }));
+        let has_fallthrough_ret = !is_void && match body {
+            HirExpr::Block(b) => b.final_expr.is_some() || !has_explicit_value_ret,
+            _ => true,
+        };
+        let end_term = if is_void {
+            AirTerminator::Ret(None)
+        } else if !has_fallthrough_ret && cctx.current.instrs.is_empty() {
+            AirTerminator::Unreachable
+        } else {
+            AirTerminator::Ret(Some(ret_val))
+        };
+        let blocks = cctx.finish_all(end_term);
         self.extra_functions.insert(
             cname.clone(),
             AirFunction {

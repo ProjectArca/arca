@@ -535,6 +535,26 @@ function apply_tw_token(tw: TwStyle, tok: string): TwStyle {
         if v >= 0.0 { out.gap = v }
         return out
     }
+    if tlen > 4 && str_eq(str_sub(tok, 0, 4), "top-") {
+        const v = parse_tw_scale(str_sub(tok, 4, tlen))
+        if v >= 0.0 { out.top = v }
+        return out
+    }
+    if tlen > 6 && str_eq(str_sub(tok, 0, 6), "right-") {
+        const v = parse_tw_scale(str_sub(tok, 6, tlen))
+        if v >= 0.0 { out.right = v }
+        return out
+    }
+    if tlen > 7 && str_eq(str_sub(tok, 0, 7), "bottom-") {
+        const v = parse_tw_scale(str_sub(tok, 7, tlen))
+        if v >= 0.0 { out.bottom = v }
+        return out
+    }
+    if tlen > 5 && str_eq(str_sub(tok, 0, 5), "left-") {
+        const v = parse_tw_scale(str_sub(tok, 5, tlen))
+        if v >= 0.0 { out.left = v }
+        return out
+    }
     if tlen > 6 && str_eq(str_sub(tok, 0, 6), "min-w-") {
         out.min_w = parse_tw_scale(str_sub(tok, 6, tlen))
         return out

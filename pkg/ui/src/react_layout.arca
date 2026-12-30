@@ -123,6 +123,7 @@ function slot_layout_w_avail(): i64 { return 41 }
 function slot_layout_h_val(): i64 { return 42 }
 function slot_layout_h_avail(): i64 { return 43 }
 function slot_layout_main_stk(): i64 { return 44 }
+function slot_layout_child_stk(): i64 { return 45 }
 
 function ensure_f64_slot(slot: i64): HeapList<f64> {
     const h = rt_slot_get(slot)
@@ -134,12 +135,23 @@ function ensure_f64_slot(slot: i64): HeapList<f64> {
     return list
 }
 
+function ensure_i64_slot(slot: i64): HeapList<i64> {
+    const h = rt_slot_get(slot)
+    if h != 0 {
+        return HeapList<i64>.from_handle(h)
+    }
+    const list = HeapList<i64>.new()
+    rt_slot_set(slot, list.handle)
+    return list
+}
+
 struct LayoutMemo {
     w_val: HeapList<f64>,
     w_avail: HeapList<f64>,
     h_val: HeapList<f64>,
     h_avail: HeapList<f64>,
-    main_stk: HeapList<f64>
+    main_stk: HeapList<f64>,
+    child_stk: HeapList<i64>
 }
 
 function memo_acquire(): LayoutMemo {
@@ -148,17 +160,39 @@ function memo_acquire(): LayoutMemo {
     const hv = ensure_f64_slot(slot_layout_h_val())
     const ha = ensure_f64_slot(slot_layout_h_avail())
     const ms = ensure_f64_slot(slot_layout_main_stk())
+    const cs = ensure_i64_slot(slot_layout_child_stk())
     wv.clear()
     wa.clear()
     hv.clear()
     ha.clear()
     ms.clear()
+    cs.clear()
     return LayoutMemo {
         w_val: wv,
         w_avail: wa,
         h_val: hv,
         h_avail: ha,
-        main_stk: ms
+        main_stk: ms,
+        child_stk: cs
+    }
+}
+
+/// Flatten transparent `Fragment` (`<> ... </>`) wrappers directly into the parent's child list
+/// so `display: contents` semantics work identically to React DOM for flex, Grid, and absolute overlays.
+function push_flat_children(children_handle: i64, dst: HeapList<i64>) {
+    const n = el_children_len(children_handle)
+    let i = 0
+    while i < n {
+        const cid = el_children_get(children_handle, i)
+        if cid >= 0 {
+            const cnode = el_get(cid)
+            if str_eq(cnode.tag, "Fragment") {
+                push_flat_children(cnode.children_handle, dst)
+            } else {
+                dst.push(cid)
+            }
+        }
+        i = i + 1
     }
 }
 
@@ -203,7 +237,9 @@ function measure_intrinsic_w(el_id: i64, avail_w: f64, memo: LayoutMemo): f64 {
         } else if str_eq(node.tag, "Input") || str_eq(node.tag, "TextArea") || str_eq(node.tag, "Divider") || str_eq(node.tag, "ProgressBar") || str_eq(node.tag, "Markdown") || str_eq(node.tag, "CodeBlock") {
             res = clamp_size(avail_w, tw.min_w, tw.max_w)
         } else {
-            const n = el_children_len(node.children_handle)
+            const c_base = memo.child_stk.len()
+            push_flat_children(node.children_handle, memo.child_stk)
+            const n = memo.child_stk.len() - c_base
             if n == 0 {
                 res = clamp_size(pl + pr, tw.min_w, tw.max_w)
             } else {
@@ -214,11 +250,17 @@ function measure_intrinsic_w(el_id: i64, avail_w: f64, memo: LayoutMemo): f64 {
                 let vis = 0
                 let i = 0
                 while i < n {
-                    const cid = el_children_get(node.children_handle, i)
-                    const cw = measure_intrinsic_w(cid, inner_avail, memo)
-                    sum = sum + cw
-                    if cw > max_w { max_w = cw }
-                    vis = vis + 1
+                    const cid = memo.child_stk.get(c_base + i)
+                    const cnode = el_get(cid)
+                    const ctw = tw_effective(cnode.tw, cnode.class_name)
+                    if ctw.display != 2 && ctw.position != 2 {
+                        const c_ml = nz(ctw.ml, 0.0)
+                        const c_mr = nz(ctw.mr, 0.0)
+                        const cw = measure_intrinsic_w(cid, inner_avail, memo) + c_ml + c_mr
+                        sum = sum + cw
+                        if cw > max_w { max_w = cw }
+                        vis = vis + 1
+                    }
                     i = i + 1
                 }
                 if is_row {
@@ -228,6 +270,7 @@ function measure_intrinsic_w(el_id: i64, avail_w: f64, memo: LayoutMemo): f64 {
                     res = clamp_size(max_w + pl + pr, tw.min_w, tw.max_w)
                 }
             }
+            while memo.child_stk.len() > c_base { const _p = memo.child_stk.pop() }
         }
     }
     memo_ensure(memo.w_val, el_id)
@@ -280,7 +323,9 @@ function measure_intrinsic_h(el_id: i64, avail_w: f64, avail_h: f64, memo: Layou
         } else if str_eq(node.tag, "Divider") {
             res = 1.0
         } else {
-            const n = el_children_len(node.children_handle)
+            const c_base = memo.child_stk.len()
+            push_flat_children(node.children_handle, memo.child_stk)
+            const n = memo.child_stk.len() - c_base
             if n == 0 {
                 res = clamp_size(pt + pb, tw.min_h, tw.max_h)
             } else {
@@ -290,11 +335,17 @@ function measure_intrinsic_h(el_id: i64, avail_w: f64, avail_h: f64, memo: Layou
                 let vis = 0
                 let i = 0
                 while i < n {
-                    const cid = el_children_get(node.children_handle, i)
-                    const ch = measure_intrinsic_h(cid, inner_w, avail_h, memo)
-                    sum = sum + ch
-                    if ch > max_h { max_h = ch }
-                    vis = vis + 1
+                    const cid = memo.child_stk.get(c_base + i)
+                    const cnode = el_get(cid)
+                    const ctw = tw_effective(cnode.tw, cnode.class_name)
+                    if ctw.display != 2 && ctw.position != 2 {
+                        const c_mt = nz(ctw.mt, 0.0)
+                        const c_mb = nz(ctw.mb, 0.0)
+                        const ch = measure_intrinsic_h(cid, inner_w, avail_h, memo) + c_mt + c_mb
+                        sum = sum + ch
+                        if ch > max_h { max_h = ch }
+                        vis = vis + 1
+                    }
                     i = i + 1
                 }
                 if is_row {
@@ -304,6 +355,7 @@ function measure_intrinsic_h(el_id: i64, avail_w: f64, avail_h: f64, memo: Layou
                     res = clamp_size(total, tw.min_h, tw.max_h)
                 }
             }
+            while memo.child_stk.len() > c_base { const _p = memo.child_stk.pop() }
         }
     }
     memo_ensure(memo.h_val, el_id)
@@ -365,7 +417,9 @@ function layout_node(
         z_index: tw.z_index
     })
 
-    const n = el_children_len(node.children_handle)
+    const c_base = memo.child_stk.len()
+    push_flat_children(node.children_handle, memo.child_stk)
+    const n = memo.child_stk.len() - c_base
     if n == 0 { return }
 
     const pt = nz(tw.pt, 0.0)
@@ -398,7 +452,7 @@ function layout_node(
     if str_eq(node.tag, "Stack") {
         let i = 0
         while i < n {
-            const cid = el_children_get(node.children_handle, i)
+            const cid = memo.child_stk.get(c_base + i)
             const cnode = el_get(cid)
             const ctw = tw_effective(cnode.tw, cnode.class_name)
             const cw_v = resolve_dim(ctw.w, inner_w, inner_w)
@@ -410,6 +464,7 @@ function layout_node(
             layout_node(cid, ox, oy, cw_v, ch_v, next_cx, next_cy, next_cw, next_ch, out, memo)
             i = i + 1
         }
+        while memo.child_stk.len() > c_base { const _p = memo.child_stk.pop() }
         return
     }
 
@@ -422,7 +477,7 @@ function layout_node(
     const stk_base = memo.main_stk.len()
     let i = 0
     while i < n {
-        const cid = el_children_get(node.children_handle, i)
+        const cid = memo.child_stk.get(c_base + i)
         const cnode = el_get(cid)
         const ctw = tw_effective(cnode.tw, cnode.class_name)
         let stored_sz = -1.0
@@ -472,7 +527,7 @@ function layout_node(
     let max_cross = 0.0
     let j = 0
     while j < n {
-        const cid = el_children_get(node.children_handle, j)
+        const cid = memo.child_stk.get(c_base + j)
         const cnode = el_get(cid)
         const ctw = tw_effective(cnode.tw, cnode.class_name)
         if ctw.display == 2 {
@@ -526,9 +581,12 @@ function layout_node(
         }
         j = j + 1
     }
-    // Pop our stack frame cleanly
+    // Pop our stack frames cleanly
     while memo.main_stk.len() > stk_base {
         const _pop = memo.main_stk.pop()
+    }
+    while memo.child_stk.len() > c_base {
+        const _pop2 = memo.child_stk.pop()
     }
 
     // Update scrollable container content extent (content_w / content_h) for scrollbar thumbs & clamping.
@@ -590,6 +648,8 @@ export function react_hit_test(boxes: List<LayoutBox>, mx: f64, my: f64): i64 {
                 || str_eq(node.tag, "Modal")
                 || str_eq(node.tag, "Popover")
                 || str_eq(node.tag, "ContextMenu")
+                || (tw.position == 2 && tw.bg != 0)
+                || (tw.shadow > 0 && tw.bg != 0)
             {
                 return b.el_id
             }
@@ -599,7 +659,7 @@ export function react_hit_test(boxes: List<LayoutBox>, mx: f64, my: f64): i64 {
     return -1
 }
 
-/// Hit-test for the innermost scrollable container (`Scroll`, `HScroll`, `overflow-auto/scroll`) under `(mx, my)`.
+/// Hit-test for the innermost scrollable container (`Scroll`, `HScroll`, `TextArea`, `overflow-auto/scroll`) under `(mx, my)`.
 export function react_scroll_hit_test(boxes: List<LayoutBox>, mx: f64, my: f64): i64 {
     let i = boxes.len() - 1
     while i >= 0 {
@@ -609,9 +669,24 @@ export function react_scroll_hit_test(boxes: List<LayoutBox>, mx: f64, my: f64):
         if in_clip && in_box {
             const node = el_get(b.el_id)
             const tw = tw_effective(node.tw, node.class_name)
-            if tw.overflow == 2 || tw.overflow == 3 || str_eq(node.tag, "Scroll") || str_eq(node.tag, "HScroll") {
+            if tw.overflow == 2 || tw.overflow == 3 || str_eq(node.tag, "Scroll") || str_eq(node.tag, "HScroll") || str_eq(node.tag, "TextArea") {
                 return b.el_id
             }
+            if str_eq(node.tag, "Modal") || str_eq(node.tag, "Popover") || str_eq(node.tag, "ContextMenu") || (tw.position == 2 && tw.bg != 0) {
+                return -1
+            }
+        }
+        i = i - 1
+    }
+    return -1
+}
+
+/// Find the `LayoutBox` index for a given `el_id`, or `-1`.
+export function react_box_index_for(boxes: List<LayoutBox>, el_id: i64): i64 {
+    let i = boxes.len() - 1
+    while i >= 0 {
+        if boxes.get(i).el_id == el_id {
+            return i
         }
         i = i - 1
     }
